@@ -78,7 +78,8 @@ class VercelIgnoreBuild(unittest.TestCase):
                     "📡 BSE Live update: 2026-10-19 09:15 UTC",
                     "📡 MCX Live update: 2026-10-19 09:15 UTC",
                     "📈 Intraday prices: 2026-11-23 — 1 session(s)",
-                    "📈 Options history: 2026-11-25 — 1 day(s)"]:
+                    "📈 Options history: 2026-11-25 — 1 day(s)",
+                    "📅 Results calendar: 2026-11-30 — 2 announced"]:
             with self.subTest(msg=msg):
                 self.assertEqual(self.run_script(self.data_commit(msg)), SKIP)
 

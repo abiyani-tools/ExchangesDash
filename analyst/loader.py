@@ -330,6 +330,21 @@ def _india_vix_window(d):
                        "from": d.get("from"), "to": d.get("to"), **(d.get("stats") or {})}}
 
 
+def _results_calendar(d):
+    """One row per known results meeting, plus each name's provisional next date."""
+    out = []
+    for key, r in (d.get("names") or {}).items():
+        for h in r.get("history") or []:
+            out.append({"id": key, "name": r.get("name"), "quarter": h.get("quarter"), "date": h.get("date"),
+                        "status": "held" if h.get("date", "") <= d.get("today", "") else "announced",
+                        "announced_on": h.get("announced_on"), "filed_at": h.get("filed_at"), "source": h.get("source")})
+        n = r.get("next")
+        if n and n.get("status") == "provisional":
+            out.append({"id": key, "name": r.get("name"), "quarter": n.get("quarter"), "date": n.get("date"),
+                        "status": "provisional", "announced_on": None, "filed_at": None, "source": n.get("basis")})
+    return out
+
+
 def _none(_d):
     return []
 
@@ -517,6 +532,11 @@ _reg("india_vix_history", f"{D}india_vix_history.json", _india_vix,
                      "off. The window's n, mean, sample sd and the latest close's z and pct_below are "
                      "in meta['window'] (raw['stats'])."))
 
+_reg("results_calendar", f"{D}results_calendar.json", _results_calendar,
+     "Results board meetings of the Results Signals tab's names (held, announced, provisional), with filing times", None,
+     caveats=_static("Provisional dates are last year's for the same quarter + 52 weeks, not announcements.",
+                     "filed_at is IST: the exchange's dissemination time, else the submission time; null until found. "
+                     "Each name's next results with the rule's entry / exit closes are in .raw['names'][id]['next']."))
 _reg("valuation_inputs", f"{D}valuation_inputs.json", _none,
      "Shared valuation defaults (hand-edited); use .raw", None, date_key=None)
 _reg("signal_tree_backtest", "data/signal_tree/backtest.json", _none,
