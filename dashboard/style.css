@@ -3239,6 +3239,9 @@ a.rx-link { display: inline; }
 .rx-table tfoot td { font-weight: 600; border-bottom: 0; border-top: 1px solid var(--rx-rule-2); }
 .rx-table td.rx-src { text-align: left; color: var(--rx-muted); white-space: normal; min-width: 150px; }
 .rx-table td.rx-wrap { white-space: normal; min-width: 240px; color: var(--rx-ink-2); text-align: left; }
+/* Results Signals (24-signals.js): the results-date and activity-measure cells wrap narrower */
+.rx-table td.sig-cal { white-space: normal; min-width: 190px; text-align: left; }
+.rx-table td.sig-measure { white-space: normal; min-width: 150px; text-align: left; }
 .rx-table .rx-num-in { width: 76px; }
 .rx-table-cap { position: sticky; left: 0; }
 
