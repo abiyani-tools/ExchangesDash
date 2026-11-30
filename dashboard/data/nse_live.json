@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-11-30T10:15:33Z",
+  "updated_at": "2026-11-30T10:20:29Z",
   "market_status": {
     "marketState": [
       {
@@ -60,8 +60,8 @@
         "marketStatusMessage": "Market is Open",
         "expiryDate": "29-Dec-2026",
         "underlying": "USDINR",
-        "updated_time": "30-Nov-2026 15:45",
-        "tradeDateFormatted": "30-Nov-2026 15:45",
+        "updated_time": "30-Nov-2026 15:49",
+        "tradeDateFormatted": "30-Nov-2026 15:49",
         "slickclass": "slick-item"
       }
     ],
@@ -88,7 +88,7 @@
       "status": "CLOSE"
     },
     "giftnifty": {
-      "CONTRACTSTRADED": 1,
+      "CONTRACTSTRADED": 15,
       "DAYCHANGE": 274.5,
       "EXPIRYDATE": "29-Dec-2026",
       "INSTRUMENTTYPE": "FUTIDX",
@@ -513,19 +513,19 @@
     }
   ],
   "stock_price": {
-    "last_price": 2318.2,
+    "last_price": 2309.7,
     "previous_close": 2347.0,
     "open": 2359.7,
     "day_high": 2380.0,
     "day_low": 2280.1,
-    "pct_change": -1.23
+    "pct_change": -1.59
   },
   "india_vix": {
     "last": 16.23,
     "previous_close": 16.55,
     "change": -0.32,
     "pct_change": -1.91,
-    "as_of": "2026-11-30T10:15:33Z",
+    "as_of": "2026-11-30T10:20:29Z",
     "source": "nse",
     "trade_date": "2026-11-30"
   }
