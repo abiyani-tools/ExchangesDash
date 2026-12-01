@@ -1,24 +1,24 @@
 {
-  "updated_at": "2026-12-01T06:25:34Z",
+  "updated_at": "2026-12-01T06:30:32Z",
   "sensex": {
-    "last": 84300.57,
-    "change": -720.45,
-    "pct_change": -0.85,
+    "last": 84308.48,
+    "change": -712.54,
+    "pct_change": -0.84,
     "prev_close": 85021.02,
     "open": 84897.32,
     "high": 84982.23,
     "low": 84231.87,
-    "datetime": "01 Dec 26 | 11:55",
+    "datetime": "01 Dec 26 | 12:00",
     "status": "Open"
   },
   "market_stat": {
-    "market_cap_cr": 51853958.8,
+    "market_cap_cr": 51855861.84,
     "market_cap_usd_t": 5.6,
-    "turnover_cr": 5942.06,
+    "turnover_cr": 6020.29,
     "listed_companies": 5324,
-    "advances": 2277,
-    "declines": 1784,
-    "unchanged": 263
+    "advances": 2291,
+    "declines": 1775,
+    "unchanged": 270
   },
   "revenue": {
     "trade_date": "01/12/26",
@@ -31,14 +31,15 @@
     "total_revenue": 5.2153,
     "has_data": true,
     "options_pending": false,
-    "source": "live"
+    "source": "live",
+    "stale_since": "2026-12-01T06:25:34Z"
   },
   "stock_price": {
-    "last_price": 4152.5,
+    "last_price": 4148.0,
     "previous_close": 4052.6,
     "open": 4035.0,
     "day_high": 4158.8,
     "day_low": 4015.1,
-    "pct_change": 2.47
+    "pct_change": 2.35
   }
 }
