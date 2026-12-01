@@ -1,11 +1,11 @@
 {
-  "updated_at": "2026-12-01T03:40:36Z",
+  "updated_at": "2026-12-01T03:45:23Z",
   "market_status": {
     "marketState": [
       {
         "market": "Capital Market",
         "marketStatus": "Open",
-        "tradeDate": "01-Dec-2026 09:09",
+        "tradeDate": "01-Dec-2026 09:14",
         "index": "NIFTY 50",
         "last": 26032.95,
         "variation": -117.59999999999854,
@@ -47,21 +47,21 @@
         "last": 9788.15,
         "change": -26.530000000000655,
         "percentChange": -0.27,
-        "timestamp": "01-Dec-2026 09:09"
+        "timestamp": "01-Dec-2026 09:14"
       },
       {
         "market": "currencyfuture",
         "marketStatus": "Open",
         "tradeDate": "01-Dec-2026",
         "index": "",
-        "last": "92.2125",
+        "last": "92.2000",
         "variation": "",
         "percentChange": "",
         "marketStatusMessage": "Market is Open",
         "expiryDate": "29-Dec-2026",
         "underlying": "USDINR",
-        "updated_time": "01-Dec-2026 09:09",
-        "tradeDateFormatted": "01-Dec-2026 09:09",
+        "updated_time": "01-Dec-2026 09:14",
+        "tradeDateFormatted": "01-Dec-2026 09:14",
         "slickclass": "slick-item"
       }
     ],
@@ -88,16 +88,16 @@
       "status": "CLOSE"
     },
     "giftnifty": {
-      "CONTRACTSTRADED": 2020,
-      "DAYCHANGE": 2,
+      "CONTRACTSTRADED": 2250,
+      "DAYCHANGE": -8,
       "EXPIRYDATE": "29-Dec-2026",
       "INSTRUMENTTYPE": "FUTIDX",
-      "LASTPRICE": 26094,
+      "LASTPRICE": 26084,
       "OPTIONTYPE": "-",
-      "PERCHANGE": 0.01,
+      "PERCHANGE": -0.03,
       "STRIKEPRICE": 0,
       "SYMBOL": "NIFTY",
-      "TIMESTMP": "01-Dec-2026 09:08",
+      "TIMESTMP": "01-Dec-2026 09:13",
       "id": "1/NIFTYFUTIDX29-Dec-2026--"
     },
     "niftyusd": {
@@ -105,7 +105,7 @@
       "last": 9788.15,
       "change": -26.530000000000655,
       "percentChange": -0.27,
-      "timestamp": "01-Dec-2026 09:09"
+      "timestamp": "01-Dec-2026 09:14"
     }
   },
   "revenue": {
@@ -534,9 +534,9 @@
   "stock_price": {
     "last_price": 2309.7,
     "previous_close": 2347.0,
-    "open": 2359.7,
-    "day_high": 2380.0,
-    "day_low": 2280.1,
+    "open": null,
+    "day_high": null,
+    "day_low": null,
     "pct_change": -1.59
   },
   "india_vix": {
@@ -544,7 +544,7 @@
     "previous_close": 16.16,
     "change": 0.0,
     "pct_change": -2.35,
-    "as_of": "2026-12-01T03:40:36Z",
+    "as_of": "2026-12-01T03:45:23Z",
     "source": "nse",
     "trade_date": "2026-12-01"
   }
