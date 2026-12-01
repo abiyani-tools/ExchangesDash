@@ -593,14 +593,24 @@
       "futures_revenue": 2.14,
       "predicted_eod": 96.73,
       "pred_method": "historical/expiry/wd1"
+    },
+    {
+      "captured_ist": "2026-12-01T14:10:25",
+      "elapsed_minutes": 295,
+      "total_revenue": 70.96,
+      "cash_revenue": 5.72,
+      "options_revenue": 63.09,
+      "futures_revenue": 2.16,
+      "predicted_eod": 96.08,
+      "pred_method": "historical/expiry/wd1"
     }
   ],
   "india_vix": {
-    "last": 15.88,
+    "last": 15.8,
     "previous_close": 16.16,
-    "change": -0.28,
-    "pct_change": -1.68,
-    "as_of": "2026-12-01T08:35:26Z",
+    "change": -0.36,
+    "pct_change": -2.18,
+    "as_of": "2026-12-01T08:40:25Z",
     "source": "nse",
     "trade_date": "2026-12-01"
   }
