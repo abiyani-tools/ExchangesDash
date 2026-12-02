@@ -1,15 +1,15 @@
 {
-  "updated_at": "2026-12-02T05:20:38Z",
+  "updated_at": "2026-12-02T05:25:29Z",
   "market_status": {
     "marketState": [
       {
         "market": "Capital Market",
         "marketStatus": "Open",
-        "tradeDate": "02-Dec-2026 10:50",
+        "tradeDate": "02-Dec-2026 10:55",
         "index": "NIFTY 50",
-        "last": 25553.6,
-        "variation": -339.65000000000146,
-        "percentChange": -1.31,
+        "last": 25578.65,
+        "variation": -314.59999999999854,
+        "percentChange": -1.21,
         "marketStatusMessage": "Normal Market is Open"
       },
       {
@@ -44,24 +44,24 @@
       },
       {
         "index": "NIFTY50 USD",
-        "last": 9533.4,
-        "change": -164.5,
-        "percentChange": -1.69,
-        "timestamp": "02-Dec-2026 10:50"
+        "last": 9536.8,
+        "change": -161.10000000000036,
+        "percentChange": -1.66,
+        "timestamp": "02-Dec-2026 10:55"
       },
       {
         "market": "currencyfuture",
         "marketStatus": "Open",
         "tradeDate": "02-Dec-2026",
         "index": "",
-        "last": "93.2700",
+        "last": "93.2750",
         "variation": "",
         "percentChange": "",
         "marketStatusMessage": "Market is Open",
         "expiryDate": "29-Dec-2026",
         "underlying": "USDINR",
-        "updated_time": "02-Dec-2026 10:50",
-        "tradeDateFormatted": "02-Dec-2026 10:50",
+        "updated_time": "02-Dec-2026 10:55",
+        "tradeDateFormatted": "02-Dec-2026 10:55",
         "slickclass": "slick-item"
       }
     ],
@@ -88,42 +88,42 @@
       "status": "CLOSE"
     },
     "giftnifty": {
-      "CONTRACTSTRADED": 24696,
-      "DAYCHANGE": -236,
+      "CONTRACTSTRADED": 25345,
+      "DAYCHANGE": -226.5,
       "EXPIRYDATE": "29-Dec-2026",
       "INSTRUMENTTYPE": "FUTIDX",
-      "LASTPRICE": 25643,
+      "LASTPRICE": 25652.5,
       "OPTIONTYPE": "-",
-      "PERCHANGE": -0.91,
+      "PERCHANGE": -0.88,
       "STRIKEPRICE": 0,
       "SYMBOL": "NIFTY",
-      "TIMESTMP": "02-Dec-2026 10:50",
+      "TIMESTMP": "02-Dec-2026 10:54",
       "id": "0/NIFTYFUTIDX29-Dec-2026--"
     },
     "niftyusd": {
       "index": "NIFTY50 USD",
-      "last": 9533.4,
-      "change": -164.5,
-      "percentChange": -1.69,
-      "timestamp": "02-Dec-2026 10:50"
+      "last": 9536.8,
+      "change": -161.10000000000036,
+      "percentChange": -1.66,
+      "timestamp": "02-Dec-2026 10:55"
     }
   },
   "revenue": {
     "trade_date": "2026-12-02",
-    "index_futures_turnover": 7934.62,
-    "stock_futures_turnover": 19373.16,
-    "futures_turnover": 27307.78,
-    "index_options_premium": 16973.14,
-    "stock_options_premium": 2873.49,
-    "options_premium": 19846.63,
-    "cash_traded_value": 43880.55,
+    "index_futures_turnover": 8232.4,
+    "stock_futures_turnover": 20025.31,
+    "futures_turnover": 28257.71,
+    "index_options_premium": 17831.1,
+    "stock_options_premium": 2963.67,
+    "options_premium": 20794.77,
+    "cash_traded_value": 45220.41,
     "take_rate_futures": 3.66e-05,
     "take_rate_options": 0.0007106,
     "take_rate_cash": 6.14e-05,
-    "futures_revenue": 0.9995,
-    "options_revenue": 14.103,
-    "cash_revenue": 2.6943,
-    "total_revenue": 17.7967,
+    "futures_revenue": 1.0342,
+    "options_revenue": 14.7768,
+    "cash_revenue": 2.7765,
+    "total_revenue": 18.5875,
     "has_data": true,
     "source": "live"
   },
@@ -151,39 +151,39 @@
       "timestamp": "2026-12-02",
       "revenue": {
         "trade_date": "2026-12-02",
-        "index_futures_turnover": 7934.62,
-        "stock_futures_turnover": 19373.16,
-        "futures_turnover": 27307.78,
-        "index_options_premium": 16973.14,
-        "stock_options_premium": 2873.49,
-        "options_premium": 19846.63,
-        "cash_traded_value": 43880.55,
+        "index_futures_turnover": 8232.4,
+        "stock_futures_turnover": 20025.31,
+        "futures_turnover": 28257.71,
+        "index_options_premium": 17831.1,
+        "stock_options_premium": 2963.67,
+        "options_premium": 20794.77,
+        "cash_traded_value": 45220.41,
         "take_rate_futures": 3.66e-05,
         "take_rate_options": 0.0007106,
         "take_rate_cash": 6.14e-05,
-        "futures_revenue": 0.9995,
-        "options_revenue": 14.103,
-        "cash_revenue": 2.6943,
-        "total_revenue": 17.7967,
+        "futures_revenue": 1.0342,
+        "options_revenue": 14.7768,
+        "cash_revenue": 2.7765,
+        "total_revenue": 18.5875,
         "has_data": true,
         "source": "live"
       }
     }
   ],
   "stock_price": {
-    "last_price": 2311.7,
+    "last_price": 2314.2,
     "previous_close": 2339.3,
     "open": 2353.9,
     "day_high": 2353.95,
     "day_low": 2304.0,
-    "pct_change": -1.18
+    "pct_change": -1.07
   },
   "india_vix": {
-    "last": 16.29,
+    "last": 16.19,
     "previous_close": 15.77,
-    "change": 0.52,
-    "pct_change": 3.26,
-    "as_of": "2026-12-02T05:20:38Z",
+    "change": 0.42,
+    "pct_change": 2.63,
+    "as_of": "2026-12-02T05:25:29Z",
     "source": "nse",
     "trade_date": "2026-12-02"
   }
