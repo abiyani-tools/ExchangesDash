@@ -1,44 +1,6 @@
 {
   "days": [
     {
-      "date": "2026-08-18",
-      "weekday": 1,
-      "weekday_name": "Tuesday",
-      "day_type": "normal",
-      "eod_revenue": 5.85,
-      "n_samples": 2,
-      "checkpoints": {
-        "10:00": {
-          "revenue": 0.7311,
-          "fraction": 0.125
-        },
-        "11:00": {
-          "revenue": 1.7058,
-          "fraction": 0.2916
-        },
-        "12:00": {
-          "revenue": 2.6805,
-          "fraction": 0.4582
-        },
-        "13:00": {
-          "revenue": 3.6553,
-          "fraction": 0.6248
-        },
-        "14:00": {
-          "revenue": 4.63,
-          "fraction": 0.7915
-        },
-        "15:00": {
-          "revenue": 5.4433,
-          "fraction": 0.9305
-        },
-        "15:30": {
-          "revenue": 5.85,
-          "fraction": 1.0
-        }
-      }
-    },
-    {
       "date": "2026-08-20",
       "weekday": 3,
       "weekday_name": "Thursday",
@@ -2596,6 +2558,56 @@
         },
         "16:00": {
           "revenue": 9.48,
+          "fraction": 1.0
+        }
+      }
+    },
+    {
+      "date": "2026-12-01",
+      "weekday": 1,
+      "weekday_name": "Tuesday",
+      "day_type": "normal",
+      "eod_revenue": 10.56,
+      "n_samples": 87,
+      "checkpoints": {
+        "10:00": {
+          "revenue": 2.36,
+          "fraction": 0.2235,
+          "predicted_eod": 13.24,
+          "predicted_at_min": 45
+        },
+        "11:00": {
+          "revenue": 4.04,
+          "fraction": 0.3826,
+          "predicted_eod": 12.36,
+          "predicted_at_min": 105
+        },
+        "12:00": {
+          "revenue": 5.285,
+          "fraction": 0.5005,
+          "predicted_eod": 11.36,
+          "predicted_at_min": 160
+        },
+        "13:00": {
+          "revenue": 7.21,
+          "fraction": 0.6828,
+          "predicted_eod": 11.86,
+          "predicted_at_min": 225
+        },
+        "14:00": {
+          "revenue": 8.3,
+          "fraction": 0.786,
+          "predicted_eod": 11.33,
+          "predicted_at_min": 285
+        },
+        "15:00": {
+          "revenue": 9.48,
+          "fraction": 0.8977,
+          "predicted_eod": 11.08,
+          "predicted_at_min": 345
+        },
+        "16:00": {
+          "revenue": 10.56,
           "fraction": 1.0
         }
       }
