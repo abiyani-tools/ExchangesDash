@@ -1,66 +1,66 @@
 {
-  "updated_at": "2026-12-02T15:31:30Z",
+  "updated_at": "2026-12-03T12:31:46Z",
   "ticker": "NSE.BO",
   "ma_window": 45,
   "regression_start": "2026-09-24",
-  "n_days": 46,
+  "n_days": 47,
   "ma_window_comparison": {
     "20": {
-      "r_squared": 0.6085,
-      "pearson_r": 0.7801,
-      "n": 46
+      "r_squared": 0.6216,
+      "pearson_r": 0.7884,
+      "n": 47
     },
     "30": {
-      "r_squared": 0.7154,
-      "pearson_r": 0.8458,
-      "n": 46
+      "r_squared": 0.7295,
+      "pearson_r": 0.8541,
+      "n": 47
     },
     "45": {
-      "r_squared": 0.826,
-      "pearson_r": 0.9088,
-      "n": 46
+      "r_squared": 0.8381,
+      "pearson_r": 0.9155,
+      "n": 47
     },
     "50": {
-      "r_squared": 0.8511,
-      "pearson_r": 0.9226,
-      "n": 46
+      "r_squared": 0.8618,
+      "pearson_r": 0.9283,
+      "n": 47
     },
     "60": {
-      "r_squared": 0.8935,
-      "pearson_r": 0.9452,
-      "n": 46
+      "r_squared": 0.9013,
+      "pearson_r": 0.9494,
+      "n": 47
     },
     "90": {
-      "r_squared": 0.9303,
-      "pearson_r": 0.9645,
-      "n": 46
+      "r_squared": 0.9345,
+      "pearson_r": 0.9667,
+      "n": 47
     }
   },
   "regression": {
-    "slope": 26.7081,
-    "intercept": 486.35,
-    "r_squared": 0.826,
-    "pearson_r": 0.9088,
-    "equation": "Price = 26.71 \u00d7 Rev_MA45[t-1] + 486.35",
+    "slope": 26.9394,
+    "intercept": 474.95,
+    "r_squared": 0.8381,
+    "pearson_r": 0.9155,
+    "equation": "Price = 26.94 \u00d7 Rev_MA45[t-1] + 474.95",
     "fit": "strong"
   },
   "methodology": {
     "revenue_lag_days": 1,
     "ma_basis": "all revenue trading days",
-    "slope_se_newey_west": 4.0962,
-    "t_stat_newey_west": 6.52,
+    "slope_se_newey_west": 3.831,
+    "t_stat_newey_west": 7.03,
     "newey_west_lags": 8,
     "durbin_watson": 0.131,
     "holdout": {
-      "n_train": 36,
+      "n_train": 37,
       "n_test": 10,
-      "mape_pct": 11.35,
-      "naive_mape_pct": 8.99,
+      "mape_pct": 10.94,
+      "naive_mape_pct": 8.44,
       "beats_naive": false
     },
     "fair_value_supported": false,
     "gate_reasons": [
-      "only 46 observations (needs 60)"
+      "only 47 observations (needs 60)"
     ],
     "thresholds": {
       "min_n": 60,
@@ -70,10 +70,10 @@
     }
   },
   "latest": {
-    "date": "2026-12-02",
-    "revenue_cr": 46.1414,
-    "rev_ma": 67.0267,
-    "price_actual": 2304.85,
+    "date": "2026-12-03",
+    "revenue_cr": null,
+    "rev_ma": 67.0033,
+    "price_actual": 2320.75,
     "price_pred": null,
     "error_pct": null
   },
@@ -398,6 +398,13 @@
       "revenue_cr": 46.1414,
       "rev_ma": 67.0267,
       "price": 2304.85,
+      "price_pred": null
+    },
+    {
+      "date": "2026-12-03",
+      "revenue_cr": null,
+      "rev_ma": 67.0033,
+      "price": 2320.75,
       "price_pred": null
     }
   ],
