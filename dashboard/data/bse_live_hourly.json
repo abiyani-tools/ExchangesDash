@@ -413,6 +413,16 @@
       "futures_revenue": 0.0,
       "predicted_eod": 58.55,
       "pred_method": "historical/expiry/wd3"
+    },
+    {
+      "captured_ist": "2026-12-03T12:40:29",
+      "elapsed_minutes": 205,
+      "total_revenue": 30.55,
+      "cash_revenue": 0.43,
+      "options_revenue": 30.12,
+      "futures_revenue": 0.0,
+      "predicted_eod": 58.33,
+      "pred_method": "historical/expiry/wd3"
     }
   ]
 }
