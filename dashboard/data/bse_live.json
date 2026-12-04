@@ -1,44 +1,44 @@
 {
-  "updated_at": "2026-12-04T05:10:36Z",
+  "updated_at": "2026-12-04T05:15:30Z",
   "sensex": {
-    "last": 83977.88,
-    "change": 610.51,
-    "pct_change": 0.73,
+    "last": 84029.78,
+    "change": 662.41,
+    "pct_change": 0.79,
     "prev_close": 83367.37,
     "open": 83683.07,
-    "high": 83981.17,
+    "high": 84051.69,
     "low": 82962.25,
-    "datetime": "04 Dec 26 | 10:39",
+    "datetime": "04 Dec 26 | 10:45",
     "status": "Open"
   },
   "market_stat": {
-    "market_cap_cr": 51562125.07,
-    "market_cap_usd_t": 5.55,
-    "turnover_cr": 3156.26,
+    "market_cap_cr": 51600611.28,
+    "market_cap_usd_t": 5.56,
+    "turnover_cr": 3254.65,
     "listed_companies": 5325,
-    "advances": 1737,
-    "declines": 1987,
-    "unchanged": 282
+    "advances": 1803,
+    "declines": 1945,
+    "unchanged": 274
   },
   "revenue": {
     "trade_date": "04/12/26",
-    "equity_turnover": 3214.84,
-    "derivatives_notional": 1390701.34,
-    "options_premium": 5805.81,
-    "cash_revenue": 0.2411,
-    "options_revenue": 3.7738,
+    "equity_turnover": 3308.38,
+    "derivatives_notional": 1456379.39,
+    "options_premium": 6081.93,
+    "cash_revenue": 0.2481,
+    "options_revenue": 3.9533,
     "futures_revenue": 0.0,
-    "total_revenue": 4.0149,
+    "total_revenue": 4.2014,
     "has_data": true,
     "options_pending": false,
     "source": "live"
   },
   "stock_price": {
-    "last_price": 4064.0,
+    "last_price": 4059.9,
     "previous_close": 4074.0,
     "open": 4050.7,
     "day_high": 4078.0,
     "day_low": 4034.0,
-    "pct_change": -0.25
+    "pct_change": -0.35
   }
 }
