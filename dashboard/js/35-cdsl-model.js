@@ -738,7 +738,7 @@ const CDSLM_V2_LABELS = { employee: 'Employee cost', it: 'IT cost', sebi_fee: 'S
   fixed: 'Fixed / other admin', kyc: 'KYC / onboarding', evoting_cost: 'e-voting cost', ecas_cost: 'e-CAS cost', sms: 'SMS and communication',
   esign: 'e-sign cost', csr: 'CSR', depreciation: 'Depreciation', impairment: 'Bad-debt impairment', residual: 'Finance cost and other (unallocated)',
   associate: 'Share of associate profit', capex: 'Cash capex', treasury_start: 'Treasury, start of quarter' };
-const CDSLM_V2_DEFAULTS = { sebi_pct_aic: 0.02, dp_pct_aic: 0.052, ipf_ratio: 0.046, kyc_pct_online: 0.21, evoting_cost_pct: 0.22, ecas_cost_pct: 0.16,
+const CDSLM_V2_DEFAULTS = { sebi_pct_aic: 0.02, dp_pct_aic: 0.052, ipf_ratio: 0.046, kyc_pct_online: 0.175, evoting_cost_pct: 0.22, ecas_cost_pct: 0.16,
   sms_rs_per_account: 0.68, esign_cr_year: 14.5, csr_pct: 0.02, impairment_pct_oprev: 0.015, capex_cr_year: 120.0, associate_profit_year: 0.0 };
 
 // costs_v2.capex_cr: {FY: Rs crore}
