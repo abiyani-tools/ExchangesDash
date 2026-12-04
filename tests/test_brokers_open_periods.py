@@ -71,3 +71,9 @@ class OpenPeriods(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_cdsl_counts_its_transaction_days_once(self):
+        # CDSL publishes no F&O: the summary reads segment in (fo, txn); a date listed twice counts once
+        out = open_periods("2026-11-02", FO_DAYS + ["2026-11-02"])
+        self.assertEqual(out["M"], {"key": "FY 2027 November", "days": 1, "through": "2026-11-02"})
+        self.assertEqual(out["FY"]["days"], 5)
