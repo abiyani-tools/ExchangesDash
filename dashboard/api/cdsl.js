@@ -6,7 +6,7 @@
  * published figures: only scenarios are re-computed in the browser (js/35-cdsl-model.js).
  *
  * Query params:
- *   view = run | lines | evidence | inputs     (400 otherwise)
+ *   view = run | lines | evidence | inputs | valuation     (400 otherwise)
  *   run  = <uuid>                              a specific run instead of the latest successful CDSL run
  *
  * run      -> the sb_runs row (run_id, as_of_date, code_version, parity_pass, notes ...)
@@ -16,6 +16,11 @@
  *             scenario engine wants the engine's assembled { inputs, levers, switches } document; until the engine
  *             publishes it (or a sb_cdsl_inputs table exists) the page shows "scenario unavailable" on this source.
  *             scripts/serve_cdsl_local.py serves the assembled document from the run folder.
+ * valuation -> { daily: [{ date, close, eps_ttm, pe }], bands: { <window key>: { mean, sd, n } } } from sb_cdsl_valuation.
+ *             TODO (engine side): the table's columns cannot carry valuation.json's quarters (PAT, results date, source),
+ *             ex_dates, forward block, per-window from/to or the TTM PAT and shares behind each day, so on this source the
+ *             page shows the P/E chart and bands but no TTM PAT table or ex-date marker. Needs a column (e.g. payload jsonb)
+ *             or a sb_cdsl_evidence panel; the migration is not changed here.
  * Same shapes as the local server, so the page does not care which one answers.
  *
  * Example: GET /api/cdsl?view=lines
@@ -26,7 +31,7 @@ const PAGE = 1000;
 // Edge cache for every 200; dashboard/vercel.json sets the same for /api/cdsl. A run is published once a day.
 const CACHE_CONTROL = 'public, max-age=60, s-maxage=300, stale-while-revalidate=3600';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const VIEWS = ['run', 'lines', 'evidence', 'inputs'];
+const VIEWS = ['run', 'lines', 'evidence', 'inputs', 'valuation'];
 
 async function sb(path, all = false) {
   const base = process.env.BROKERS_SUPABASE_URL || DEFAULT_URL;
@@ -62,7 +67,13 @@ async function viewData(view, runId) {
   }
   const run = await latestRun(runId);
   if (view === 'run') return run;
-  if (!run) return [];
+  if (!run) return view === 'valuation' ? {} : [];
+  if (view === 'valuation') {
+    const rows = await sb(`sb_cdsl_valuation?select=kind,key,close,eps_ttm,pe,mean,sd,n&run_id=eq.${run.run_id}&order=key`, true);
+    const bands = {};
+    rows.filter(r => r.kind === 'window').forEach(r => { bands[r.key] = { mean: r.mean, sd: r.sd, n: r.n }; });
+    return { daily: rows.filter(r => r.kind === 'day').map(r => ({ date: r.key, close: r.close, eps_ttm: r.eps_ttm, pe: r.pe })), bands };
+  }
   const t = view === 'lines' ? 'sb_cdsl_model_lines?select=freq,period_key,line,label,value,unit,tag,method_key,row_ref,sort_order&order=sort_order'
     : 'sb_cdsl_evidence?select=panel,chart_key,payload&order=panel,chart_key';
   return sb(`${t}&run_id=eq.${run.run_id}`, true);
