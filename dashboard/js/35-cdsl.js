@@ -73,7 +73,7 @@ const CDSL_V_FIELDS = [
   { key: 'v2_csr_pct', label: 'CSR, share of 3-year average PBT', unit: '%', scale: 100, step: 0.1, dp: 2, group: 'v2' },
   { key: 'v2_impairment_pct_oprev', label: 'Bad debt, share of operating revenue', unit: '%', scale: 100, step: 0.1, dp: 2, group: 'v2' },
 ];
-const CDSL_V_COST_MODES = [['workbook', 'Workbook'], ['v2', 'Driver model v2']];
+const CDSL_V_COST_MODES = [['v2', 'Driver model v2'], ['workbook', 'Workbook']];
 const CDSL_V_AIC_SOURCES = [['m1', 'M1'], ['m2', 'M2'], ['avg', 'Average']];
 const CDSL_V_K_CHOICES = [['last', 'Last'], ['mean4', '4-yr mean'], ['trend', 'Trend']];
 const CDSL_V_NIFTY_PRESETS = [['ab', 'AB view'], ['flat', 'Flat (0 %)'], ['up5', '+5 % a quarter'], ['dn3', '−3 % ×4, then +3 %']];
@@ -130,22 +130,17 @@ async function cdslVLoad(owns) {
   S.base = cdslVIndex(lines);
   try {
     S.model = cdslModelInputs(doc.inputs);
-    // The Workbook cost mode is the base. A run published under the v2 switch (inputs.json carries costs_v2) is checked as such,
-    // then the base figures are the Workbook mirror, so the toggle always starts from the Workbook numbers.
+    // The base is the published run. Since AB approved costs_v2 (4 Dec 2026) that is the driver model v2: the mirror runs on the
+    // published switches and must give every published line (estimates included). Workbook mode is a scenario switch.
     S.v2ev = doc.costs_v2 && doc.costs_v2.evidence ? doc.costs_v2.evidence : null;
     S.pubV2 = doc.switches.costs_mode === 'v2';
-    S.baseSwitches = Object.assign({}, doc.switches, { costs_mode: 'workbook' });
-    S.baseRun = cdslModelRun(S.model, null, S.baseSwitches);
+    S.baseSwitches = Object.assign({}, doc.switches);
+    S.baseRun = cdslModelRun(S.model, null, S.baseSwitches, S.v2ev);
     S.defLevers = Object.assign({}, S.baseRun.levers);
-    const pubRun = S.pubV2 ? cdslModelRun(S.model, null, doc.switches, S.v2ev) : S.baseRun;
-    const off = cdslVParityOff(S.base, pubRun.rows);
+    const off = cdslVParityOff(S.base, S.baseRun.rows);
     if (S.v2ev) {
-      const v2 = cdslModelRun(S.model, null, Object.assign({}, S.baseSwitches, { costs_mode: 'v2' }), S.v2ev).v2.levers;
+      const v2 = (S.baseRun.v2 || cdslModelRun(S.model, null, Object.assign({}, S.baseSwitches, { costs_mode: 'v2' }), S.v2ev).v2).levers;
       Object.keys(v2).forEach(k => { if (typeof v2[k] === 'number') S.defLevers['v2_' + k] = v2[k]; });
-    }
-    if (S.pubV2) for (const row of Object.keys(S.base)) for (const p of Object.keys(S.base[row])) {
-      const w = S.baseRun.rows[row] && S.baseRun.rows[row][p];
-      if (w != null) S.base[row][p].value = w;
     }
     S.ok = off.length === 0;
     S.reason = off.length ? `${off.length} published lines differ, first ${off.slice(0, 3).join(', ')}` : '';
@@ -156,7 +151,10 @@ async function cdslVLoad(owns) {
 function cdslVRestore() {
   try {
     const saved = JSON.parse(sessionStorage.getItem(CDSL_V_STORE) || 'null');
-    if (saved && saved.levers && saved.switches && !(saved.switches.costs_mode === 'v2' && !CDSL_V.v2ev)) { CDSL_V.scen = saved; cdslVScenarioRun(); }
+    if (saved && saved.levers && saved.switches && !(saved.switches.costs_mode === 'v2' && !CDSL_V.v2ev)) {
+      Object.keys(saved.switches).forEach(k => { if (saved.switches[k] === CDSL_V.baseSwitches[k]) delete saved.switches[k]; });   // a switch equal to the base is no change
+      CDSL_V.scen = saved; cdslVScenarioRun();
+    }
   } catch (err) { CDSL_V.scen = { levers: {}, switches: {} }; CDSL_V.sc = null; }
 }
 
@@ -173,7 +171,7 @@ function cdslVChanges() {
     else if (cdslVBlocks(k)) Object.keys(S.levers[k]).forEach(b => out.push({ id: `${k}.${b}`, label: `${k}.${b}` }));
     else out.push({ id: k, label: k });
   });
-  Object.keys(S.switches).forEach(k => out.push({ id: k, label: k === 'costs_mode' ? 'Cost mode: Driver model v2' : k }));
+  Object.keys(S.switches).forEach(k => out.push({ id: k, label: k === 'costs_mode' ? `Cost mode: ${S.switches[k] === 'v2' ? 'Driver model v2' : 'Workbook'}` : k }));
   return out;
 }
 function cdslVScenarioRun() {
@@ -208,7 +206,8 @@ function cdslVSetSwitch(key, value) {
   if (value === S.baseSwitches[key]) delete S.scen.switches[key];
   if (key === 'costs_mode' && value !== 'v2') Object.keys(S.scen.levers).forEach(k => { if (k.startsWith('v2_')) delete S.scen.levers[k]; });   // v2 levers only exist under v2
 }
-function cdslVIsV2() { return !!(CDSL_V.sc && CDSL_V.sc.v2); }
+function cdslVEff() { return CDSL_V.sc || CDSL_V.baseRun; }   // the run behind the 'Scenario' figures: the open scenario, else the published base
+function cdslVIsV2() { return !!cdslVEff().v2; }
 function cdslVApply() {
   cdslVScenarioRun();
   try { sessionStorage.setItem(CDSL_V_STORE, JSON.stringify(CDSL_V.scen)); } catch (err) { /* private mode: keep it in memory */ }
@@ -293,9 +292,10 @@ function cdslVTable(cols, rows, { first = 'Rs crore', cls = '' } = {}) {
 }
 function cdslVFyCols(fys) { return fys.map(fy => ({ p: fy, label: fy, tag: cdslVTag(20, 'Q4' + fy) })); }
 
+function cdslVRunLabel(run) { run = run || CDSL_V.run; return (run.switches_named || []).includes('costs_v2') ? 'Published run: 4 Dec 2026 workbook inputs, driver model v2' : 'Parity run of the 4 Dec 2026 workbook'; }
 function cdslVTop(tab) {
   const S = CDSL_V, n = cdslVChanges().length;
-  const meta = `<div class="brk-runbar"><span>As of <b>${escHtml(rxDate(S.run.as_of))}</b></span><span>Parity run of the 4 Dec 2026 workbook</span><span>Engine <code>${escHtml(S.run.engine_version)}</code></span>
+  const meta = `<div class="brk-runbar"><span>As of <b>${escHtml(rxDate(S.run.as_of))}</b></span><span>${escHtml(cdslVRunLabel())}</span><span>Engine <code>${escHtml(S.run.engine_version)}</code></span>
     <span>${rxChip('Actual', 'ok')} ${rxChip('Estimate', 'data')} ${rxChip('Scenario', 'warn')}</span></div>`;
   const btn = S.ok ? `<button type="button" class="rx-btn" data-cdsl="inputs">Inputs</button>` : '';
   const mode = S.ok && S.v2ev ? `<div class="cdsl-ctl"><div><div class="rx-lbl">Cost mode</div>${rxSeg('cdslCost', CDSL_V_COST_MODES, cdslVSwitch('costs_mode'), 'Cost mode')}</div></div>` : '';
@@ -681,20 +681,23 @@ function cdslVDrawCas() {
 
 // ── tab 5: Cost drivers ──────────────────────────────────────────────────────
 const CDSL_V_COST_LINES = [[36, 'Employee cost', 'employee_growth'], [37, 'IT cost', 'it_growth'], [38, 'SEBI / IPF', null], [39, 'Other admin', 'admin_growth']];
-const CDSL_V_V2_NOTE = "Driver model v2 is pending AB's approval; the published numbers use the workbook.";
+const CDSL_V_V2_NOTE = 'Costs: driver model v2, approved by AB on 4 Dec 2026. Workbook mode is kept for comparison.';
 function cdslVBuildCosts() {
   const L = CDSL_V.baseRun.levers, v2 = cdslVIsV2();
-  const lead = rxAlert(v2 ? `<b>Driver model v2 (scenario).</b> ${CDSL_V_V2_NOTE} Employee, IT and the rest of the cost lines below are rebuilt from the annual-report drivers; every tab shows Base (Workbook) | Scenario | Δ.`
-    : `<b>Workbook mode, the published run.</b> ${CDSL_V_V2_NOTE} Employee, IT and other admin grow on the same quarter last year; SEBI / IPF is a share of operating revenue. ${CDSL_V.v2ev ? 'Choose Driver model v2 in the Cost mode switch above to re-run the model on the annual-report drivers.' : 'This run does not carry the annual-report cost evidence, so the Driver model v2 switch is not offered.'}`, 'info');
+  const wbScen = CDSL_V.pubV2 && !v2;   // Workbook picked as a scenario on a v2 base
+  const lead = rxAlert(v2 ? `<b>Driver model v2${CDSL_V.pubV2 ? ', the published run' : ' (scenario)'}.</b> ${CDSL_V_V2_NOTE} Employee, IT and the rest of the cost lines below are rebuilt from the annual-report drivers.${CDSL_V.pubV2 ? '' : ' Every tab shows Base (Workbook) | Scenario | Δ.'}`
+    : wbScen ? `<b>Workbook mode (scenario).</b> ${CDSL_V_V2_NOTE} Employee, IT and other admin grow on the same quarter last year; SEBI / IPF is a share of operating revenue. Every tab shows Base (v2) | Scenario | Δ; choose Driver model v2 in the Cost mode switch above to return.`
+    : `<b>Workbook mode, the published run.</b> Employee, IT and other admin grow on the same quarter last year; SEBI / IPF is a share of operating revenue. ${CDSL_V.v2ev ? 'Choose Driver model v2 in the Cost mode switch above to re-run the model on the annual-report drivers.' : 'This run does not carry the annual-report cost evidence, so the Driver model v2 switch is not offered.'}`, 'info');
   const kpis = rxKpis(CDSL_V_FYS.map(fy => {
     const v = cdslVG('s', 40, fy), vb = cdslVG('b', 40, fy), pv = cdslVG('s', 40, cdslVPrevFy(fy));
     return cdslVKpi(`${fy} total costs, ₹ Cr`, v, vb, `${cdslVYoyKpi(v, pv)} · ${cdslVPct(cdslVG('s', 55, fy), 1)} of total income`);
   }), 'Total expenses, excluding tax');
   const qc = cdslVQcols(CDSL_V_EST_Q, 40), fc = CDSL_V_FYS.map(fy => ({ p: fy, label: fy, tag: cdslVTag(40, fy) }));
   const lev = (m, key, fy) => {
-    if (m === 's' && v2) {   // under v2 the employee growth is one constant; other admin has no single growth rate
-      if (key === 'employee_growth') return CDSL_V.sc.v2.levers.g_employee;
-      if (key === 'admin_growth') return cdslVYoy(cdslVG('s', 39, fy), cdslVG('s', 39, cdslVPrevFy(fy)));
+    const run = m === 's' ? cdslVEff() : CDSL_V.baseRun;
+    if (run.v2) {   // under v2 the employee growth is one constant; other admin has no single growth rate
+      if (key === 'employee_growth') return run.v2.levers.g_employee;
+      if (key === 'admin_growth') return cdslVYoy(cdslVG(m, 39, fy), cdslVG(m, 39, cdslVPrevFy(fy)));
     }
     const v = cdslVLev(m, key); return v ? v[CDSL_V_BLOCK_OF_FY[fy]] : null;
   };
@@ -702,7 +705,7 @@ function cdslVBuildCosts() {
   CDSL_V_COST_LINES.forEach(([row, name, key]) => {
     frows.push({ label: name, d: 1, get: (p, m) => cdslVG(m, row, p) });
     if (key) frows.push({ label: v2 && key === 'employee_growth' ? '&nbsp;&nbsp;growth applied to the same quarter last year (v2: constant)' : v2 && key === 'admin_growth' ? '&nbsp;&nbsp;YoY (v2: sum of its drivers)' : '&nbsp;&nbsp;growth applied to the same quarter last year', pct: true, d: 2, cls: 'cdsl-ind cdsl-drv', get: (p, m) => lev(m, key, p) });
-    else frows.push({ label: '&nbsp;&nbsp;share of operating revenue', pct: true, d: 2, cls: 'cdsl-ind cdsl-drv', get: (p, m) => m === 's' && v2 ? cdslVG('s', 38, p) / cdslVG('s', 31, p) : cdslVLev(m, 'sebi_ipf_ratio') });
+    else frows.push({ label: '&nbsp;&nbsp;share of operating revenue', pct: true, d: 2, cls: 'cdsl-ind cdsl-drv', get: (p, m) => (m === 's' ? cdslVEff() : CDSL_V.baseRun).v2 ? cdslVG(m, 38, p) / cdslVG(m, 31, p) : cdslVLev(m, 'sebi_ipf_ratio') });
   });
   frows.push({ label: '<b>Total expenses (excl. tax)</b>', d: 1, get: (p, m) => cdslVG(m, 40, p) },
     { label: 'YoY', pct: true, d: 1, cls: 'cdsl-ind cdsl-drv', get: (p, m) => cdslVYoy(cdslVG(m, 40, p), cdslVG(m, 40, cdslVPrevFy(p))) },
@@ -716,7 +719,13 @@ function cdslVBuildCosts() {
       how: cdslVHow('Each estimate quarter of employee, IT and other admin = the same quarter last year × (1 + the growth shown). SEBI / IPF = operating revenue (AIC + transaction + IPO / CA + online data) × the share shown. Total = the four lines; tax and PAT follow in the Consolidated P&L.') })}
     ${rxPanel({ title: 'Cost lines by quarter', body: cdslVTable(qc, qrows, { first: 'Quarter' }), foot: cdslVFoot([36, 37, 38, 39, 40]) })}`;
   const emp = L.employee_growth, it = L.it_growth, adm = L.admin_growth;
-  const meth = `<div class="cdsl-steps"><ol>
+  const V2L = CDSL_V.baseRun.v2 && CDSL_V.baseRun.v2.levers;
+  const meth = V2L ? `<div class="cdsl-steps"><ol>
+    <li><b>Employee.</b> Same quarter last year × (1 + ${cdslVPct(V2L.g_employee, 2)}), the year-on-year change of the last two reported quarters combined, held constant to FY30 (D1).</li>
+    <li><b>IT.</b> The workbook rule: same quarter last year × (1 + ${cdslVPct(L.it_growth.H2FY27, 2)} for H2 FY27, then ${cdslVPct(L.it_growth.FY28, 2)}, ${cdslVPct(L.it_growth.FY29, 2)}, ${cdslVPct(L.it_growth.FY30, 2)}).</li>
+    <li><b>SEBI / IPF.</b> SEBI fee ${cdslVPct(V2L.sebi_pct_aic, 1)} and DP incentive ${cdslVPct(V2L.dp_pct_aic, 1)} of AIC, plus the IPF at ${cdslVPct(V2L.ipf_ratio, 1)} of profit before IPF less investment income (D3).</li>
+    <li><b>Other admin.</b> Fixed costs, KYC (${cdslVPct(V2L.kyc_pct_online, 1)} of online data income), e-voting, e-CAS, SMS, e-sign, CSR, depreciation (capex ₹ ${fmtNum(V2L.capex_cr_year, 0)} Cr a year, D4) and bad debt: the component table above.</li>
+    <li><b>Tax and shares.</b> Tax ${cdslVPct(L.tax_rate, 2)} of PBT; ${fmtNum(L.shares_cr, 2)} Cr shares.</li></ol></div>` : `<div class="cdsl-steps"><ol>
     <li><b>Employee.</b> Same quarter last year × (1 + growth): ${cdslVPct(emp.H2FY27, 2)} for H2 FY27 (the H1 FY27 year-on-year change), then ${cdslVPct(emp.FY28, 2)}, ${cdslVPct(emp.FY29, 2)}, ${cdslVPct(emp.FY30, 2)} (a ${fmtNum(L.taper_employee_pp * 100, 1)} point taper a year).</li>
     <li><b>IT.</b> Same rule: ${cdslVPct(it.H2FY27, 2)} for H2 FY27, then ${cdslVPct(it.FY28, 2)}, ${cdslVPct(it.FY29, 2)}, ${cdslVPct(it.FY30, 2)} (a ${fmtNum(L.taper_it_pp * 100, 1)} point taper a year).</li>
     <li><b>SEBI / IPF.</b> ${cdslVPct(L.sebi_ipf_ratio, 3)} of operating revenue, the ratio of the last four reported quarters.</li>
@@ -768,7 +777,7 @@ function cdslVV2Drivers(V, L) {
   ];
 }
 function cdslVV2ComponentTable() {
-  const sc = CDSL_V.sc, V = sc.v2.levers, lines = sc.v2.lines, cols = ['FY27', 'FY28', 'FY29', 'FY30'];
+  const sc = cdslVEff(), V = sc.v2.levers, lines = sc.v2.lines, cols = ['FY27', 'FY28', 'FY29', 'FY30'];
   const h2 = k => cdslVSumOf(['Q3FY27', 'Q4FY27'].map(q => lines['v2_' + k].values[q]));
   const val = (k, fy) => fy === 'FY27' ? h2(k) : lines['v2_' + k].values[fy];
   const body = cdslVV2Drivers(V, sc.levers).map(([k, ev, drv]) => `<tr><td class="rx-l">${CDSLM_V2_LABELS[k]}</td>${cols.map(fy => `<td>${cdslVNum(val(k, fy), 1)}</td>`).join('')}
@@ -788,7 +797,7 @@ function cdslVV2Mapping() {
 const CDSL_V_BRIDGE_LINES = [['Employee', 36, 1], ['IT', 37, 1], ['SEBI / IPF', 38, 1], ['Other admin', 39, 1], ['Total costs', 40, 1], ['Investment income', 28, 1],
   ['PBT', 45, 1], ['PAT', 47, 1], ['EPS (₹)', 50, 2]];
 function cdslVV2Bridge() {
-  const wb = cdslVWbRun().rows, v2 = CDSL_V.sc.rows, fys = CDSL_V_FYS;
+  const wb = cdslVWbRun().rows, v2 = cdslVEff().rows, fys = CDSL_V_FYS;
   const body = CDSL_V_BRIDGE_LINES.map(([name, r, d]) => `<tr${r === 40 || r === 47 ? ' class="cdsl-tot"' : ''}><td class="rx-l">${name}</td>${fys.map(fy => {
     const a = wb[r][fy], b = v2[r][fy];
     return `<td>${cdslVNum(a, d)} → ${cdslVNum(b, d)} <span class="cdsl-sub">(${cdslVSigned(b - a, d) === '—' ? '0.0' : cdslVSigned(b - a, d)})</span></td>`;
@@ -1149,7 +1158,7 @@ function cdslVMeta() {
   const r = CDSL_V && CDSL_V.run;
   if (!r) return { quarter: '—', updated: 'no run yet' };
   const first = CDSL_V_EST_Q.find(q => cdslVTag(24, q) === 'estimate') || CDSL_V_EST_Q[0];
-  return { quarter: cdslVLabel(first), updated: fmtLongDate(r.as_of), updatedTitle: `Parity run of the 4 Dec 2026 workbook, engine ${r.engine_version}` };
+  return { quarter: cdslVLabel(first), updated: fmtLongDate(r.as_of), updatedTitle: `${cdslVRunLabel(r)}, engine ${r.engine_version}` };
 }
 
 registerBrokerView({
