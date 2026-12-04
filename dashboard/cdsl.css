@@ -40,3 +40,12 @@
 .cdsl-nq input { width: 100%; }
 .cdsl-presets { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 10px; }
 @media (max-width: 600px) { .cdsl-wrap { padding-left: 0; padding-right: 0; } .cdsl-inwrap input { width: 90px; flex: 0 0 auto; } }
+
+/* Consolidated P&L: first column sticks, driver rows muted, check rows flagged */
+.cdsl-pl th.rx-l, .cdsl-pl td.rx-l { position: sticky; left: 0; z-index: 1; background: var(--color-surface, #fff); min-width: 220px; white-space: nowrap; }
+.cdsl-pl thead th.rx-l { z-index: 2; }
+.cdsl-tbl tr.cdsl-sec td { padding-top: 12px; font-size: 10.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--color-text-muted); background: var(--color-surface, #fff); }
+.cdsl-tbl tr.cdsl-ind td.rx-l { padding-left: 22px; }
+.cdsl-tbl tr.cdsl-drv td { color: var(--color-text-muted); }
+.cdsl-tbl tr.cdsl-chk td { color: var(--color-text-muted); font-style: italic; }
+.cdsl-tbl tr.cdsl-tot td { font-weight: 600; border-top: 1px solid var(--rx-rule, #E0E0E0); }
