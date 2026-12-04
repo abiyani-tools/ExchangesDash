@@ -23,13 +23,13 @@ const g = globalThis;
 g.registerBrokerView = () => {}; g.brokerSection = () => null; g.escHtml = x => String(x);
 g.fmtNum = (v, d = 1) => Number(v).toLocaleString('en-IN', { minimumFractionDigits: d, maximumFractionDigits: d });
 g.fmtLongDate = x => x; g.rxDate = x => x;
-g.rxPanel = o => `<panel>${o.title}${o.body || ''}${o.foot || ''}${o.how || ''}</panel>`;
+g.rxPanel = o => `<panel>${o.title}${o.meta || ''}${o.right || ''}${o.body || ''}${o.foot || ''}${o.how || ''}</panel>`;
 g.rxKpi = (l, v, s, o = {}) => `<kpi>${l}|${v}|${s}${o.extra || ''}</kpi>`;
 g.rxKpis = a => a.join(''); g.rxChip = t => `[${t}]`; g.rxSeg = () => '<seg>'; g.rxAlert = h => `<alert>${h}</alert>`;
 g.rxHow = (s, h) => h; g.rxLegend = () => ''; g.rxCanvas = () => ''; g.rxSignedPct = v => (v >= 0 ? '+' : '-') + (Math.abs(v) * 100).toFixed(1);
 g.RX = new Proxy({}, { get: () => '#000' });
 const src = ['35-cdsl-model.js', '35-cdsl.js'].map(f => fs.readFileSync(DASH + '/js/' + f, 'utf8')).join('\\n');
-(0, eval)(src + '\\n;globalThis.T = { cdslVLoad, cdslVM1, cdslVG, cdslVChanges, cdslVSetLever, cdslVNiftyPreset, cdslVScenarioRun, cdslVBuildAic, cdslVBuildTxn, cdslVReset, get S() { return CDSL_V; } };');
+(0, eval)(src + '\\n;globalThis.T = { cdslVLoad, cdslVM1, cdslVG, cdslVChanges, cdslVSetLever, cdslVNiftyPreset, cdslVScenarioRun, cdslVBuildAic, cdslVBuildTxn, cdslVBuildIpo, cdslVBuildCas, cdslVBuildCosts, cdslVBuildPl, cdslVBuildVal, cdslVPlCsv, cdslVLeverVal, cdslVCasFy, cdslVEpsFy, CDSL_V_FIELDS, cdslVSetBlock: cdslVSetLever, CDSL_V_FIELDS, cdslVReset, get S() { return CDSL_V; } };');
 global.fetch = async url => ({ ok: true, json: async () => rd({ lines: 'model_lines.json', evidence: 'evidence.json', inputs: 'inputs.json', run: 'run.json' }[/view=(\\w+)/.exec(url)[1]]) });
 %s
 """
@@ -72,6 +72,73 @@ process.stdout.write(JSON.stringify(o));
         self.assertIn("Scenario active: 14 inputs changed", out["html1"])
         self.assertEqual(out["after"], 0)
         self.assertIsNone(out["sc"])
+
+
+    def test_new_tabs_render_published_numbers(self):
+        out = node("""
+await T.cdslVLoad();
+const o = {}, fys = ['FY27', 'FY28', 'FY29', 'FY30'];
+o.ok = T.S.ok;
+o.kpi = { ipo: fys.map(f => T.cdslVG('b', 25, f)), pat: fys.map(f => T.cdslVG('b', 47, f)), cost: fys.map(f => T.cdslVG('b', 40, f)) };
+o.html = { ipo: T.cdslVBuildIpo(), cas: T.cdslVBuildCas(), costs: T.cdslVBuildCosts(), pl: T.cdslVBuildPl(), val: T.cdslVBuildVal() };
+o.csvQ = T.cdslVPlCsv('q'); T.S.plView = 'a'; o.csvA = T.cdslVPlCsv('a'); o.plA = T.cdslVBuildPl(); T.S.plView = 'q';
+T.cdslVSetBlock('employee_growth.H2FY27', 0.30); T.cdslVSetBlock('ipo_appetite.FY28', 1.5); T.cdslVScenarioRun();
+o.changes = T.cdslVChanges().map(c => c.id); o.scErr = T.S.scErr;
+o.scCost = [T.cdslVG('b', 40, 'FY28'), T.cdslVG('s', 40, 'FY28')]; o.scIpo = [T.cdslVG('b', 25, 'FY28'), T.cdslVG('s', 25, 'FY28')];
+o.csvS = T.cdslVPlCsv('q'); o.htmlS = T.cdslVBuildPl() + T.cdslVBuildCosts() + T.cdslVBuildIpo();
+process.stdout.write(JSON.stringify(o));
+""")
+        self.assertTrue(out["ok"])
+        lines = {(r["period_key"], r["line"]): r["value"] for r in json.loads((RUN / "model_lines.json").read_text())}
+        fy = lambda r, f: lines[(f"FY 20{f[2:]}", r)]
+        fys = ["FY27", "FY28", "FY29", "FY30"]
+        for key, row in (("ipo", "r25"), ("pat", "r47"), ("cost", "r40")):
+            self.assertEqual(out["kpi"][key], [fy(row, f) for f in fys], key)
+        h = out["html"]
+        for tab, needle in (("ipo", "IPO / CA income"), ("cas", "e-CAS income"), ("costs", "total costs"), ("pl", "PAT"), ("val", "EPS")):
+            self.assertIn(needle, h[tab], tab)
+        self.assertIn(f"{fy('r25', 'FY27'):,.1f}", h["ipo"])
+        self.assertIn(f"{fy('r40', 'FY30'):,.1f}", h["costs"])
+        self.assertIn("Download CSV", h["pl"])
+        self.assertIn("cdsl-pl", h["pl"])
+        self.assertNotIn("undefined", "".join(h.values()))
+        self.assertNotIn("Coming in the next batch", "".join(h.values()))
+        # valuation: the empty state, no price, no band numbers
+        self.assertIn("[SOURCE NEEDED: CDSL daily share price series]", h["val"])
+        self.assertIn("P/E bands appear once the engine publishes valuation.json", h["val"])
+        self.assertNotIn("percentile", h["val"].lower())
+        # P&L CSV: header, status row, one row per P&L line; 24 quarters or 6 years
+        q = out["csvQ"].strip().split("\n")
+        self.assertEqual(q[0].split(",")[0], "Rs crore unless stated")
+        self.assertEqual(len(q[0].split(",")), 25)
+        self.assertEqual(q[0].split(",")[1], "Q1 FY25")
+        self.assertEqual(q[1].split(",")[1:3], ["Actual", "Actual"])
+        self.assertEqual(q[1].split(",")[-1], "Estimate")
+        self.assertEqual(len(q), 2 + 31)
+        a = out["csvA"].strip().split("\n")
+        self.assertEqual(a[0], "Rs crore unless stated,FY25,FY26,FY27,FY28,FY29,FY30")
+        self.assertEqual(len(a), 2 + 25)
+        pat = next(r for r in a if r.startswith("Net profit (PAT),"))
+        self.assertEqual(pat.split(",")[3:], [f"{fy('r47', f):.1f}" for f in fys[:1] + fys[1:]])
+        import csv
+        eps = next(r for r in csv.reader(q) if r[0] == "EPS, ₹")
+        self.assertEqual(len(eps), 25)
+        self.assertEqual(eps[-1], f"{lines[('Q4 FY 2030', 'r50')]:.2f}")
+        self.assertNotIn("Annual columns", out["html"]["pl"])
+        self.assertIn("Annual columns", out["plA"])
+        # scenario: block levers count one each, costs and IPO rise, the CSV gains Scenario and Delta rows
+        self.assertEqual(out["scErr"], "")
+        self.assertEqual(sorted(out["changes"]), ["employee_growth.H2FY27", "ipo_appetite.FY28"])
+        self.assertGreater(out["scCost"][1], out["scCost"][0])
+        self.assertGreater(out["scIpo"][1], out["scIpo"][0])
+        self.assertIn("[Scenario]", out["csvS"])
+        self.assertIn("[Delta]", out["csvS"])
+        self.assertIn("Scenario active: 2 inputs changed", out["htmlS"])
+
+    def test_no_percentile_in_the_view(self):
+        src = (DASHBOARD / "js" / "35-cdsl.js").read_text()
+        self.assertNotIn("percentile", src.lower())
+        self.assertNotIn("pct_", src)
 
 
 if __name__ == "__main__":
