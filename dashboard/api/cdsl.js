@@ -9,18 +9,15 @@
  *   view = run | lines | evidence | inputs | valuation     (400 otherwise)
  *   run  = <uuid>                              a specific run instead of the latest successful CDSL run
  *
- * run      -> the sb_runs row (run_id, as_of_date, code_version, parity_pass, notes ...)
+ * run      -> the latest successful CDSL model run (sb_runs mode 'parity') shaped like the engine's run.json: its
+ *             sb_cdsl_evidence row panel 'inputs', chart_key 'run_doc'
  * lines    -> sb_cdsl_model_lines: [{ freq, period_key, line, label, value, unit, tag, method_key, row_ref, sort_order }]
- * evidence -> sb_cdsl_evidence:    [{ panel, chart_key, payload }]
- * inputs   -> { series, assumptions }: sb_cdsl_series and sb_cdsl_assumptions rows. TODO (engine side): the page's
- *             scenario engine wants the engine's assembled { inputs, levers, switches } document; until the engine
- *             publishes it (or a sb_cdsl_inputs table exists) the page shows "scenario unavailable" on this source.
- *             scripts/serve_cdsl_local.py serves the assembled document from the run folder.
- * valuation -> { daily: [{ date, close, eps_ttm, pe }], bands: { <window key>: { mean, sd, n } } } from sb_cdsl_valuation.
- *             TODO (engine side): the table's columns cannot carry valuation.json's quarters (PAT, results date, source),
- *             ex_dates, forward block, per-window from/to or the TTM PAT and shares behind each day, so on this source the
- *             page shows the P/E chart and bands but no TTM PAT table or ex-date marker. Needs a column (e.g. payload jsonb)
- *             or a sb_cdsl_evidence panel; the migration is not changed here.
+ * evidence -> sb_cdsl_evidence:    [{ panel, chart_key, payload }], without the 'inputs' panel
+ * inputs   -> the run's panel 'inputs', chart_key 'inputs_doc' payload: the engine's { inputs, levers, switches, costs_v2 }
+ *             document, exactly inputs.json (the page's scenario engine runs on it)
+ * valuation -> the latest sb_cdsl_valuation row's `doc`: exactly valuation.json as the engine built it that day (one row per
+ *             as-of date, the latest 30 kept); {} when there is none. Not tied to ?run=: it is published daily, the model
+ *             run only when its content changes.
  * Same shapes as the local server, so the page does not care which one answers.
  *
  * Example: GET /api/cdsl?view=lines
@@ -53,29 +50,27 @@ async function sb(path, all = false) {
 async function latestRun(runId) {
   const cols = 'run_id,broker_id,mode,as_of_date,started_at,finished_at,status,parity_pass,code_version,notes';
   const filter = runId ? `run_id=eq.${runId}` : 'status=eq.success&order=started_at.desc&limit=1';
-  const rows = await sb(`sb_runs?select=${cols}&broker_id=eq.CDSL&${filter}`);
+  const rows = await sb(`sb_runs?select=${cols}&broker_id=eq.CDSL&mode=eq.parity&${filter}`);
   return rows[0] || null;
 }
 
+// One payload of the run's 'inputs' panel (chart_key inputs_doc = inputs.json, run_doc = run.json); null if absent.
+async function inputsPayload(runId, chartKey) {
+  const rows = await sb(`sb_cdsl_evidence?select=payload&run_id=eq.${runId}&panel=eq.inputs&chart_key=eq.${chartKey}`);
+  return rows[0] ? rows[0].payload : null;
+}
+
 async function viewData(view, runId) {
-  if (view === 'inputs') {
-    const [series, assumptions] = await Promise.all([
-      sb('sb_cdsl_series?select=series_key,period_date,value,unit,is_actual,source_ref&order=series_key,period_date', true),
-      sb('sb_cdsl_assumptions?select=key,effective_from,value,unit,rationale,set_by,set_on&order=key,effective_from', true),
-    ]);
-    return { series, assumptions };
+  if (view === 'valuation') {
+    const rows = await sb('sb_cdsl_valuation?select=doc&order=as_of.desc&limit=1');
+    return rows[0] ? rows[0].doc : {};
   }
   const run = await latestRun(runId);
-  if (view === 'run') return run;
-  if (!run) return view === 'valuation' ? {} : [];
-  if (view === 'valuation') {
-    const rows = await sb(`sb_cdsl_valuation?select=kind,key,close,eps_ttm,pe,mean,sd,n&run_id=eq.${run.run_id}&order=key`, true);
-    const bands = {};
-    rows.filter(r => r.kind === 'window').forEach(r => { bands[r.key] = { mean: r.mean, sd: r.sd, n: r.n }; });
-    return { daily: rows.filter(r => r.kind === 'day').map(r => ({ date: r.key, close: r.close, eps_ttm: r.eps_ttm, pe: r.pe })), bands };
-  }
+  if (view === 'run') return run && ((await inputsPayload(run.run_id, 'run_doc')) || run);
+  if (!run) return view === 'inputs' ? {} : [];
+  if (view === 'inputs') return (await inputsPayload(run.run_id, 'inputs_doc')) || {};
   const t = view === 'lines' ? 'sb_cdsl_model_lines?select=freq,period_key,line,label,value,unit,tag,method_key,row_ref,sort_order&order=sort_order'
-    : 'sb_cdsl_evidence?select=panel,chart_key,payload&order=panel,chart_key';
+    : 'sb_cdsl_evidence?select=panel,chart_key,payload&panel=neq.inputs&order=panel,chart_key';
   return sb(`${t}&run_id=eq.${run.run_id}`, true);
 }
 
