@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-04T03:25:31Z",
+  "updated_at": "2026-12-04T03:30:32Z",
   "sensex": {
     "last": 83367.37,
     "change": -263.32,
@@ -31,7 +31,8 @@
     "total_revenue": 52.6184,
     "has_data": true,
     "options_pending": false,
-    "source": "live"
+    "source": "live",
+    "stale_since": "2026-12-04T03:25:31Z"
   },
   "stock_price": {
     "last_price": 4078.6,
