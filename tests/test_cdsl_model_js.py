@@ -32,6 +32,8 @@ const win = cdslMWindow(pe, V.window_start, V.window_end), band = cdslMBands(win
 out.valuation = { ttm_series: series, ttm_on: V.ttm_on.map(c => ({ date: c.date, value: cdslMTtmEpsOn(series, c.date) })), pe_series: pe,
   window: win, bands_all: cdslMBands(pe.map(x => x[1])), bands_window: band, implied_prices: cdslMImpliedPrices(band, V.eps_fy28e),
   implied_price: cdslMImpliedPrice(28.5, V.eps_fy28e), pe_skips_nonpositive_eps: cdslMPeSeries([['2026-09-01', 100.0]], [['2026-08-01', -1.0]]) };
+out.costs_v2 = DATA.costs_v2.cases.map(c => { const m = cdslModelRun(inp, c.levers, c.switches, DATA.costs_v2.evidence);
+  return { rows: m.rows, tag: m.tag, v2_levers: m.v2.levers, components: m.v2.components, lines: m.v2.lines, treasury: m.aux.treasury }; });
 process.stdout.write(JSON.stringify(out));
 """
 
@@ -101,6 +103,33 @@ class CdslModelVectors(unittest.TestCase):
         if bad:
             table = "\n".join("%-11s row %-3s %-7s python %-22r js %r" % b for b in bad[:60])
             self.fail(f"{len(bad)} of {n} cells differ\n{table}")
+
+    def test_costs_v2_cases_match_python(self):
+        cases = self.doc["costs_v2"]["cases"]
+        self.assertEqual([c["name"] for c in cases], ["costs_v2_base", "costs_v2_overrides"])
+        bad, n = [], 0
+        for want, got in zip(cases, self.out["costs_v2"]):
+            for row, cells in want["rows"].items():
+                for p, w in cells.items():       # bit-identical: no tolerance
+                    n += 1
+                    if got["rows"][row][p] != w:
+                        bad.append((want["name"], row, p, w, got["rows"][row][p]))
+            self.assertEqual(want["tag"], got["tag"])
+            for key in ("v2_levers", "components", "lines", "treasury"):
+                walk(want[key], got[key], f"{want['name']}/{key}", 0.0, bad)
+        self.assertGreater(n, 2 * 40 * 20)
+        self.assertEqual(bad[:20], [])
+
+    def test_costs_v2_needs_evidence_and_rejects_orphan_levers(self):
+        res = subprocess.run([NODE, "-"], input=(RUN_JS.split("const out")[0] % (json.dumps(self.doc), JS.read_text())) + """
+const bad = [];
+for (const f of [() => cdslModelRun(inp, null, { costs_mode: 'v2' }), () => cdslModelRun(inp, { v2_ipf_ratio: 0.05 }, null),
+  () => cdslModelRun(inp, { v2_nope: 1 }, { costs_mode: 'v2' }, DATA.costs_v2.evidence)]) { try { f(); bad.push('ran'); } catch (e) { bad.push(e.message); } }
+process.stdout.write(JSON.stringify(bad));""", capture_output=True, text=True)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        msgs = json.loads(res.stdout)
+        self.assertEqual(len(msgs), 3)
+        self.assertNotIn("ran", msgs)
 
     def test_default_levers_match(self):
         bad = []

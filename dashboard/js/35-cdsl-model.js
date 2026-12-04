@@ -721,11 +721,168 @@ function cdslMComputeLevers(inputs, overrides) {
 // __init__.default_levers: levers computed from inputs exactly as the workbook does
 function cdslModelDefaultLevers(inputs) { return cdslMComputeLevers(inputs, null); }
 
+// ------------------------------------------------------------------ costs_v2.py (the switch costs_v2: driver model, estimate quarters only)
+// Needs the AR evidence (inputs.json -> costs_v2.evidence: series, src, deck_q, deck_fy) passed as the 4th argument of cdslModelRun.
+const CDSLM_HIST_FYS = ['FY21', 'FY22', 'FY23', 'FY24', 'FY25', 'FY26'];
+// Cash capex, Rs lakh as printed in the cash-flow statements: [PPE incl. CWIP, intangibles incl. under development]
+const CDSLM_CAPEX_LAKH = {
+  standalone: { FY21: [834.16, 765.24], FY22: [1242.51, 1065.51], FY23: [18599.32, 693.60], FY24: [4756.39, 1796.17], FY25: [4995.07, 2460.91], FY26: [7775.40, 1356.97] },
+  consolidated: { FY21: [919.11, 888.74], FY22: [1384.54, 1139.36], FY23: [19431.45, 1127.47], FY24: [5384.59, 1960.95], FY25: [12440.64, 3134.69], FY26: [9969.85, 2100.07] } };
+const CDSLM_CAPEX_PAGES = {
+  standalone: { FY21: 'AR FY21 p.111', FY22: 'AR FY22 p.126', FY23: 'AR FY23 p.173', FY24: 'AR FY24 p.190', FY25: 'AR FY25 p.190, AR FY26 p.228 PY', FY26: 'AR FY26 p.228' },
+  consolidated: { FY21: 'AR FY21 p.165', FY22: 'AR FY22 p.194', FY23: 'AR FY24 p.243 PY col (restated)', FY24: 'AR FY24 p.243', FY25: 'AR FY25 p.251', FY26: 'AR FY26 p.291' } };
+const CDSLM_OFFICE_PREMISES_FY23_LAKH = 17297.82, CDSLM_BUILDING_FY = 'FY23';
+const CDSLM_V2_COMPONENTS = ['employee', 'it', 'sebi_fee', 'ipf', 'dp_incentive', 'fixed', 'kyc', 'evoting_cost', 'ecas_cost', 'sms', 'esign',
+  'csr', 'depreciation', 'impairment', 'residual', 'associate'];
+const CDSLM_V2_LABELS = { employee: 'Employee cost', it: 'IT cost', sebi_fee: 'SEBI annual fee', ipf: 'IPF contribution', dp_incentive: 'DP incentive',
+  fixed: 'Fixed / other admin', kyc: 'KYC / onboarding', evoting_cost: 'e-voting cost', ecas_cost: 'e-CAS cost', sms: 'SMS and communication',
+  esign: 'e-sign cost', csr: 'CSR', depreciation: 'Depreciation', impairment: 'Bad-debt impairment', residual: 'Finance cost and other (unallocated)',
+  associate: 'Share of associate profit', capex: 'Cash capex', treasury_start: 'Treasury, start of quarter' };
+const CDSLM_V2_DEFAULTS = { sebi_pct_aic: 0.02, dp_pct_aic: 0.052, ipf_ratio: 0.046, kyc_pct_online: 0.21, evoting_cost_pct: 0.22, ecas_cost_pct: 0.16,
+  sms_rs_per_account: 0.68, esign_cr_year: 14.5, csr_pct: 0.02, impairment_pct_oprev: 0.015, capex_cr_year: 120.0, associate_profit_year: 0.0 };
+
+// costs_v2.capex_cr: {FY: Rs crore}
+function cdslMV2CapexCr(basis, exBuilding) {
+  const out = {};
+  for (const fy of Object.keys(CDSLM_CAPEX_LAKH[basis])) { const [a, b] = CDSLM_CAPEX_LAKH[basis][fy]; out[fy] = (a + b) / 100.0; }
+  if (exBuilding) out[CDSLM_BUILDING_FY] -= CDSLM_OFFICE_PREMISES_FY23_LAKH / 100.0;
+  return out;
+}
+function cdslMV2S(ev, name, fy) { return ev.series[name][fy]; }
+// costs_v2.associate_share
+function cdslMV2AssociateShare(ev, fy) {
+  if (cdslMHas(ev.series.assoc_fact, fy)) return ev.series.assoc_fact[fy];
+  return ev.deck_fy.pbt[fy] - cdslMV2S(ev, 'pbt_pre_assoc', fy);
+}
+// costs_v2.annual_components: AR split of consolidated costs for one FY, Rs crore
+function cdslMV2AnnualComponents(ev, fy) {
+  const g = n => cdslMV2S(ev, n, fy);
+  const sms = g('sms') + g('postage');
+  const named = g('kyc') + g('evoting_cost') + g('ecas_cost') + sms + g('esign_cost') + g('csr');
+  const fixed = g('other_exp_total') - g('sebi') - g('ipf') - g('dp') - g('it') - named;
+  const out = { employee: g('emp'), it: g('it'), sebi_fee: g('sebi'), ipf: g('ipf'), dp_incentive: g('dp'), fixed, kyc: g('kyc'),
+    evoting_cost: g('evoting_cost'), ecas_cost: g('ecas_cost'), sms, esign: g('esign_cost'), csr: g('csr'), depreciation: g('dep'), impairment: g('impairment') };
+  if (cdslMHas(ev.deck_fy.other_admin, fy)) {
+    out.residual = ev.deck_fy.other_admin[fy] - (fixed + g('kyc') + g('evoting_cost') + g('ecas_cost') + sms + g('esign_cost') + g('csr') + g('dep') + g('impairment'));
+  }
+  if (cdslMHas(ev.series.assoc_fact, fy) || cdslMHas(ev.deck_fy.pbt, fy)) out.associate = cdslMV2AssociateShare(ev, fy);
+  return out;
+}
+// costs_v2.deck_rows_from_components: the four deck rows 36..39
+function cdslMV2DeckRows(c) {
+  const other = c.fixed + c.kyc + c.evoting_cost + c.ecas_cost + c.sms + c.esign + c.csr + c.depreciation + c.impairment + cdslMGet(c, 'residual', 0.0);
+  return { 36: c.employee, 37: c.it, 38: c.sebi_fee + c.ipf + c.dp_incentive, 39: other - cdslMGet(c, 'associate', 0.0) };
+}
+// costs_v2.ipf_closed_form: IPF = r x Y / (1 + r)
+function cdslMV2IpfClosedForm(pbtBeforeIpf, otherIncome, r) { return r * (pbtBeforeIpf - otherIncome) / (1.0 + r); }
+// costs_v2.dep_fit: implied delta per year (FY24..FY26) of the net-block difference rule
+function cdslMV2DepFit(ev) {
+  const cap = cdslMV2CapexCr('consolidated', true), dep = {}, rows = [];
+  for (const fy of CDSLM_HIST_FYS) dep[fy] = cdslMV2S(ev, 'dep', fy);
+  for (let i = 3; i < 6; i++) {
+    const t = CDSLM_HIST_FYS[i], p = CDSLM_HIST_FYS[i - 1], bracket = (cap[p] - dep[p]) + (cap[t] - cap[p]) / 2.0;
+    rows.push({ fy: t, dep: dep[t], dep_prev: dep[p], capex_prev_ex_bldg: cap[p], capex_ex_bldg: cap[t], bracket, delta: (dep[t] - dep[p]) / bracket });
+  }
+  const d = cdslMSum(rows.map(r => r.delta)) / rows.length;
+  for (const r of rows) { r.dep_pred = r.dep_prev + d * r.bracket; r.diff = r.dep_pred - r.dep; }
+  return { rows, delta: d };
+}
+// costs_v2.employee_growth: D1, YoY of the last two reported quarters combined
+function cdslMV2EmployeeGrowth(rows36) {
+  const Q = CDSLM_QUARTERS, last2 = Q.slice(CDSLM_N_ACTUAL - 2, CDSLM_N_ACTUAL), base = Q.slice(CDSLM_N_ACTUAL - 6, CDSLM_N_ACTUAL - 4);
+  return { g: cdslMSum(last2.map(q => rows36[q])) / cdslMSum(base.map(q => rows36[q])) - 1.0, last2, base };
+}
+// costs_v2.levers: v2 levers; L = workbook levers, actualRows = typed actual rows (36 used), overrides = the v2_ keys without the prefix
+function cdslMV2Levers(L, ev, actualRows, overrides) {
+  const ov = Object.assign({}, overrides || {}), V = cdslMCopy(CDSLM_V2_DEFAULTS), e = cdslMV2EmployeeGrowth(actualRows[36]);
+  V.g_employee = e.g;
+  V.g_employee_basis = { last_two_quarters: e.last2, same_quarters_year_before: e.base };
+  V.it_growth = cdslMCopy(L.it_growth);
+  V.admin_growth = cdslMCopy(L.admin_growth);
+  const fc = cdslMV2AnnualComponents(ev, 'FY26');
+  V.fixed_fy26 = fc.fixed;
+  V.residual_year = fc.residual;
+  V.dep_fy26 = fc.depreciation;
+  V.capex_fy26 = cdslMV2CapexCr('consolidated', false).FY26;
+  V.dep_delta = cdslMV2DepFit(ev).delta;
+  const oa = [1, 2, 3, 4].map(i => ev.deck_q.other_admin['Q' + i + 'FY26']), tot = cdslMSum(oa);
+  V.fixed_phasing_by_quarter_no = {};
+  oa.forEach((x, i) => { V.fixed_phasing_by_quarter_no[String(i + 1)] = x / tot; });
+  V.pbt_hist = {};
+  for (const fy of CDSLM_HIST_FYS) V.pbt_hist[fy] = cdslMV2S(ev, 'pbt_pre_assoc', fy);
+  for (const k of Object.keys(ov)) {
+    if (!cdslMHas(V, k)) throw new Error('unknown costs_v2 lever: v2_' + k);
+    V[k] = ov[k];
+  }
+  return V;
+}
+function cdslMV2NewState(V) { return { dep_prev: V.dep_fy26, cap_prev: V.capex_fy26, dep_fy: {}, csr_fy: {}, fixed_fy: {} }; }
+// costs_v2.fy_params: annual depreciation, CSR and fixed base of fy, computed once in FY order
+function cdslMV2FyParams(V, S, fy, pbtByFy) {
+  if (cdslMHas(S.dep_fy, fy)) return;
+  const c = V.capex_cr_year, d = S.dep_prev + V.dep_delta * ((S.cap_prev - S.dep_prev) + (c - S.cap_prev) / 2.0);
+  S.dep_fy[fy] = d;
+  S.dep_prev = d; S.cap_prev = c;
+  const y = parseInt(fy.slice(2), 10), prev = [0, 1, 2].map(i => 'FY' + (y - 3 + i));
+  S.csr_fy[fy] = V.csr_pct * cdslMSum(prev.map(p => pbtByFy[p])) / 3.0;
+  const blk = fy === 'FY27' ? 'H2FY27' : fy, pf = 'FY' + (y - 1);
+  S.fixed_fy[fy] = cdslMGet(S.fixed_fy, pf, V.fixed_fy26) * (1.0 + V.admin_growth[blk]);
+}
+// costs_v2.quarter_costs: components and the four rows for estimate quarter q. casRows = { 26: e-CAS income, 27: e-voting income }
+function cdslMV2QuarterCosts(V, S, q, rows, casRows, L, costRowsWb) {
+  const fy = cdslMFyOf(q), i = CDSLM_QUARTERS.indexOf(q), base = CDSLM_QUARTERS[i - 4], qno = q[1], c = {};
+  c.employee = rows[36][base] * (1.0 + V.g_employee);
+  c.it = costRowsWb[37];
+  const aic = rows[23][q];
+  c.sebi_fee = V.sebi_pct_aic * aic;
+  c.dp_incentive = V.dp_pct_aic * aic;
+  c.fixed = S.fixed_fy[fy] * V.fixed_phasing_by_quarter_no[qno];
+  c.kyc = V.kyc_pct_online * rows[26][q];
+  c.evoting_cost = V.evoting_cost_pct * casRows[27][q];
+  c.ecas_cost = V.ecas_cost_pct * casRows[26][q];
+  const acc = (rows[62][CDSLM_QUARTERS[i - 1]] + rows[62][q]) / 2.0; // lakh
+  c.sms = V.sms_rs_per_account * (acc / 100.0) / 4.0;
+  c.esign = V.esign_cr_year / 4.0;
+  c.csr = S.csr_fy[fy] / 4.0;
+  c.depreciation = S.dep_fy[fy] / 4.0;
+  c.impairment = V.impairment_pct_oprev * rows[31][q];
+  c.residual = V.residual_year / 4.0;
+  c.associate = V.associate_profit_year / 4.0;
+  // IPF: closed form on the quarter's PBT before the IPF (no iteration)
+  const nonIpf = cdslMSum(CDSLM_V2_COMPONENTS.filter(k => k !== 'ipf' && k !== 'associate').map(k => c[k])) - 0.0;
+  const pbtBeforeIpf = rows[30][q] - nonIpf + c.associate;
+  c.ipf = cdslMV2IpfClosedForm(pbtBeforeIpf, rows[28][q], V.ipf_ratio);
+  return { c, four: cdslMV2DeckRows(c) };
+}
+// costs_v2.component_lines: { v2_<k>: { label, unit, values } } for the UI split
+function cdslMV2ComponentLines(compQ, ev, capexQ, treasuryStartQ) {
+  const lines = {}, est = CDSLM_QUARTERS.slice(CDSLM_N_ACTUAL);
+  for (const k of CDSLM_V2_COMPONENTS.concat(['capex', 'treasury_start'])) {
+    const vals = {}, isComp = CDSLM_V2_COMPONENTS.includes(k);
+    for (const q of est) vals[q] = isComp ? compQ[q][k] : k === 'capex' ? capexQ[q] : treasuryStartQ[q];
+    if (k !== 'treasury_start') for (const fy of ['FY28', 'FY29', 'FY30']) vals[fy] = cdslMSum(cdslMQuartersOfFy(fy).map(q => vals[q]));
+    if (isComp) for (const fy of ['FY25', 'FY26']) { const ac = cdslMV2AnnualComponents(ev, fy); if (cdslMHas(ac, k)) vals[fy] = ac[k]; }
+    lines['v2_' + k] = { label: CDSLM_V2_LABELS[k], unit: 'Rs crore', values: vals };
+  }
+  return lines;
+}
+
 // ------------------------------------------------------------------ pl.py (the orchestrator)
 // pl.run (== __init__.run_model): builds every row 10-62 for the 24 quarters and the 6 FY columns
-function cdslModelRun(inputs, levers, switches) {
+// costs_mode 'v2' (the switch costs_v2) needs the AR evidence as v2Evidence (inputs.json -> costs_v2.evidence); the levers whose name
+// starts with 'v2_' override its inputs
+function cdslModelRun(inputs, levers, switches, v2Evidence) {
   const sw = Object.assign({}, CDSLM_DEFAULT_SWITCHES, switches || {});
-  if (sw.costs_mode !== 'workbook') throw new Error("costs_mode '" + sw.costs_mode + "' (costs_v2) is not built");
+  if (sw.costs_mode !== 'workbook' && sw.costs_mode !== 'v2') throw new Error("costs_mode '" + sw.costs_mode + "' (known: 'workbook', 'v2')");
+  const v2on = sw.costs_mode === 'v2';
+  let v2Ov = {};
+  if (levers) {
+    const plain = {};
+    for (const k of Object.keys(levers)) { if (k.startsWith('v2_')) v2Ov[k.slice(3)] = levers[k]; else plain[k] = levers[k]; }
+    levers = plain;
+  }
+  if (Object.keys(v2Ov).length && !v2on) throw new Error('v2_ lever(s) given but costs_mode is not v2: ' + Object.keys(v2Ov).sort().join(', '));
+  if (v2on && !v2Evidence) throw new Error('costs_mode v2 needs the AR evidence (inputs.json costs_v2.evidence)');
   if (sw.txn_nowcast_source !== 'typed') throw new Error('live nowcast is not wired; only the typed nowcast exists');
   const L = cdslMComputeLevers(inputs, levers), shares = L.shares_cr, Q = CDSLM_QUARTERS, est = Q.slice(CDSLM_N_ACTUAL);
   let rows = {};
@@ -770,7 +927,8 @@ function cdslModelRun(inputs, levers, switches) {
 
   // quarter loop, estimates in time order (treasury is SEQUENTIAL)
   const tre = { 31: {}, 32: {}, 33: {}, 34: {}, 35: {}, 36: {} }, fyPat = {};
-  let start = L.treasury_start;
+  let start = L.treasury_start, V, S, pbtByFy, v2q, v2cap, v2start;
+  if (v2on) { V = cdslMV2Levers(L, v2Evidence, act, v2Ov); S = cdslMV2NewState(V); pbtByFy = cdslMCopy(V.pbt_hist); v2q = {}; v2cap = {}; v2start = {}; }
   for (const q of est) {
     tre[31][q] = start;
     rows[28][q] = cdslMInvestmentIncome(start, L.treasury_yield);
@@ -779,8 +937,20 @@ function cdslModelRun(inputs, levers, switches) {
     rows[31][q] = rows[23][q] + rows[24][q] + rows[25][q] + rows[26][q];
     rows[30][q] = rows[31][q] + rows[27][q];
     const c = cdslMCostRows(L, rows, q);
-    rows[36][q] = c[36]; rows[37][q] = c[37]; rows[39][q] = c[39];
-    rows[38][q] = rows[31][q] * L.sebi_ipf_ratio;
+    if (v2on) {
+      for (const fy of ['FY27', 'FY28', 'FY29', 'FY30']) { // FY PBT of earlier FYs is complete when its successor starts
+        const qs_ = cdslMQuartersOfFy(fy);
+        if (!cdslMHas(pbtByFy, fy) && qs_.every(x => cdslMHas(rows[45], x))) pbtByFy[fy] = cdslMSum(qs_.map(x => rows[45][x]));
+      }
+      cdslMV2FyParams(V, S, cdslMFyOf(q), pbtByFy);
+      const r2 = cdslMV2QuarterCosts(V, S, q, rows, { 26: cas[26], 27: cas[27] }, L, c);
+      v2q[q] = r2.c;
+      rows[36][q] = r2.four[36]; rows[37][q] = r2.four[37]; rows[38][q] = r2.four[38]; rows[39][q] = r2.four[39];
+      v2cap[q] = V.capex_cr_year / 4.0; v2start[q] = start;
+    } else {
+      rows[36][q] = c[36]; rows[37][q] = c[37]; rows[39][q] = c[39];
+      rows[38][q] = rows[31][q] * L.sebi_ipf_ratio;
+    }
     rows[40][q] = rows[36][q] + rows[37][q] + rows[38][q] + rows[39][q];
     rows[45][q] = rows[30][q] - rows[40][q];
     rows[46][q] = rows[45][q] * L.tax_rate;
@@ -792,8 +962,13 @@ function cdslModelRun(inputs, levers, switches) {
       if (qs.every(x => cdslMHas(rows[47], x))) fyPat[fy] = cdslMSum(qs.map(x => rows[47][x]));
     }
     tre[34][q] = cdslMDividend(inputs, L, q, fyPat);
-    tre[35][q] = L.capex / 4;
-    tre[36][q] = cdslMTreasuryStep(start, tre[33][q], tre[34][q], tre[35][q]);
+    if (v2on) {
+      tre[35][q] = v2cap[q];
+      tre[36][q] = start + tre[33][q] + v2q[q].depreciation - tre[35][q] - tre[34][q]; // costs_v2.treasury_step
+    } else {
+      tre[35][q] = L.capex / 4;
+      tre[36][q] = cdslMTreasuryStep(start, tre[33][q], tre[34][q], tre[35][q]);
+    }
     start = tre[36][q];
   }
 
@@ -829,7 +1004,9 @@ function cdslModelRun(inputs, levers, switches) {
   for (const fy of CDSLM_FYS) tag[fy] = (fy === 'FY25' || fy === 'FY26') ? 'actual' : 'estimate';
   const kept = {}; // drop the empty helper rows
   for (const r of Object.keys(rows)) if (Object.keys(rows[r]).length) kept[r] = rows[r];
-  return { rows: kept, tag, levers: L, switches: sw, aux: { online: on, txn: tx, ipo: ip, cas, treasury: tre, aic_alt: aicAlt } };
+  const out = { rows: kept, tag, levers: L, switches: sw, aux: { online: on, txn: tx, ipo: ip, cas, treasury: tre, aic_alt: aicAlt } };
+  if (v2on) out.v2 = { levers: V, components: v2q, lines: cdslMV2ComponentLines(v2q, v2Evidence, v2cap, v2start), state: S };
+  return out;
 }
 
 // ------------------------------------------------------------------ valuation.py (CDSL tab helpers)
