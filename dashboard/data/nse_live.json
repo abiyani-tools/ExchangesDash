@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-04T10:10:29Z",
+  "updated_at": "2026-12-04T10:15:34Z",
   "market_status": {
     "marketState": [
       {
@@ -54,24 +54,24 @@
         "marketStatus": "Open",
         "tradeDate": "04-Dec-2026",
         "index": "",
-        "last": "93.2400",
+        "last": "93.2550",
         "variation": "",
         "percentChange": "",
         "marketStatusMessage": "Market is Open",
         "expiryDate": "29-Dec-2026",
         "underlying": "USDINR",
-        "updated_time": "04-Dec-2026 15:40",
-        "tradeDateFormatted": "04-Dec-2026 15:40",
+        "updated_time": "04-Dec-2026 15:45",
+        "tradeDateFormatted": "04-Dec-2026 15:45",
         "slickclass": "slick-item"
       }
     ],
     "marketcap": {
-      "timeStamp": "03-Dec-2026",
+      "timeStamp": "04-Dec-2026",
       "marketCapinTRDollars": 5.48,
-      "marketCapinLACCRRupees": 509.9908221538779,
-      "marketCapinCRRupees": 50999082.22,
-      "marketCapinCRRupeesFormatted": "50,999,082.22",
-      "marketCapinLACCRRupeesFormatted": "509.99",
+      "marketCapinLACCRRupees": 509.7759092075608,
+      "marketCapinCRRupees": 50977590.92,
+      "marketCapinCRRupeesFormatted": "50,977,590.92",
+      "marketCapinLACCRRupeesFormatted": "509.78",
       "underlying": "Market Cap"
     },
     "indicativenifty50": {
@@ -209,19 +209,19 @@
     }
   ],
   "stock_price": {
-    "last_price": 2323.5,
+    "last_price": 2325.5,
     "previous_close": 2330.0,
     "open": 2315.0,
     "day_high": 2335.0,
     "day_low": 2311.0,
-    "pct_change": -0.28
+    "pct_change": -0.19
   },
   "india_vix": {
     "last": 15.02,
     "previous_close": 15.31,
     "change": -0.29,
     "pct_change": -1.92,
-    "as_of": "2026-12-04T10:10:29Z",
+    "as_of": "2026-12-04T10:15:34Z",
     "source": "nse",
     "trade_date": "2026-12-04"
   }
