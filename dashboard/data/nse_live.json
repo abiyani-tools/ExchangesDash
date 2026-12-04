@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-04T10:25:31Z",
+  "updated_at": "2026-12-04T10:30:33Z",
   "market_status": {
     "marketState": [
       {
@@ -60,8 +60,8 @@
         "marketStatusMessage": "Market is Open",
         "expiryDate": "29-Dec-2026",
         "underlying": "USDINR",
-        "updated_time": "04-Dec-2026 15:54",
-        "tradeDateFormatted": "04-Dec-2026 15:54",
+        "updated_time": "04-Dec-2026 15:59",
+        "tradeDateFormatted": "04-Dec-2026 15:59",
         "slickclass": "slick-item"
       }
     ],
@@ -88,13 +88,13 @@
       "status": "CLOSE"
     },
     "giftnifty": {
-      "CONTRACTSTRADED": 43333,
-      "DAYCHANGE": 65.5,
+      "CONTRACTSTRADED": 1,
+      "DAYCHANGE": 0,
       "EXPIRYDATE": "29-Dec-2026",
       "INSTRUMENTTYPE": "FUTIDX",
       "LASTPRICE": 25835.5,
       "OPTIONTYPE": "-",
-      "PERCHANGE": 0.25,
+      "PERCHANGE": 0,
       "STRIKEPRICE": 0,
       "SYMBOL": "NIFTY",
       "TIMESTMP": "04-Dec-2026 15:49",
@@ -116,14 +116,14 @@
     "index_options_premium": 79178.84,
     "stock_options_premium": 7255.31,
     "options_premium": 86434.15,
-    "cash_traded_value": 111088.71,
+    "cash_traded_value": 111099.49,
     "take_rate_futures": 3.66e-05,
     "take_rate_options": 0.0007106,
     "take_rate_cash": 6.14e-05,
     "futures_revenue": 3.3233,
     "options_revenue": 61.4201,
-    "cash_revenue": 6.8208,
-    "total_revenue": 71.5643,
+    "cash_revenue": 6.8215,
+    "total_revenue": 71.5649,
     "has_data": true,
     "source": "live"
   },
@@ -195,14 +195,14 @@
         "index_options_premium": 79178.84,
         "stock_options_premium": 7255.31,
         "options_premium": 86434.15,
-        "cash_traded_value": 111088.71,
+        "cash_traded_value": 111099.49,
         "take_rate_futures": 3.66e-05,
         "take_rate_options": 0.0007106,
         "take_rate_cash": 6.14e-05,
         "futures_revenue": 3.3233,
         "options_revenue": 61.4201,
-        "cash_revenue": 6.8208,
-        "total_revenue": 71.5643,
+        "cash_revenue": 6.8215,
+        "total_revenue": 71.5649,
         "has_data": true,
         "source": "live"
       }
@@ -221,7 +221,7 @@
     "previous_close": 15.31,
     "change": -0.29,
     "pct_change": -1.92,
-    "as_of": "2026-12-04T10:25:31Z",
+    "as_of": "2026-12-04T10:30:33Z",
     "source": "nse",
     "trade_date": "2026-12-04"
   }
