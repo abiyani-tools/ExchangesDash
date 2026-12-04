@@ -3,6 +3,9 @@
   "functions": {
     "api/brokers.js": {
       "regions": ["bom1"]
+    },
+    "api/cdsl.js": {
+      "regions": ["bom1"]
     }
   },
   "crons": [
@@ -70,6 +73,15 @@
     },
     {
       "source": "/api/brokers",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=60, s-maxage=300, stale-while-revalidate=3600"
+        }
+      ]
+    },
+    {
+      "source": "/api/cdsl",
       "headers": [
         {
           "key": "Cache-Control",
