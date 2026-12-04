@@ -29,18 +29,91 @@ g.rxKpis = a => a.join(''); g.rxChip = t => `[${t}]`; g.rxSeg = () => '<seg>'; g
 g.rxHow = (s, h) => h; g.rxLegend = () => ''; g.rxCanvas = () => ''; g.rxSignedPct = v => (v >= 0 ? '+' : '-') + (Math.abs(v) * 100).toFixed(1);
 g.RX = new Proxy({}, { get: () => '#000' });
 const src = ['35-cdsl-model.js', '35-cdsl.js'].map(f => fs.readFileSync(DASH + '/js/' + f, 'utf8')).join('\\n');
-(0, eval)(src + '\\n;globalThis.T = { cdslVLoad, cdslVM1, cdslVG, cdslVChanges, cdslVSetLever, cdslVNiftyPreset, cdslVScenarioRun, cdslVBuildAic, cdslVBuildTxn, cdslVBuildIpo, cdslVBuildCas, cdslVBuildCosts, cdslVBuildPl, cdslVBuildVal, cdslVValWindow, cdslVPlCsv, cdslVLeverVal, cdslVCasFy, cdslVEpsFy, CDSL_V_FIELDS, cdslVSetBlock: cdslVSetLever, CDSL_V_FIELDS, cdslVReset, get S() { return CDSL_V; } };');
+(0, eval)(src + '\\n;globalThis.T = { cdslVLoad, cdslVM1, cdslVG, cdslVChanges, cdslVSetLever, cdslVNiftyPreset, cdslVScenarioRun, cdslVBuildAic, cdslVBuildTxn, cdslVBuildIpo, cdslVBuildCas, cdslVBuildCosts, cdslVBuildPl, cdslVBuildVal, cdslVValWindow, cdslVPlCsv, cdslVLeverVal, cdslVCasFy, cdslVEpsFy, CDSL_V_FIELDS, cdslVSetBlock: cdslVSetLever, CDSL_V_FIELDS, cdslVReset, cdslVSetSwitch, cdslVWbRun, cdslVV2Bridge, get S() { return CDSL_V; } };');
 global.fetch = async url => ({ ok: true, json: async () => { const v = /view=(\\w+)/.exec(url)[1]; return v === 'valuation' && g.VAL_EMPTY ? {} : rd({ lines: 'model_lines.json', evidence: 'evidence.json', inputs: 'inputs.json', run: 'run.json', valuation: 'valuation.json' }[v]); } });
 %s
 """
 
 
-def node(body):
-    script = HARNESS % (json.dumps(str(RUN)), json.dumps(str(DASHBOARD)), body)
+def node(body, run=RUN):
+    script = HARNESS % (json.dumps(str(run)), json.dumps(str(DASHBOARD)), body)
     res = subprocess.run([NODE, "-"], input=f"(async () => {{ {script} }})().catch(e => {{ console.error(e); process.exit(1); }});", capture_output=True, text=True)
     if res.returncode:
         raise RuntimeError(res.stderr)
     return json.loads(res.stdout)
+
+
+RUN_V2 = Path(os.environ.get("CDSL_RUN_DIR_V2", str(RUN.parent / "run_2026-12-04_costs_v2")))
+
+
+@unittest.skipUnless((RUN_V2 / "model_lines.json").is_file(), "costs_v2 CDSL run not on this machine")
+class CdslCostMode(unittest.TestCase):
+    """The cost mode toggle (Workbook | Driver model v2) on the run published under the costs_v2 switch."""
+
+    def test_toggle_bridge_and_workbook_unchanged(self):
+        out = node("""
+await T.cdslVLoad();
+const o = { ok: T.S.ok, reason: T.S.reason, pubV2: T.S.pubV2, hasEv: !!T.S.v2ev };
+const fys = ['FY27', 'FY28', 'FY29', 'FY30'];
+o.wb = { pat: fys.map(f => T.cdslVG('b', 47, f)), cost: fys.map(f => T.cdslVG('b', 40, f)) };
+o.wbHtml = T.cdslVBuildCosts(); o.topWb = T.cdslVBuildPl();
+o.changes0 = T.cdslVChanges().length;
+T.cdslVSetSwitch('costs_mode', 'v2'); T.cdslVScenarioRun();
+o.err = T.S.scErr; o.changes1 = T.cdslVChanges().map(c => c.label);
+o.v2Pat = fys.map(f => T.cdslVG('s', 47, f)); o.v2Pat28 = T.S.sc.rows[47].FY28; o.v2Eps = fys.map(f => T.cdslVG('s', 50, f));
+o.html = T.cdslVBuildCosts(); o.pl = T.cdslVBuildPl(); o.val = T.cdslVBuildVal(); o.top = T.cdslVBuildAic();
+o.bridge = T.cdslVV2Bridge ? 1 : 0;
+T.cdslVSetLever('v2_ipf_ratio', 0.043); T.cdslVScenarioRun(); o.ipfPat28 = T.S.sc.rows[47].FY28;
+T.cdslVSetSwitch('costs_mode', 'workbook'); T.cdslVScenarioRun();
+o.afterLevers = Object.keys(T.S.scen.levers).length; o.afterSc = T.S.sc; o.wbAfter = fys.map(f => T.cdslVG('s', 47, f));
+process.stdout.write(JSON.stringify(o));
+""", RUN_V2)
+        self.assertTrue(out["ok"], out["reason"])
+        self.assertTrue(out["pubV2"] and out["hasEv"])
+        # Workbook mode is the Workbook: the parity run's published PAT and costs, not the v2 run's
+        par = {(r["period_key"], r["line"]): r["value"] for r in json.loads((RUN / "model_lines.json").read_text())}
+        fys = ["FY27", "FY28", "FY29", "FY30"]
+        for key, row in (("pat", "r47"), ("cost", "r40")):
+            for got, f in zip(out["wb"][key], fys):
+                self.assertAlmostEqual(got, par[(f"FY 20{f[2:]}", row)], delta=0.01, msg=f"{key} {f}")
+        self.assertEqual(out["changes0"], 0)
+        self.assertEqual(out["err"], "")
+        self.assertEqual(out["changes1"], ["Cost mode: Driver model v2"])
+        pub = {(r["period_key"], r["line"]): r["value"] for r in json.loads((RUN_V2 / "model_lines.json").read_text())}
+        for got, f in zip(out["v2Pat"], fys):
+            self.assertAlmostEqual(got, pub[(f"FY 20{f[2:]}", "r47")], delta=0.01, msg=f)
+        self.assertEqual(round(out["v2Pat28"], 1), 605.9)
+        self.assertLess(out["ipfPat28"], 605.9 + 100)
+        self.assertGreater(out["ipfPat28"], out["v2Pat28"])        # a lower IPF ratio lifts PAT
+        h = out["html"]
+        for needle in ("Bridge: Workbook", "Mapping to the four deck rows", "Driver model v2: cost components", "pending AB's approval",
+                       "Employee", "SEBI annual fee", "Bad-debt impairment", "Finance cost and other", "605.9", "612.2", "Total costs"):
+            self.assertIn(needle, h)
+        self.assertIn("pending AB's approval", out["wbHtml"])
+        self.assertNotIn("Bridge: Workbook", out["wbHtml"])
+        self.assertNotIn("undefined", h + out["pl"] + out["val"])
+        self.assertIn("Cost mode", out["top"])
+        self.assertIn("Scenario active: 1 input changed", out["top"])
+        # back to Workbook: v2 levers dropped, no scenario, figures as before
+        self.assertEqual(out["afterLevers"], 0)
+        self.assertIsNone(out["afterSc"])
+        self.assertEqual(out["wbAfter"], out["wb"]["pat"])
+
+    def test_bridge_values(self):
+        out = node("""
+await T.cdslVLoad();
+T.cdslVSetSwitch('costs_mode', 'v2'); T.cdslVScenarioRun();
+const wb = T.cdslVWbRun().rows, v2 = T.S.sc.rows;
+process.stdout.write(JSON.stringify({ wb: [36, 37, 38, 39, 40, 28, 45, 47, 50].map(r => ['FY27', 'FY28', 'FY29', 'FY30'].map(f => wb[r][f])),
+  v2: [36, 37, 38, 39, 40, 28, 45, 47, 50].map(r => ['FY27', 'FY28', 'FY29', 'FY30'].map(f => v2[r][f])) }));
+""", RUN_V2)
+        r1 = lambda xs: [round(x, 1) for x in xs]
+        self.assertEqual(r1(out["wb"][4]), [756.5, 887.7, 1027.9, 1171.0])      # total costs, Workbook (bridge md)
+        self.assertEqual(r1(out["v2"][4]), [750.4, 896.7, 1054.4, 1233.0])
+        self.assertEqual(r1(out["wb"][7]), [560.4, 612.2, 725.2, 928.7])        # PAT
+        self.assertEqual(r1(out["v2"][7]), [565.1, 605.9, 706.5, 883.8])
+        self.assertEqual([round(x, 2) for x in out["wb"][8]], [26.81, 29.29, 34.70, 44.44])   # EPS
+        self.assertEqual([round(x, 2) for x in out["v2"][8]], [27.04, 28.99, 33.80, 42.29])
 
 
 @unittest.skipUnless((RUN / "model_lines.json").is_file(), "published CDSL run not on this machine")
@@ -211,7 +284,8 @@ process.stdout.write(JSON.stringify({ val: T.S.val, html: T.cdslVBuildVal() }));
         src = (DASHBOARD / "js" / "35-cdsl.js").read_text()
         self.assertNotIn("percentile", src.lower())
         self.assertNotIn("percentile", (DASHBOARD.parent / "scripts" / "serve_cdsl_local.py").read_text().lower())
-        self.assertNotIn("pct_", src)
+        import re
+        self.assertNotIn("pct_", re.sub(r"\b(?:v2_)?(?:sebi|dp|kyc|evoting_cost|ecas_cost|impairment)_pct_\w+", "", src))     # the engine's costs_v2 lever names are the one exception
 
 
 if __name__ == "__main__":
