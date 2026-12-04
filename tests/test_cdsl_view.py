@@ -29,8 +29,8 @@ g.rxKpis = a => a.join(''); g.rxChip = t => `[${t}]`; g.rxSeg = () => '<seg>'; g
 g.rxHow = (s, h) => h; g.rxLegend = () => ''; g.rxCanvas = () => ''; g.rxSignedPct = v => (v >= 0 ? '+' : '-') + (Math.abs(v) * 100).toFixed(1);
 g.RX = new Proxy({}, { get: () => '#000' });
 const src = ['35-cdsl-model.js', '35-cdsl.js'].map(f => fs.readFileSync(DASH + '/js/' + f, 'utf8')).join('\\n');
-(0, eval)(src + '\\n;globalThis.T = { cdslVLoad, cdslVM1, cdslVG, cdslVChanges, cdslVSetLever, cdslVNiftyPreset, cdslVScenarioRun, cdslVBuildAic, cdslVBuildTxn, cdslVBuildIpo, cdslVBuildCas, cdslVBuildCosts, cdslVBuildPl, cdslVBuildVal, cdslVPlCsv, cdslVLeverVal, cdslVCasFy, cdslVEpsFy, CDSL_V_FIELDS, cdslVSetBlock: cdslVSetLever, CDSL_V_FIELDS, cdslVReset, get S() { return CDSL_V; } };');
-global.fetch = async url => ({ ok: true, json: async () => rd({ lines: 'model_lines.json', evidence: 'evidence.json', inputs: 'inputs.json', run: 'run.json' }[/view=(\\w+)/.exec(url)[1]]) });
+(0, eval)(src + '\\n;globalThis.T = { cdslVLoad, cdslVM1, cdslVG, cdslVChanges, cdslVSetLever, cdslVNiftyPreset, cdslVScenarioRun, cdslVBuildAic, cdslVBuildTxn, cdslVBuildIpo, cdslVBuildCas, cdslVBuildCosts, cdslVBuildPl, cdslVBuildVal, cdslVValWindow, cdslVPlCsv, cdslVLeverVal, cdslVCasFy, cdslVEpsFy, CDSL_V_FIELDS, cdslVSetBlock: cdslVSetLever, CDSL_V_FIELDS, cdslVReset, get S() { return CDSL_V; } };');
+global.fetch = async url => ({ ok: true, json: async () => { const v = /view=(\\w+)/.exec(url)[1]; return v === 'valuation' && g.VAL_EMPTY ? {} : rd({ lines: 'model_lines.json', evidence: 'evidence.json', inputs: 'inputs.json', run: 'run.json', valuation: 'valuation.json' }[v]); } });
 %s
 """
 
@@ -76,6 +76,7 @@ process.stdout.write(JSON.stringify(o));
 
     def test_new_tabs_render_published_numbers(self):
         out = node("""
+g.VAL_EMPTY = true;
 await T.cdslVLoad();
 const o = {}, fys = ['FY27', 'FY28', 'FY29', 'FY30'];
 o.ok = T.S.ok;
@@ -135,9 +136,81 @@ process.stdout.write(JSON.stringify(o));
         self.assertIn("[Delta]", out["csvS"])
         self.assertIn("Scenario active: 2 inputs changed", out["htmlS"])
 
+    def test_valuation_view_served(self):
+        import http.client, subprocess, sys, time, socket
+        s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
+        proc = subprocess.Popen([sys.executable, str(DASHBOARD.parent / "scripts" / "serve_cdsl_local.py"), str(port)], env={**os.environ, "CDSL_RUN_DIR": str(RUN)}, stdout=subprocess.DEVNULL)
+        try:
+            for _ in range(50):
+                try:
+                    c = http.client.HTTPConnection("127.0.0.1", port, timeout=2); c.request("GET", "/api/cdsl?view=valuation"); r = c.getresponse(); break
+                except OSError:
+                    time.sleep(0.1)
+            self.assertEqual(r.status, 200)
+            self.assertEqual(json.loads(r.read()), json.loads((RUN / "valuation.json").read_text()))
+        finally:
+            proc.terminate()
+        api = (DASHBOARD / "api" / "cdsl.js").read_text()
+        self.assertIn("'valuation'", api)
+        self.assertIn("sb_cdsl_valuation", api)
+
+    def test_client_bands_equal_published(self):
+        out = node("""
+await T.cdslVLoad();
+const V = T.S.val, o = { has: !!V, wins: {} };
+for (const [k, w] of [['6M', '6M'], ['1Y', '1Y'], ['2Y', '2Y'], ['3Y', '3Y'], ['since_2025-04-01', 'since_2025-04-01']]) {
+  const r = T.cdslVValWindow(V.daily, w); o.wins[k] = { band: r.band, from: r.from, to: r.to };
+}
+o.custom = T.cdslVValWindow(V.daily, 'custom', '2025-04-01', '2026-12-04').band;
+o.html = T.cdslVBuildVal();
+o.fwd = [T.cdslVEpsFy('b', 'FY27'), T.cdslVEpsFy('b', 'FY28')];
+T.S.valWin = 'custom'; T.S.valFrom = '2025-04-01'; T.S.valTo = '2026-12-04'; o.htmlCustom = T.cdslVBuildVal();
+T.S.valWin = '3Y';
+T.S.scen = { levers: {}, switches: {} }; T.cdslVSetLever('tax_rate', 0.30); T.cdslVScenarioRun(); o.htmlSc = T.cdslVBuildVal();
+process.stdout.write(JSON.stringify(o));
+""")
+        pub = json.loads((RUN / "valuation.json").read_text())
+        self.assertTrue(out["has"])
+        for k, b in pub["bands"].items():
+            got = out["wins"][k]
+            self.assertEqual(got["from"], b["from"], k)
+            self.assertEqual(got["to"], b["to"], k)
+            self.assertEqual(got["band"]["n"], b["n"], k)
+            for f in ("mean", "sd", "plus1", "minus1", "plus2", "minus2"):
+                self.assertAlmostEqual(got["band"][f], b[f], delta=1e-9, msg=f"{k} {f}")
+        self.assertAlmostEqual(out["custom"]["mean"], pub["bands"]["since_2025-04-01"]["mean"], delta=1e-9)
+        f = pub["forward"]
+        self.assertAlmostEqual(out["fwd"][0], f["fy27_eps"], delta=1e-6)
+        self.assertAlmostEqual(out["fwd"][1], f["fy28_eps"], delta=1e-6)
+        h = out["html"]
+        for needle in ("Latest close", "TTM P/E", "Forward P/E FY27E", "Forward P/E FY28E", "3Y mean P/E", "Implied price", "TTM PAT",
+                       "No historical forward-P/E bands: there is no non-sell-side record of past forward EPS.",
+                       "NSE CM bhavcopy closes; P/E = close × shares in force ÷ TTM consolidated PAT attributable to owners; bands = mean ± 1/2 sample SD.",
+                       "Q2 FY 2027"):
+            self.assertIn(needle, h)
+        self.assertNotIn("[SOURCE NEEDED", h)
+        self.assertNotIn("undefined", h)
+        self.assertIn(f"{f['close_latest']:,.2f}", h)
+        self.assertIn("data-cdsl-vfrom", out["htmlCustom"])
+        self.assertNotIn("data-cdsl-vfrom", h)
+        self.assertIn("scenario", out["htmlSc"])
+        for t in (h, out["htmlCustom"], out["htmlSc"]):
+            self.assertNotIn("percentile", t.lower())
+
+    def test_empty_valuation_keeps_source_needed(self):
+        out = node("""
+g.VAL_EMPTY = true;
+await T.cdslVLoad();
+process.stdout.write(JSON.stringify({ val: T.S.val, html: T.cdslVBuildVal() }));
+""")
+        self.assertIsNone(out["val"])
+        self.assertIn("[SOURCE NEEDED: CDSL daily share price series]", out["html"])
+        self.assertNotIn("percentile", out["html"].lower())
+
     def test_no_percentile_in_the_view(self):
         src = (DASHBOARD / "js" / "35-cdsl.js").read_text()
         self.assertNotIn("percentile", src.lower())
+        self.assertNotIn("percentile", (DASHBOARD.parent / "scripts" / "serve_cdsl_local.py").read_text().lower())
         self.assertNotIn("pct_", src)
 
 

@@ -5,9 +5,9 @@ One command, from the repo root:
 
     python3 scripts/serve_cdsl_local.py [port]        # default 8790, then open http://127.0.0.1:8790/
 
-Serves dashboard/ statically and answers /api/cdsl?view=run|lines|evidence|inputs from the engine's run folder
+Serves dashboard/ statically and answers /api/cdsl?view=run|lines|evidence|inputs|valuation from the engine's run folder
 (env CDSL_RUN_DIR; default the engine worktree's out/cdsl/run_2026-12-04): run.json, model_lines.json,
-evidence.json, inputs.json. Every other /api/* answers an empty 200 JSON ({}), so the other views load without a
+evidence.json, inputs.json, valuation.json. Every other /api/* answers an empty 200 JSON ({}), so the other views load without a
 database. Binds 127.0.0.1 only."""
 
 import http.server
@@ -20,7 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_RUN = "/Users/abhishekbiyani/Documents/Brokers Dashboard - Final/brokersdashboard-cdsl/out/cdsl/run_2026-12-04"
 RUN_DIR = Path(os.environ.get("CDSL_RUN_DIR", DEFAULT_RUN))
-VIEW_FILES = {"run": "run.json", "lines": "model_lines.json", "evidence": "evidence.json", "inputs": "inputs.json"}
+VIEW_FILES = {"run": "run.json", "lines": "model_lines.json", "evidence": "evidence.json", "inputs": "inputs.json", "valuation": "valuation.json"}
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):

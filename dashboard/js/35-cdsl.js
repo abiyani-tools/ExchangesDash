@@ -68,7 +68,7 @@ const CDSL_V_NIFTY_PRESETS = [['ab', 'AB view'], ['flat', 'Flat (0 %)'], ['up5',
 let CDSL_V = null;
 function cdslVFresh() {
   return { lines: [], ev: {}, doc: null, run: null, model: null, base: {}, baseRun: null, baseSwitches: {}, defLevers: {}, ok: false, reason: '',
-    scen: { levers: {}, switches: {} }, sc: null, scErr: '', m2cache: {}, open: {}, draw: {}, plView: 'q' };
+    val: null, valWin: '3Y', valFrom: '', valTo: '', scen: { levers: {}, switches: {} }, sc: null, scErr: '', m2cache: {}, open: {}, draw: {}, plView: 'q' };
 }
 
 // ── data ─────────────────────────────────────────────────────────────────────
@@ -105,10 +105,11 @@ function cdslVParityOff(base, rows) {
   return off;
 }
 async function cdslVLoad(owns) {
-  const [lines, evidence, doc, run] = await Promise.all(['lines', 'evidence', 'inputs', 'run'].map(cdslVFetch));
+  const [lines, evidence, doc, run, val] = await Promise.all(['lines', 'evidence', 'inputs', 'run'].map(cdslVFetch).concat([cdslVFetch('valuation').catch(() => null)]));
   if (owns && !owns()) return;
   const S = cdslVFresh();
   S.lines = lines; S.doc = doc; S.run = run;
+  S.val = val && Array.isArray(val.daily) && val.daily.some(r => r.pe != null) ? val : null;
   evidence.forEach(e => { S.ev[e.chart_key] = e.payload; });
   S.base = cdslVIndex(lines);
   try {
@@ -789,26 +790,138 @@ function cdslVDrawPl() {
 }
 
 // ── tab 7: Valuation ─────────────────────────────────────────────────────────
-// The bands are the brokers' P/E bands: mean ± 1 and ± 2 sample SD (STDEV.S; cdslMBands in 35-cdsl-model.js). They need the daily CDSL
-// close, which no source feeds yet: sb_cdsl_valuation is empty, so the tab shows the EPS the bands will be read against and says why.
+// Daily TTM P/E from the engine's valuation.json (NSE CM bhavcopy close × shares in force ÷ TTM PAT). The bands are the brokers' P/E bands:
+// mean ± 1 and ± 2 sample SD (STDEV.S; cdslMBands in 35-cdsl-model.js), recomputed here for the window picked over the daily P/E values,
+// the window ending at the latest date. Forward P/E and implied prices use the EPS of the JS engine (base, or the open scenario).
+const CDSL_V_WINS = [['6M', '6M'], ['1Y', '1Y'], ['2Y', '2Y'], ['3Y', '3Y'], ['since_2025-04-01', 'Since 1 Apr 2025'], ['custom', 'Custom']];
+const CDSL_V_WIN_MONTHS = { '6M': 6, '1Y': 12, '2Y': 24, '3Y': 36 };
+const CDSL_V_LEVELS = [['minus2', '−2 SD'], ['minus1', '−1 SD'], ['mean', 'Mean'], ['plus1', '+1 SD'], ['plus2', '+2 SD']];
 function cdslVEpsFy(mode, fy) { return cdslVSumOf(cdslVQuarters(fy).map(q => cdslVG(mode, 50, q))); }
+function cdslVAddMonths(iso, n) {
+  const d = new Date(iso + 'T00:00:00Z');
+  d.setUTCMonth(d.getUTCMonth() + n);
+  return d.toISOString().slice(0, 10);
+}
+// Daily rows of the window and its bands. win = a preset key or 'custom' (from, to as ISO dates; to defaults to the latest date).
+// Presets end at the latest date. Returns { from, to, rows, band } where band is null when fewer than two days fall in the window.
+function cdslVValWindow(daily, win, from, to) {
+  const pe = daily.filter(r => r.pe != null), last = pe.length ? pe[pe.length - 1].date : '';
+  let f = from, t = to || last;
+  if (win !== 'custom') {
+    t = last;
+    f = win === 'since_2025-04-01' ? '2025-04-01' : last ? cdslVAddMonths(last, -CDSL_V_WIN_MONTHS[win]) : '';
+  }
+  const rows = pe.filter(r => (!f || r.date >= f) && (!t || r.date <= t));
+  return { from: f, to: t, rows, band: rows.length > 1 ? Object.assign(cdslMBands(rows.map(r => r.pe)), { n: rows.length }) : null };
+}
+function cdslVValCurrent() {
+  const S = CDSL_V;
+  return cdslVValWindow(S.val.daily, S.valWin, S.valFrom, S.valTo);
+}
+function cdslVValKpis(w) {
+  const S = CDSL_V, V = S.val, last = V.daily[V.daily.length - 1], close = last.close;
+  const b3 = cdslVValWindow(V.daily, '3Y').band;
+  const fwd = fy => cdslVKpi(`Forward P/E ${fy}E, ×`, close / cdslVEpsFy('s', fy), close / cdslVEpsFy('b', fy), `close ÷ EPS ₹ ${cdslVNum(cdslVEpsFy('s', fy), 2)}${S.sc ? ' (scenario)' : ' (base)'}`, 1);
+  return rxKpis([
+    rxKpi('Latest close, ₹', cdslVNum(close, 2), escHtml(rxDate(last.date)), { accent: true }),
+    rxKpi('TTM P/E, ×', cdslVNum(last.pe, 1), last.ttm_pat_cr != null ? `TTM PAT ₹ ${cdslVNum(last.ttm_pat_cr, 1)} Cr · ${fmtNum(last.shares_cr, 1)} Cr shares` : 'close ÷ TTM EPS'),
+    fwd('FY27'), fwd('FY28'),
+    rxKpi('3Y mean P/E, ×', b3 ? cdslVNum(b3.mean, 1) : '—', b3 ? `± 1 SD ${cdslVNum(b3.minus1, 1)}–${cdslVNum(b3.plus1, 1)} · ${fmtNum(b3.n, 0)} days` : ''),
+  ], 'Valuation');
+}
+function cdslVValControls() {
+  const S = CDSL_V, w = cdslVValCurrent(), custom = S.valWin === 'custom';
+  const lo = S.val.daily[0].date, hi = S.val.daily[S.val.daily.length - 1].date;
+  const inputs = custom ? `<span class="cdsl-inwrap"><label class="rx-lbl">From <input class="rx-in" type="date" data-cdsl-vfrom min="${lo}" max="${hi}" value="${escHtml(w.from || '')}" aria-label="Window start"></label>
+    <label class="rx-lbl">To <input class="rx-in" type="date" data-cdsl-vto min="${lo}" max="${hi}" value="${escHtml(w.to || '')}" aria-label="Window end"></label></span>` : '';
+  return `<div class="brk-price-controls"><div><div class="rx-lbl">Window</div>${rxSeg('cdslValWin', CDSL_V_WINS, S.valWin, 'P/E window')}</div>${inputs}</div>`;
+}
+function cdslVValChartPanel(w) {
+  const lbl = (CDSL_V_WINS.find(x => x[0] === CDSL_V.valWin) || [0, ''])[1];
+  const b = w.band;
+  const meta = b ? `${escHtml(rxDate(w.rows[0].date))} – ${escHtml(rxDate(w.rows[w.rows.length - 1].date))} · ${fmtNum(b.n, 0)} days · mean ${fmtNum(b.mean, 1)}× ± 1 SD ${fmtNum(b.sd, 1)}` : escHtml(lbl);
+  const body = `${cdslVValControls()}${b ? `<div class="rx-pb">${rxCanvas('cdsl-cv-val-pe')}<div data-cdsl-leg="pe"></div></div>` : '<div class="rx-empty">Fewer than two trading days in this window: pick a longer one.</div>'}`;
+  return rxPanel({ title: `TTM P/E · ${escHtml(lbl)}`, meta, body,
+    foot: 'NSE CM bhavcopy closes; P/E = close × shares in force ÷ TTM consolidated PAT attributable to owners; bands = mean ± 1/2 sample SD.',
+    how: cdslVHow('The bands are over the daily P/E values of the window picked, ending at the latest date, so they move with it. The mean and the sample SD (n − 1) are computed in the page; for 6M, 1Y, 2Y, 3Y and Since 1 Apr 2025 they equal the bands the engine publishes. The diamond marks the bonus ex-date; closes before it are on the bonus-adjusted basis the engine publishes. Hover a day for its P/E and its distance from the mean.') });
+}
+function cdslVValPrices(w) {
+  const S = CDSL_V, close = S.val.daily[S.val.daily.length - 1].close, b = w.band, sc = !!S.sc;
+  if (!b) return '';
+  const e = { b27: cdslVEpsFy('b', 'FY27'), b28: cdslVEpsFy('b', 'FY28'), s27: cdslVEpsFy('s', 'FY27'), s28: cdslVEpsFy('s', 'FY28') };
+  const cell = (pe, eps) => `<td>${cdslVNum(pe * eps, 0)}</td><td>${cdslVSigned(pe * eps / close - 1, 1, true).replace(' pp', ' %')}</td>`;
+  const head2 = (t, k) => `<th scope="col" colspan="2">${t}</th>`;
+  const rows = CDSL_V_LEVELS.map(([k, label]) => `<tr><td class="rx-l">${label}</td><td>${cdslVNum(b[k], 1)}</td>${cell(b[k], e.b27)}${cell(b[k], e.b28)}${sc ? cell(b[k], e.s27) + cell(b[k], e.s28) : ''}</tr>`).join('');
+  const sub = `<th scope="col"></th><th scope="col"></th>${'<th scope="col">₹</th><th scope="col">vs close</th>'.repeat(sc ? 4 : 2)}`;
+  return rxPanel({ title: 'Implied price', meta: `band P/E × EPS · ${escHtml((CDSL_V_WINS.find(x => x[0] === S.valWin) || [0, ''])[1])} window · close ₹ ${cdslVNum(close, 2)}`,
+    body: `<div class="rx-scroll"><table class="rx-table cdsl-tbl"><thead><tr><th scope="col" class="rx-l">Band</th><th scope="col">P/E, ×</th>${head2('FY27E base (EPS ₹ ' + cdslVNum(e.b27, 2) + ')')}${head2('FY28E base (EPS ₹ ' + cdslVNum(e.b28, 2) + ')')}${sc ? head2('FY27E scenario (EPS ₹ ' + cdslVNum(e.s27, 2) + ')') + head2('FY28E scenario (EPS ₹ ' + cdslVNum(e.s28, 2) + ')') : ''}</tr><tr>${sub}</tr></thead><tbody>${rows}</tbody></table></div>`,
+    foot: 'Implied price = the band\'s TTM P/E × EPS (the sum of the four quarterly EPS of the financial year, from the model); vs close = implied price ÷ latest close − 1.',
+    how: cdslVHow('Each row applies one level of the selected window\'s trailing P/E band to the FY27 and FY28 EPS of the model. With a scenario open the scenario EPS columns appear beside the base ones.') });
+}
+function cdslVValQuarters() {
+  const V = CDSL_V.val, qs = V.quarters || [];
+  if (!qs.length) return '';
+  const last = V.daily[V.daily.length - 1], ttm = new Set(last.ttm_quarters || []);
+  const rows = qs.map(q => `<tr${ttm.has(q.quarter) ? ' class="cdsl-tot"' : ''}><td class="rx-l">${escHtml(q.quarter)}</td><td>${cdslVNum(q.pat_cr, 2)}</td><td>${escHtml(rxDate(q.results_date))}</td>
+    <td class="rx-l" title="${escHtml(q.source || '')}"><small style="display:inline-block;max-width:34em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom">${escHtml(q.source || '')}</small></td></tr>`).join('');
+  return rxPanel({ title: 'TTM PAT', meta: `latest TTM ₹ ${cdslVNum(last.ttm_pat_cr, 2)} Cr = ${(last.ttm_quarters || []).map(escHtml).join(' + ')}`,
+    body: `<div class="rx-scroll"><table class="rx-table cdsl-tbl"><thead><tr><th scope="col" class="rx-l">Quarter</th><th scope="col">PAT, ₹ Cr</th><th scope="col">Results date</th><th scope="col" class="rx-l">Source (hover for the full line)</th></tr></thead><tbody>${rows}</tbody></table></div>`,
+    foot: 'Consolidated PAT attributable to owners, from CDSL\'s filed results. Rows in bold are the four quarters in the latest TTM; a quarter enters the TTM from its results date.' });
+}
 function cdslVBuildVal() {
-  const nv = ((CDSL_V.run.counts || {}).sb_cdsl_valuation) || 0;
-  const kpis = rxKpis(CDSL_V_FYS.map(fy => {
-    const v = cdslVEpsFy('s', fy), vb = cdslVEpsFy('b', fy), pv = cdslVEpsFy('s', cdslVPrevFy(fy));
-    return cdslVKpi(`${fy} EPS, ₹`, v, vb, `${cdslVYoyKpi(v, pv)} · sum of four quarters`, 2);
-  }), 'EPS, sum of the four quarters');
-  const fys = ['FY25', 'FY26', 'FY27', 'FY28', 'FY29', 'FY30'], cols = fys.map(fy => ({ p: fy, label: fy, tag: cdslVTag(50, fy) }));
-  const qrow = k => ({ label: `Q${k} EPS`, d: 2, cls: 'cdsl-ind cdsl-drv', get: (p, m) => cdslVG(m, 50, `Q${k}${p}`) });
-  const rows = [1, 2, 3, 4].map(qrow).concat([{ label: '<b>FY EPS (sum of the four quarters)</b>', d: 2, get: (p, m) => cdslVEpsFy(m, p) }]);
-  const empty = rxPanel({ title: 'P/E bands', body: `<div class="rx-empty"><b>[SOURCE NEEDED: CDSL daily share price series] — P/E bands appear once the engine publishes valuation.json</b>
-    <br>${nv ? `The run reports ${nv} valuation rows, but this view does not read them yet.` : 'The published run has no valuation rows (sb_cdsl_valuation is empty) and the dashboard holds no CDSL price series, so no P/E, band or implied price is shown.'}</div>`,
-    foot: cdslVFoot([]) + (CDSL_V.run.valuation_note ? ` ${escHtml(CDSL_V.run.valuation_note)}.` : ''),
-    how: cdslVHow('When the price series exists: P/E = close ÷ trailing-twelve-month EPS (the sum of the last four quarterly EPS, stepping on each results date). The bands are the mean of P/E over the window, and the mean ± 1 and ± 2 sample standard deviations (STDEV.S), exactly as the brokers\' P/E bands. The implied price is a band P/E × the FY27 or FY28 EPS below. There is no record of past forward EPS, so there are no historical forward-P/E bands.') });
-  const eps = rxPanel({ title: 'EPS the bands will be read against', meta: 'quarterly and financial year', body: cdslVTable(cols, rows, { first: '₹ per share' }),
+  const S = CDSL_V, V = S.val;
+  const eps = rxPanel({ title: 'EPS the bands are read against', meta: 'quarterly and financial year', body: cdslVTable(
+      ['FY25', 'FY26', 'FY27', 'FY28', 'FY29', 'FY30'].map(fy => ({ p: fy, label: fy, tag: cdslVTag(50, fy) })),
+      [1, 2, 3, 4].map(k => ({ label: `Q${k} EPS`, d: 2, cls: 'cdsl-ind cdsl-drv', get: (p, m) => cdslVG(m, 50, `Q${k}${p}`) })).concat([{ label: '<b>FY EPS (sum of the four quarters)</b>', d: 2, get: (p, m) => cdslVEpsFy(m, p) }]), { first: '₹ per share' }),
     foot: cdslVFoot([50]) + ' A financial year\'s EPS is the sum of its four quarterly EPS (not the year\'s PAT ÷ shares); this equals the published FY column of row 50.',
     how: cdslVHow('EPS = PAT ÷ shares in each quarter (9_PL_Model row 50). With a scenario open, the Scenario and Δ lines show the EPS the scenario implies.') });
-  return `<div class="rx cdsl-wrap">${cdslVTop('val')}${kpis}${empty}${eps}</div>`;
+  if (!V) {
+    const nv = ((S.run.counts || {}).sb_cdsl_valuation) || 0;
+    const kpis = rxKpis(CDSL_V_FYS.map(fy => {
+      const v = cdslVEpsFy('s', fy), vb = cdslVEpsFy('b', fy), pv = cdslVEpsFy('s', cdslVPrevFy(fy));
+      return cdslVKpi(`${fy} EPS, ₹`, v, vb, `${cdslVYoyKpi(v, pv)} · sum of four quarters`, 2);
+    }), 'EPS, sum of the four quarters');
+    const empty = rxPanel({ title: 'P/E bands', body: `<div class="rx-empty"><b>[SOURCE NEEDED: CDSL daily share price series] — P/E bands appear once the engine publishes valuation.json</b>
+      <br>${nv ? `The run reports ${nv} valuation rows, but no daily P/E series was served.` : 'The published run has no valuation rows (sb_cdsl_valuation is empty) and the dashboard holds no CDSL price series, so no P/E, band or implied price is shown.'}</div>`,
+      foot: cdslVFoot([]) + (S.run.valuation_note ? ` ${escHtml(S.run.valuation_note)}.` : '') });
+    return `<div class="rx cdsl-wrap">${cdslVTop('val')}${kpis}${empty}${eps}</div>`;
+  }
+  const w = cdslVValCurrent();
+  return `<div class="rx cdsl-wrap">${cdslVTop('val')}${cdslVValKpis(w)}${cdslVValChartPanel(w)}
+    <p class="rx-foot">No historical forward-P/E bands: there is no non-sell-side record of past forward EPS.</p>
+    ${cdslVValPrices(w)}${cdslVValQuarters()}${eps}</div>`;
+}
+function cdslVDrawVal() {
+  const S = CDSL_V;
+  if (!S.val) return;
+  const w = cdslVValCurrent(), b = w.band, el = cdslVSection('val');
+  if (!b || !el) return;
+  const leg = el.querySelector('[data-cdsl-leg="pe"]'), dates = w.rows.map(r => r.date);
+  const html = brkValBandChart('brk-cdsl-val-pe', 'cdsl-cv-val-pe', dates, w.rows.map(r => r.pe), b.mean, b.sd, x => fmtNum(x, 1) + '×', 'TTM P/E', { legendDigits: 1, tickDigits: 0 });
+  const ex = (S.val.ex_dates || []).filter(x => dates.includes(x.ex_date));
+  let extra = '';
+  if (ex.length && charts['brk-cdsl-val-pe']) {
+    const data = dates.map(() => null);
+    ex.forEach(x => { data[dates.indexOf(x.ex_date)] = w.rows[dates.indexOf(x.ex_date)].pe; });
+    const ch = charts['brk-cdsl-val-pe'];
+    ch.data.datasets.push({ label: 'Bonus ex-date', data, showLine: false, borderColor: RX.rev, backgroundColor: RX.rev, pointStyle: 'rectRot', pointRadius: 6, pointHoverRadius: 7 });
+    ch.update();
+    extra = rxLegend([{ label: `Bonus ex-date ${ex.map(x => rxDate(x.ex_date)).join(', ')}`, color: RX.rev, kind: 'tick' }]);
+  }
+  if (leg) leg.innerHTML = html + extra;
+}
+function cdslVWireVal(el) {
+  const redraw = () => { cdslVRenderTab('val'); cdslVDraw('val'); };
+  rxOnSeg(el, 'cdslValWin', v => {
+    if (v === 'custom' && !CDSL_V.valFrom) { const w = cdslVValWindow(CDSL_V.val.daily, CDSL_V.valWin, '', ''); CDSL_V.valFrom = w.from; CDSL_V.valTo = w.to; }
+    CDSL_V.valWin = v; redraw();
+  });
+  const f = el.querySelector('[data-cdsl-vfrom]'), t = el.querySelector('[data-cdsl-vto]');
+  [f, t].forEach(inp => inp && inp.addEventListener('change', () => {
+    if (f.value) CDSL_V.valFrom = f.value;
+    if (t.value) CDSL_V.valTo = t.value;
+    redraw();
+  }));
 }
 
 // ── drawer ───────────────────────────────────────────────────────────────────
@@ -908,10 +1021,11 @@ function cdslVRenderTab(tab) {
   el.innerHTML = build();
   cdslVWire(el);
   if (tab === 'aic') rxOnSeg(el, 'cdslSrc', v => { cdslVSetSwitch('aic_source', v); cdslVApply(); });
+  if (tab === 'val' && CDSL_V.val) cdslVWireVal(el);
   if (tab === 'pl') rxOnSeg(el, 'cdslPlView', v => { CDSL_V.plView = v; cdslVRenderTab('pl'); cdslVDraw('pl'); });
 }
 function cdslVDraw(tab) {
-  try { ({ aic: cdslVDrawAic, txn: cdslVDrawTxn, ipo: cdslVDrawIpo, cas: cdslVDrawCas, costs: cdslVDrawCosts, pl: cdslVDrawPl }[tab] || (() => {}))(); } catch (err) { console.error(`CDSL model: ${tab} charts failed`, err); }
+  try { ({ aic: cdslVDrawAic, txn: cdslVDrawTxn, ipo: cdslVDrawIpo, cas: cdslVDrawCas, costs: cdslVDrawCosts, pl: cdslVDrawPl, val: cdslVDrawVal }[tab] || (() => {}))(); } catch (err) { console.error(`CDSL model: ${tab} charts failed`, err); }
 }
 function cdslVRender() { CDSL_V_TABS.forEach(t => { cdslVRenderTab(t.id); cdslVDraw(t.id); }); }
 function cdslVMeta() {
