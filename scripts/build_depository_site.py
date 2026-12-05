@@ -4,8 +4,8 @@
     python3 scripts/build_depository_site.py            # writes deploy/depository-tracking/
 
 A CDSL-only copy of dashboard/ (AB, 5 Dec 2026: "only needs to have the CDSL work"):
-  1. The CDSL model (js/35-cdsl*.js, /api/cdsl). The CDSL transaction tracker (the 'cdsl' view of js/30-brokers.js,
-     /api/brokers?broker=CDSL) is built in but hidden until a live CDSL run exists (DEPOSITORY_VIEWS). Exchanges, the other brokers and MTF are left out: their scripts are
+  1. The CDSL model (js/35-cdsl*.js, /api/cdsl). Then the CDSL transaction tracker (the 'cdsl' view of js/30-brokers.js,
+     /api/brokers?broker=CDSL; DEPOSITORY_VIEWS). Exchanges, the other brokers and MTF are left out: their scripts are
      not copied or loaded, index.html loses their markup, and scripts/depository/99-init.js (in place of
      js/99-init.js) drops the non-CDSL broker views and opens the CDSL model.
   2. No data/ folder and no /data proxy: neither CDSL view reads the exchange data files.
@@ -70,7 +70,7 @@ def index_html(src):
     html = _sub(r'\s*<!-- =+ TAB 1: REVENUE SUMMARY =+ -->.*?(\s*</main>)', r'\1', html)
     # Brand block in place of the Tusk Exchange logo, and a "CDSL" heading over the CDSL model's tabs (AB, 5 Dec 2026)
     html = _sub(r'<div class="sidebar-logo">.*?</div>', BRAND_HTML, html)
-    html = _sub(r'(\s*<nav class="sidebar-nav" id="sidebarNav">)', '\n    <div class="dep-section">CDSL</div>\\1', html)
+    html = _sub(r'(\s*<!-- Exchanges \| Brokers \| MTF)', '\n    <div class="dep-section">CDSL</div>\\1', html)
     # The phone "At a glance" screen covers exchanges only (js/02-banner-glance.js)
     html = _sub(r'(</head>)', '<style>' + SITE_CSS + '</style>\n\\1', html, flags=0)
     # Scripts: CDSL only (34-brokers-valuation.js: the P/E band chart the CDSL Valuation tab reuses)
