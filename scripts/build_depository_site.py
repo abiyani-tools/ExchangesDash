@@ -6,8 +6,8 @@
 A CDSL-only copy of dashboard/ (AB, 5 Dec 2026: "only needs to have the CDSL work"):
   1. The CDSL model (js/35-cdsl*.js, /api/cdsl). Then the CDSL transaction tracker (the 'cdsl' view of js/30-brokers.js,
      /api/brokers?broker=CDSL; DEPOSITORY_VIEWS). Exchanges, the other brokers and MTF are left out: their scripts are
-     not copied or loaded, index.html loses their markup, and scripts/depository/99-init.js (in place of
-     js/99-init.js) drops the non-CDSL broker views and opens the CDSL model.
+     not copied or loaded, index.html loses their markup, and js/99-init.js gets the init() of
+     scripts/depository/init.js, which drops the non-CDSL broker views and opens the CDSL model.
   2. No data/ folder and no /data proxy: neither CDSL view reads the exchange data files.
   3. Only api/brokers.js (set to serve CDSL alone) and api/cdsl.js; no crons, no cron endpoints, no ignoreCommand (CLI deploys).
 Both APIs read Supabase with env BROKERS_SUPABASE_KEY (publishable, read-only). Sign-in middleware is kept as is:
@@ -21,13 +21,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / 'dashboard'
 OUT = ROOT / 'deploy' / 'depository-tracking'
-INIT = ROOT / 'scripts' / 'depository' / '99-init.js'
+INIT = ROOT / 'scripts' / 'depository' / 'init.js'   # the CDSL init(), swapped into js/99-init.js
 
 KEEP_JS = ['00-core.js', '01-data.js', '02-banner-glance.js', '30-brokers.js', '34-brokers-valuation.js',
            '35-cdsl-model.js', '35-cdsl.js',
            '99-init.js']
 KEEP_API = ['brokers.js', 'cdsl.js']
-SKIP = {'data', 'js', 'api', '.vercel', 'vercel-ignore-build.sh', 'live.html', 'index.html', 'vercel.json'}
+SKIP = {'data', 'js', 'api', '.vercel', 'vercel-ignore-build.sh', 'live.html', 'index.html', 'vercel.json',
+        'tusk-exchange-logo.png'}   # the logo: BRAND_HTML replaces it
 
 TITLE = 'Depository Tracking — CDSL'
 DESCRIPTION = ('CDSL: driver model of annual issuer charges, transaction, IPO and CAS income, costs and valuation, '
@@ -109,7 +110,9 @@ def build():
             shutil.copy2(p, OUT / p.name)
     (OUT / 'js').mkdir()
     for name in KEEP_JS:
-        shutil.copy2(INIT if name == '99-init.js' else SRC / 'js' / name, OUT / 'js' / name)
+        shutil.copy2(SRC / 'js' / name, OUT / 'js' / name)
+    init = OUT / 'js' / '99-init.js'
+    init.write_text(_sub(r'async function init\(\) \{.*?\n\}\n', lambda _: INIT.read_text(), init.read_text()))
     (OUT / 'api').mkdir()
     for name in KEEP_API:
         shutil.copy2(SRC / 'api' / name, OUT / 'api' / name)

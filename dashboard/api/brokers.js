@@ -327,11 +327,12 @@ const ONLY_BROKERS = null;
 
 // Active brokers (sb_brokers) with their latest successful live and parity runs
 async function brokers() {
+  const only = ONLY_BROKERS ? `&broker_id=in.(${ONLY_BROKERS.join(',')})` : '';
   const [rows, runs] = await Promise.all([
-    sb('sb_brokers?select=broker_id,name,nse_symbol,active&active=is.true&order=broker_id'),
-    sb('sb_runs?select=broker_id,mode,run_id,as_of_date,started_at&status=eq.success&order=started_at.desc', { all: true }),
+    sb(`sb_brokers?select=broker_id,name,nse_symbol,active&active=is.true&order=broker_id${only}`),
+    sb(`sb_runs?select=broker_id,mode,run_id,as_of_date,started_at&status=eq.success&order=started_at.desc${only}`, { all: true }),
   ]);
-  return rows.filter(b => !ONLY_BROKERS || ONLY_BROKERS.includes(b.broker_id)).map(b => {
+  return rows.map(b => {
     const latest = mode => runs.find(r => r.broker_id === b.broker_id && r.mode === mode) || null;
     return { broker_id: b.broker_id, name: b.name, label: shortName(b.name, b.broker_id), nse_symbol: b.nse_symbol,
       runs: { live: latest('live'), parity: latest('parity') } };
