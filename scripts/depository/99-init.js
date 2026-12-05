@@ -2,14 +2,15 @@
 // dashboard/js/99-init.js). The site shows CDSL alone (AB, 5 Dec 2026). Exchanges, the other brokers and MTF are not loaded: their scripts are left out of index.html and the
 // broker views other than CDSL's are dropped here before the switch is built.
 
-// The CDSL model only. The daily transaction tracker ('cdsl', js/30-brokers.js) is hidden until a live CDSL run is
-// published to sb_runs (AB, 5 Dec 2026: "Hide it for now"); add 'cdsl' back here to show it.
-const DEPOSITORY_VIEWS = ['cdsl-model'];
+// The CDSL model, then the daily transaction tracker ('cdsl', js/30-brokers.js; live CDSL runs from 5 Dec 2026), each
+// with its pill text under the sidebar's CDSL heading.
+const DEPOSITORY_VIEWS = ['cdsl-model', 'cdsl'];
+const DEPOSITORY_PILLS = { 'cdsl-model': 'P&L model', cdsl: 'Transaction tracker' };
 
 async function init() {
   const views = VIEW_MODES.brokers.views;
   const kept = {};
-  DEPOSITORY_VIEWS.forEach(id => { if (views[id]) kept[id] = views[id]; });
+  DEPOSITORY_VIEWS.forEach(id => { if (views[id]) kept[id] = Object.assign(views[id], { pill: DEPOSITORY_PILLS[id] }); });
   VIEW_MODES.brokers.views = kept;
   Object.keys(VIEW_MODES).forEach(m => { if (m !== 'brokers') VIEW_MODES[m].views = {}; });
   LAST_KEY.exchanges = null;
