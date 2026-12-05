@@ -1,9 +1,10 @@
 // js/99-init.js for depository-tracking.vercel.app only (scripts/build_depository_site.py puts it in place of
-// dashboard/js/99-init.js). The site shows CDSL alone (AB, 5 Dec 2026): the CDSL model and the CDSL transaction
-// tracker. Exchanges, the other brokers and MTF are not loaded: their scripts are left out of index.html and the
+// dashboard/js/99-init.js). The site shows CDSL alone (AB, 5 Dec 2026). Exchanges, the other brokers and MTF are not loaded: their scripts are left out of index.html and the
 // broker views other than CDSL's are dropped here before the switch is built.
 
-const DEPOSITORY_VIEWS = ['cdsl-model', 'cdsl'];   // pill order: model first, then the daily tracker
+// The CDSL model only. The daily transaction tracker ('cdsl', js/30-brokers.js) is hidden until a live CDSL run is
+// published to sb_runs (AB, 5 Dec 2026: "Hide it for now"); add 'cdsl' back here to show it.
+const DEPOSITORY_VIEWS = ['cdsl-model'];
 
 async function init() {
   const views = VIEW_MODES.brokers.views;
@@ -16,6 +17,7 @@ async function init() {
   initActiveAria();
   initModeSwitch();
   document.getElementById('modeSwitch').hidden = true;   // one mode only
+  if (DEPOSITORY_VIEWS.length < 2) document.getElementById('brokerPill').style.display = 'none';   // one view: no switch
   await switchExchange('broker:' + DEPOSITORY_VIEWS[0]);
 }
 
