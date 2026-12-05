@@ -538,7 +538,8 @@ function brkCalibValue(param, v) {
   if (v == null) return '—';
   if (/^(share|fo_pct|comm_pct)$/.test(param)) return `${(v * 100).toFixed(2)}%`;
   if (param === 'check_error') return `${v > 0 ? '+' : ''}${(v * 100).toFixed(1)}%`;
-  return Math.abs(v) >= 100 ? v.toLocaleString('en-IN', { maximumFractionDigits: 1 }) : v.toLocaleString('en-IN', { maximumFractionDigits: 4 });
+  // one fixed decimal at 100 and above, so a column never mixes 2,692 with 1,987.2
+  return Math.abs(v) >= 100 ? v.toLocaleString('en-IN', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : v.toLocaleString('en-IN', { maximumFractionDigits: 4 });
 }
 
 async function buildBrokersCalibration() {

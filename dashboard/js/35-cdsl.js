@@ -95,9 +95,10 @@ function cdslVPeriod(key) {
   return m ? `FY${m[1].slice(2)}` : key;
 }
 function cdslVLabel(p) { return p.replace(/^(Q\d)(FY\d+)$/, '$1 $2'); }
-async function cdslVFetch(view) {
-  const res = await fetch(`/api/cdsl?view=${view}`);
-  if (!res.ok) throw new Error(`/api/cdsl?view=${view} answered ${res.status}`);
+async function cdslVFetch(view, runId) {
+  const url = `/api/cdsl?view=${view}${runId ? `&run=${runId}` : ''}`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`${url} answered ${res.status}`);
   return res.json();
 }
 function cdslVIndex(lines) {
@@ -121,7 +122,9 @@ function cdslVParityOff(base, rows) {
   return off;
 }
 async function cdslVLoad(owns) {
-  const [lines, evidence, doc, run, val] = await Promise.all(['lines', 'evidence', 'inputs', 'run'].map(cdslVFetch).concat([cdslVFetch('valuation').catch(() => null)]));
+  // The run first: lines, evidence and inputs are then asked for that run, so they always come from one run
+  const [run, val] = await Promise.all([cdslVFetch('run'), cdslVFetch('valuation').catch(() => null)]);
+  const [lines, evidence, doc] = await Promise.all(['lines', 'evidence', 'inputs'].map(v => cdslVFetch(v, run && run.run_id)));
   if (owns && !owns()) return;
   const S = cdslVFresh();
   S.lines = lines; S.doc = doc; S.run = run;
@@ -315,7 +318,8 @@ function cdslVShell(tab, lead, proj, meth, evid) {
 }
 function cdslVKpi(label, v, vb, sub, d = 1) {
   const sc = CDSL_V.sc && vb != null && v != null && Math.abs(v - vb) > 1e-9 * Math.max(1, Math.abs(vb));
-  const extra = sc ? `<div class="rx-kpi-s">Base ${cdslVNum(vb, d)} (${cdslVSigned(v - vb, d)})</div>` : '';
+  // the change between the two figures as shown, so it never disagrees with them by a rounding step
+  const extra = sc ? `<div class="rx-kpi-s">Base ${cdslVNum(vb, d)} (${cdslVSigned(+v.toFixed(d) - +vb.toFixed(d), d)})</div>` : '';
   return rxKpi(label, cdslVNum(v, d), sub, { accent: !!sc, extra });
 }
 
@@ -1130,7 +1134,7 @@ function cdslVValChartPanel(w) {
   const body = `${cdslVValControls()}${b ? `<div class="rx-pb">${rxCanvas('cdsl-cv-val-pe')}<div data-cdsl-leg="pe"></div></div>` : '<div class="rx-empty">Fewer than two trading days in this window: pick a longer one.</div>'}`;
   return rxPanel({ title: `TTM P/E · ${escHtml(lbl)}`, meta, body,
     foot: 'NSE CM bhavcopy closes; P/E = close × shares in force ÷ TTM consolidated PAT attributable to owners; bands = mean ± 1/2 sample SD.',
-    how: cdslVHow('The bands are over the daily P/E values of the window picked, ending at the latest date, so they move with it. The mean and the sample SD (n − 1) are computed in the page; for 6M, 1Y, 2Y, 3Y and Since 1 Apr 2025 they equal the bands the engine publishes. The diamond marks the bonus ex-date; closes before it are on the bonus-adjusted basis the engine publishes. Hover a day for its P/E and its distance from the mean.') });
+    how: cdslVHow('The bands are over the daily P/E values of the window picked, ending at the latest date, so they move with it. The mean and the sample SD (n − 1) are computed in the page; for 6M, 1Y, 2Y, 3Y and Since 1 Apr 2025 they equal the bands the engine publishes. The diamond marks the bonus ex-date (1:1, 23 Aug 2024). Closes are raw, not bonus-adjusted; P/E stays comparable across it because each day uses the shares in force that day. Hover a day for its P/E and its distance from the mean.') });
 }
 function cdslVValPrices(w) {
   const S = CDSL_V, close = S.val.daily[S.val.daily.length - 1].close, b = w.band, sc = !!S.sc;

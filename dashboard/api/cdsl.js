@@ -10,7 +10,9 @@
  *   run  = <uuid>                              a specific run instead of the latest successful CDSL run
  *
  * run      -> the latest successful CDSL model run (sb_runs mode 'parity') shaped like the engine's run.json: its
- *             sb_cdsl_evidence row panel 'inputs', chart_key 'run_doc'
+ *             sb_cdsl_evidence row panel 'inputs', chart_key 'run_doc', plus run_id. The page reads this first and asks
+ *             for lines / evidence / inputs with ?run=<run_id>, so all three come from one run even when a new run lands
+ *             while caches still hold the old one.
  * lines    -> sb_cdsl_model_lines: [{ freq, period_key, line, label, value, unit, tag, method_key, row_ref, sort_order }]
  * evidence -> sb_cdsl_evidence:    [{ panel, chart_key, payload }], without the 'inputs' panel
  * inputs   -> the run's panel 'inputs', chart_key 'inputs_doc' payload: the engine's { inputs, levers, switches, costs_v2 }
@@ -25,8 +27,10 @@
 
 const DEFAULT_URL = 'https://everjfpbnlbcpuarnhob.supabase.co';
 const PAGE = 1000;
-// Edge cache for every 200; dashboard/vercel.json sets the same for /api/cdsl. A run is published once a day.
-const CACHE_CONTROL = 'public, max-age=60, s-maxage=300, stale-while-revalidate=3600';
+// Edge cache. The latest-run answers (no ?run=) are short, so a new daily run shows within minutes; an answer pinned to a
+// run never changes, so it is cached for a day. Errors and unknown runs are not cached.
+const CACHE_LATEST = 'public, max-age=60, s-maxage=120, stale-while-revalidate=600';
+const CACHE_PINNED = 'public, max-age=3600, s-maxage=86400, immutable';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const VIEWS = ['run', 'lines', 'evidence', 'inputs', 'valuation'];
 
@@ -66,7 +70,8 @@ async function viewData(view, runId) {
     return rows[0] ? rows[0].doc : {};
   }
   const run = await latestRun(runId);
-  if (view === 'run') return run && ((await inputsPayload(run.run_id, 'run_doc')) || run);
+  if (!run && runId) throw Object.assign(new Error(`No CDSL model run ${runId}`), { status: 404 });
+  if (view === 'run') return run && Object.assign({}, (await inputsPayload(run.run_id, 'run_doc')) || run, { run_id: run.run_id });
   if (!run) return view === 'inputs' ? {} : [];
   if (view === 'inputs') return (await inputsPayload(run.run_id, 'inputs_doc')) || {};
   const t = view === 'lines' ? 'sb_cdsl_model_lines?select=freq,period_key,line,label,value,unit,tag,method_key,row_ref,sort_order&order=sort_order'
@@ -77,13 +82,17 @@ async function viewData(view, runId) {
 module.exports = async function handler(req, res) {
   const view = String(req.query.view || 'lines').toLowerCase();
   const runId = req.query.run ? String(req.query.run).toLowerCase() : null;
-  if (!VIEWS.includes(view) || (runId && !UUID.test(runId))) return res.status(400).json({ error: 'Invalid view or run param' });
+  if (!VIEWS.includes(view) || (runId && !UUID.test(runId))) {
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(400).json({ error: 'Invalid view or run param' });
+  }
   try {
     const body = await viewData(view, runId);
     res.setHeader('Content-Type', 'application/json');
-    res.setHeader('Cache-Control', CACHE_CONTROL);
+    res.setHeader('Cache-Control', runId && view !== 'valuation' ? CACHE_PINNED : CACHE_LATEST);
     return res.status(200).json(body);
   } catch (err) {
+    res.setHeader('Cache-Control', 'no-store');
     return res.status(err.status || 502).json({ error: err.message });
   }
 };

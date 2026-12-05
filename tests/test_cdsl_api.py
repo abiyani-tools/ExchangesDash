@@ -55,6 +55,11 @@ async function call(query) {
   const o = {};
   for (const v of ['run', 'lines', 'evidence', 'inputs', 'valuation']) o[v] = await call({ view: v });
   o.badView = await call({ view: 'nope' });
+  o.pinned = {};
+  for (const v of ['run', 'lines', 'evidence', 'inputs', 'valuation']) o.pinned[v] = await call({ view: v, run: %s });
+  o.oldInputs = await call({ view: 'inputs', run: %s });
+  o.unknownRun = await call({ view: 'lines', run: '55555555-5555-4555-8555-555555555555' });
+  o.badRun = await call({ view: 'lines', run: 'not-a-uuid' });
   o.calls = calls;
   process.stdout.write(JSON.stringify(o));
 })().catch(e => { console.error(e); process.exit(1); });
@@ -101,7 +106,7 @@ def tables(with_valuation=True, with_run=True):
 
 
 def call_api(t):
-    script = HARNESS % (json.dumps(t), json.dumps(str(API)))
+    script = HARNESS % (json.dumps(t), json.dumps(str(API)), json.dumps(RUN_ID), json.dumps(OLD_RUN_ID))
     res = subprocess.run([NODE, "-"], input=script, capture_output=True, text=True)
     if res.returncode:
         raise RuntimeError(res.stderr)
@@ -119,16 +124,35 @@ class CdslApiViews(unittest.TestCase):
     def setUpClass(cls):
         cls.out = call_api(tables())
 
-    def test_every_view_is_200_with_the_edge_cache_header(self):
+    def test_every_view_is_200_with_a_short_edge_cache(self):
+        # the API sets its own Cache-Control; vercel.json must not override it for /api/cdsl
         vercel = json.loads((DASHBOARD / "vercel.json").read_text())
-        want = [h["value"] for r in vercel["headers"] if r["source"] == "/api/cdsl" for h in r["headers"] if h["key"] == "Cache-Control"][0]
+        self.assertNotIn("/api/cdsl", [r["source"] for r in vercel.get("headers", [])])
         for v in ("run", "lines", "evidence", "inputs", "valuation"):
             self.assertEqual(self.out[v]["status"], 200, v)
-            self.assertEqual(self.out[v]["headers"]["Cache-Control"], want, v)
+            self.assertIn("s-maxage=120", self.out[v]["headers"]["Cache-Control"], v)
         self.assertEqual(self.out["badView"]["status"], 400)
+        self.assertEqual(self.out["badView"]["headers"]["Cache-Control"], "no-store")
 
-    def test_run_equals_run_json(self):
-        self.assertEqual(self.out["run"]["body"], rd("run.json"))
+    def test_run_equals_run_json_plus_its_run_id(self):
+        self.assertEqual(self.out["run"]["body"], dict(rd("run.json"), run_id=RUN_ID))
+
+    def test_views_pinned_to_a_run_are_cached_long_except_valuation(self):
+        p = self.out["pinned"]
+        for v in ("run", "lines", "evidence", "inputs"):
+            self.assertEqual(p[v]["status"], 200, v)
+            self.assertIn("immutable", p[v]["headers"]["Cache-Control"], v)
+            self.assertEqual(p[v]["body"], self.out[v]["body"], v)   # pinned to the latest run = the latest answer
+        self.assertIn("s-maxage=120", p["valuation"]["headers"]["Cache-Control"])   # valuation moves daily
+
+    def test_a_pinned_older_run_serves_that_run(self):
+        self.assertEqual(self.out["oldInputs"]["body"], {"old": True})
+
+    def test_unknown_or_malformed_run_is_an_uncached_error(self):
+        self.assertEqual(self.out["unknownRun"]["status"], 404)
+        self.assertEqual(self.out["badRun"]["status"], 400)
+        for k in ("unknownRun", "badRun"):
+            self.assertEqual(self.out[k]["headers"]["Cache-Control"], "no-store", k)
 
     def test_lines_equal_model_lines_json(self):
         got = self.out["lines"]["body"]

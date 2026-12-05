@@ -25,6 +25,7 @@ class DepositorySiteTest(unittest.TestCase):
             self.assertNotIn(marker, self.html)
         self.assertIn('id="mainContent"', self.html)
         self.assertIn(f'<title>{site.TITLE}</title>', self.html)
+        self.assertNotIn('exchangesdash.vercel.app', self.html)   # no exchange share image
 
     def test_vercel_config(self):
         self.assertNotIn('crons', self.cfg)

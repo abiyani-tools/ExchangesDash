@@ -62,6 +62,10 @@ def index_html(src):
     html = _sub(r'(<meta name="description" content=")[^"]*', r'\g<1>' + DESCRIPTION, html)
     html = _sub(r'(<meta property="og:title" content=")[^"]*', r'\g<1>' + TITLE, html)
     html = _sub(r'(<meta property="og:description" content=")[^"]*', r'\g<1>' + DESCRIPTION, html)
+    # The share image is the exchange site's NSE/BSE card: no image here, a text-only card
+    html = _sub(r'<meta property="og:image" .*?<meta property="og:image:height"[^>]*>\n', '', html)
+    html = _sub(r'(<meta name="twitter:card" content=")summary_large_image', r'\g<1>summary', html)
+    html = _sub(r'<meta name="twitter:image"[^>]*>\n', '', html)
     # Exchange pill buttons (NSE, BSE, …): no exchange views here
     html = _sub(r'(<div class="exchange-pill" id="exchangePill">).*?(</div>)', r'\1\2', html)
     # Report / Mobile buttons: exchange PDF reports (js/20-reports.js, not loaded)
