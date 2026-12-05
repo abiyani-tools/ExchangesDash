@@ -220,6 +220,48 @@ process.stdout.write(JSON.stringify(o));
         self.assertIn("[Delta]", out["csvS"])
         self.assertIn("Scenario active: 2 inputs changed", out["htmlS"])
 
+    def test_spec_evidence_panels_render_and_placeholders_only_when_absent(self):
+        out = node("""
+await T.cdslVLoad();
+const o = { ok: T.S.ok, keys: Object.keys(T.S.ev) };
+o.html = { aic: T.cdslVBuildAic(), txn: T.cdslVBuildTxn(), ipo: T.cdslVBuildIpo(), cas: T.cdslVBuildCas(), costs: T.cdslVBuildCosts() };
+const gone = ['m1_up_down', 'm1_organic_vs_new', 'm1_implied_folios_monthly', 'm2_bo_monthly', 'm2_active_accounts', 'txn_backtest', 'ipo_counts_monthly', 'ipo_counts_annual',
+  'ipo_tariff', 'ipo_appetite_misses', 'cas_ar_history', 'costs_ar_evidence', 'costs_history', 'costs_deck_ar_map', 'costs_commentary'];
+gone.forEach(k => { delete T.S.ev[k]; });
+o.bare = { aic: T.cdslVBuildAic(), txn: T.cdslVBuildTxn(), ipo: T.cdslVBuildIpo(), cas: T.cdslVBuildCas(), costs: T.cdslVBuildCosts() };
+process.stdout.write(JSON.stringify(o));
+""")
+        self.assertTrue(out["ok"])
+        ev = {e["chart_key"]: e["payload"] for e in json.loads((RUN / "evidence.json").read_text())}
+        h = out["html"]
+        for tab, needles in (
+            ("aic", ["Holder growth in up quarters vs down quarters", "Organic vs new-listing holder growth", "Monthly cross-check: implied folios per CDSL account",
+                     "CDSL BO accounts, monthly", "Why active accounts were rejected", "[SOURCE NEEDED: AB"]),
+            ("txn", ["Back-test: cash trades", "Revenue per trade"]),
+            ("ipo", ["Misses vs the fit, and retail appetite", "Main-board IPOs by month", "Main-board IPOs a year, FY14 to FY27 to date", "CDSL tariff behind the per-IPO income", "[SOURCE NEEDED: SEBI Handbook"]),
+            ("cas", ["Annual-report revenue history: e-CAS and e-voting", "e-CAS income per account"]),
+            ("costs", ["Annual-report cost evidence, FY21 to FY26, with PDF pages", "Cost history: annual report FY21 to FY26", "Deck lines", "Management commentary on costs, with transcript pages", "Claim vs data"])):
+            for n in needles:
+                self.assertIn(n, h[tab], (tab, n))
+        # values come from the payloads
+        u = ev["m1_up_down"]["rows"]
+        self.assertIn(f"{u[0]['avg_organic_qoq'] * 100:.2f} %", h["aic"])
+        self.assertIn("-4.7 %", h["aic"])                                              # cumulative organic growth Jun-25 to Sep-26 (-4.66%)
+        self.assertIn(f"{ev['cas_ar_history']['rows'][5]['ecas_income_cr']:,.1f}", h["cas"])
+        self.assertIn("p.321", h["cas"])                                              # AR FY26 note 19 page
+        self.assertIn("26.12", h["costs"])                                            # cost per head FY23
+        self.assertIn("p.5", h["costs"]); self.assertIn("p.11", h["costs"])           # transcript pages
+        rows = {r["quarter"]: r for r in ev["txn_backtest"]["rows"]}
+        self.assertIn(f"{rows['Q2FY27']['revenue_per_trade_rs']:.3f}", h["txn"])
+        self.assertNotIn("Not built yet", "".join(h.values())); self.assertNotIn("undefined", "".join(h.values()))
+        self.assertNotIn("Not in this run's published evidence", "".join(h.values()))   # nothing missing in the published run
+        # a run without the payloads keeps the placeholder / the missing note, and builds
+        b = out["bare"]
+        self.assertIn("Evidence not published yet", b["cas"]); self.assertIn("Evidence not published yet", b["costs"])
+        for tab in ("aic", "txn", "ipo"):
+            self.assertIn("Not in this run's published evidence", b[tab], tab)
+        self.assertNotIn("undefined", "".join(b.values()))
+
     def test_valuation_view_served(self):
         import http.client, subprocess, sys, time, socket
         s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
