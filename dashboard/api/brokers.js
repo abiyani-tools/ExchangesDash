@@ -314,12 +314,16 @@ async function valuationLines(broker, mode, runId) {
 }
 
 // "Billionbrains Garage Ventures Ltd (Groww)" → "Groww"; "Angel One Ltd" → "Angel One"
-const SHORT_NAMES = { MOSL: 'Motilal Oswal' };
+const SHORT_NAMES = { MOSL: 'Motilal Oswal', CDSL: 'CDSL' };   // CDSL: its name ends "(India)", not a short name
 function shortName(name, id) {
   if (SHORT_NAMES[id]) return SHORT_NAMES[id];
   const m = /\(([^)]+)\)\s*$/.exec(name || '');
   return m ? m[1] : (name || id).replace(/\s+(Ltd|Limited)\.?$/i, '');
 }
+
+// Brokers this deployment serves: null = every active broker. The CDSL-only depository-tracking build
+// (scripts/build_depository_site.py) sets ['CDSL'], so any other broker answers 404 there.
+const ONLY_BROKERS = null;
 
 // Active brokers (sb_brokers) with their latest successful live and parity runs
 async function brokers() {
@@ -327,7 +331,7 @@ async function brokers() {
     sb('sb_brokers?select=broker_id,name,nse_symbol,active&active=is.true&order=broker_id'),
     sb('sb_runs?select=broker_id,mode,run_id,as_of_date,started_at&status=eq.success&order=started_at.desc', { all: true }),
   ]);
-  return rows.map(b => {
+  return rows.filter(b => !ONLY_BROKERS || ONLY_BROKERS.includes(b.broker_id)).map(b => {
     const latest = mode => runs.find(r => r.broker_id === b.broker_id && r.mode === mode) || null;
     return { broker_id: b.broker_id, name: b.name, label: shortName(b.name, b.broker_id), nse_symbol: b.nse_symbol,
       runs: { live: latest('live'), parity: latest('parity') } };

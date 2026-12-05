@@ -1,53 +1,109 @@
 #!/usr/bin/env python3
-"""Build the deploy folder for the Vercel project 'depository-tracking' (AB, 4 Dec 2026).
+"""Build the deploy folder for the Vercel project 'depository-tracking' (AB, 4-5 Dec 2026).
 
     python3 scripts/build_depository_site.py            # writes deploy/depository-tracking/
 
-The same dashboard as dashboard/, with three differences so a second deployment is safe and stays fresh:
-  1. No crons and no cron endpoints (api/trigger-*.js): the main ExchangesDash deployment owns the live-poll and
-     scheduled triggers; a second copy must never fire them.
-  2. No data/ folder: /data/* is proxied to the public upstream repo (sucaanalytics-max/ExchangesDash, main), the
-     same files the main site's bots commit each day, so the exchange views are as fresh as the main site.
-  3. No ignoreCommand (it is for git-triggered builds; this project is deployed from the CLI).
-Brokers and CDSL read Supabase through /api/brokers and /api/cdsl (env BROKERS_SUPABASE_KEY, publishable, read-only).
-Sign-in middleware is kept as is: it enforces nothing unless AUTH_REQUIRED=1 (not set: the site is public, AB's choice).
+A CDSL-only copy of dashboard/ (AB, 5 Dec 2026: "only needs to have the CDSL work"):
+  1. Two views: the CDSL model (js/35-cdsl*.js, /api/cdsl) and the CDSL transaction tracker (the 'cdsl' view of
+     js/30-brokers.js, /api/brokers?broker=CDSL). Exchanges, the other brokers and MTF are left out: their scripts are
+     not copied or loaded, index.html loses their markup, and scripts/depository/99-init.js (in place of
+     js/99-init.js) drops the non-CDSL broker views and opens the CDSL model.
+  2. No data/ folder and no /data proxy: neither CDSL view reads the exchange data files.
+  3. Only api/brokers.js (set to serve CDSL alone) and api/cdsl.js; no crons, no cron endpoints, no ignoreCommand (CLI deploys).
+Both APIs read Supabase with env BROKERS_SUPABASE_KEY (publishable, read-only). Sign-in middleware is kept as is:
+it enforces nothing unless AUTH_REQUIRED=1 (not set: the site is public, AB's choice).
 """
 import json
+import re
 import shutil
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / 'dashboard'
 OUT = ROOT / 'deploy' / 'depository-tracking'
-UPSTREAM_DATA = 'https://raw.githubusercontent.com/sucaanalytics-max/ExchangesDash/main/dashboard/data'
-SKIP_DIRS = {'data', '.vercel'}
-SKIP_FILES = {'vercel-ignore-build.sh'}
+INIT = ROOT / 'scripts' / 'depository' / '99-init.js'
+
+KEEP_JS = ['00-core.js', '01-data.js', '02-banner-glance.js', '30-brokers.js', '34-brokers-valuation.js',
+           '35-cdsl-model.js', '35-cdsl.js',
+           '99-init.js']
+KEEP_API = ['brokers.js', 'cdsl.js']
+SKIP = {'data', 'js', 'api', '.vercel', 'vercel-ignore-build.sh', 'live.html', 'index.html', 'vercel.json'}
+
+TITLE = 'Depository Tracking — CDSL'
+DESCRIPTION = ('CDSL: driver model of annual issuer charges, transaction, IPO and CAS income, costs and valuation, '
+               'and daily transaction revenue.')
+
+
+def _sub(pattern, repl, text, flags=re.S):
+    """re.sub that must match exactly once, so a markup change upstream fails the build instead of passing silently."""
+    out, n = re.subn(pattern, repl, text, flags=flags)
+    if n != 1:
+        raise SystemExit(f'build_depository_site: expected one match for {pattern!r}, found {n}')
+    return out
+
+
+def index_html(src):
+    html = _sub(r'<title>.*?</title>', f'<title>{TITLE}</title>', src)
+    html = _sub(r'(<meta name="description" content=")[^"]*', r'\g<1>' + DESCRIPTION, html)
+    html = _sub(r'(<meta property="og:title" content=")[^"]*', r'\g<1>' + TITLE, html)
+    html = _sub(r'(<meta property="og:description" content=")[^"]*', r'\g<1>' + DESCRIPTION, html)
+    # Exchange pill buttons (NSE, BSE, …): no exchange views here
+    html = _sub(r'(<div class="exchange-pill" id="exchangePill">).*?(</div>)', r'\1\2', html)
+    # Report / Mobile buttons: exchange PDF reports (js/20-reports.js, not loaded)
+    html = _sub(r'\s*<button class="btn-download-pdf".*?</button>\s*<button class="btn-download-mobile".*?</button>',
+                '', html)
+    # Exchange tab sections; view sections are created at run time (ensureViewSections)
+    html = _sub(r'\s*<!-- =+ TAB 1: REVENUE SUMMARY =+ -->.*?(\s*</main>)', r'\1', html)
+    # The phone "At a glance" screen covers exchanges only (js/02-banner-glance.js)
+    html = _sub(r'(</head>)', '<style>.nav-item--glance{display:none!important}</style>\n\\1', html, flags=0)
+    # Scripts: CDSL only (34-brokers-valuation.js: the P/E band chart the CDSL Valuation tab reuses)
+    tags = re.findall(r'<script src="\./js/([^"]+)"></script>\n?', html)
+    if not set(KEEP_JS) <= set(tags):
+        raise SystemExit(f'build_depository_site: index.html no longer loads {sorted(set(KEEP_JS) - set(tags))}')
+    for name in tags:
+        if name not in KEEP_JS:
+            html = _sub(r'<script src="\./js/' + re.escape(name) + r'"></script>\n?', '', html, flags=0)
+    return html
+
+
+def vercel_json(cfg):
+    cfg.pop('crons', None)
+    cfg.pop('ignoreCommand', None)
+    cfg.pop('rewrites', None)   # /live (live.html) is gone; no /data proxy
+    cfg['functions'] = {k: v for k, v in cfg.get('functions', {}).items() if k in {f'api/{a}' for a in KEEP_API}}
+    keep_headers = {f'/api/{a[:-3]}' for a in KEEP_API} | {'/(.*\\.js|.*\\.css|.*\\.html)'}
+    cfg['headers'] = [h for h in cfg.get('headers', []) if h['source'] in keep_headers]
+    return cfg
 
 
 def build():
+    keep = False
     if OUT.exists():
         vercel_link = OUT / '.vercel'
         keep = vercel_link.exists() and shutil.copytree(vercel_link, OUT.parent / '.vercel-keep', dirs_exist_ok=True)
         shutil.rmtree(OUT)
-    else:
-        keep = False
     OUT.mkdir(parents=True)
     for p in SRC.iterdir():
-        if p.name in SKIP_DIRS or p.name in SKIP_FILES:
+        if p.name in SKIP:
             continue
         if p.is_dir():
-            shutil.copytree(p, OUT / p.name, ignore=shutil.ignore_patterns('trigger-*.js') if p.name == 'api' else None)
+            shutil.copytree(p, OUT / p.name)
         else:
             shutil.copy2(p, OUT / p.name)
+    (OUT / 'js').mkdir()
+    for name in KEEP_JS:
+        shutil.copy2(INIT if name == '99-init.js' else SRC / 'js' / name, OUT / 'js' / name)
+    (OUT / 'api').mkdir()
+    for name in KEEP_API:
+        shutil.copy2(SRC / 'api' / name, OUT / 'api' / name)
+    # /api/brokers serves CDSL only here: other brokers answer 404 and are left out of the broker list
+    api = OUT / 'api' / 'brokers.js'
+    api.write_text(_sub(r'const ONLY_BROKERS = null;', "const ONLY_BROKERS = ['CDSL'];", api.read_text(), flags=0))
+    (OUT / 'index.html').write_text(index_html((SRC / 'index.html').read_text()))
+    cfg = vercel_json(json.loads((SRC / 'vercel.json').read_text()))
+    (OUT / 'vercel.json').write_text(json.dumps(cfg, indent=2) + '\n')
     if keep:
         shutil.move(str(OUT.parent / '.vercel-keep'), str(OUT / '.vercel'))
-
-    cfg = json.loads((SRC / 'vercel.json').read_text())
-    cfg.pop('crons', None)
-    cfg.pop('ignoreCommand', None)
-    cfg['functions'] = {k: v for k, v in cfg.get('functions', {}).items() if 'trigger-' not in k}
-    cfg['rewrites'] = [{'source': '/data/:path*', 'destination': UPSTREAM_DATA + '/:path*'}] + cfg.get('rewrites', [])
-    (OUT / 'vercel.json').write_text(json.dumps(cfg, indent=2) + '\n')
     return OUT
 
 
