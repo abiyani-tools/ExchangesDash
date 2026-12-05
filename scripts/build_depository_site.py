@@ -33,6 +33,20 @@ TITLE = 'Depository Tracking — CDSL'
 DESCRIPTION = ('CDSL: driver model of annual issuer charges, transaction, IPO and CAS income, costs and valuation, '
                'and daily transaction revenue.')
 
+BRAND_HTML = ('<div class="sidebar-logo dep-brand" role="img" aria-label="Depository Analytics">'
+              '<span class="dep-mark" aria-hidden="true">D</span>'
+              '<span class="dep-name" aria-hidden="true">Depository<br>Analytics</span></div>')
+SITE_CSS = (
+    '.nav-item--glance{display:none!important}'
+    '.sidebar-logo.dep-brand{gap:14px;padding:18px 18px;background:#0A0A0A;border-top:4px solid var(--color-primary);'
+    'border-bottom:0;margin-bottom:var(--space-3)}'
+    '.dep-mark{font-family:var(--font-display);font-weight:700;font-size:30px;line-height:1;color:#D7262E}'
+    '.dep-name{font-family:var(--font-body);font-weight:700;font-size:15px;line-height:1.25;letter-spacing:.12em;'
+    'text-transform:uppercase;color:#FFFFFF}'
+    '.dep-section{margin:var(--space-2) var(--space-3) var(--space-2);padding:0 var(--space-3);font-family:var(--font-display);'
+    'font-weight:700;font-size:13px;letter-spacing:.14em;color:var(--color-text);border-left:3px solid var(--color-primary)}'
+)
+
 
 def _sub(pattern, repl, text, flags=re.S):
     """re.sub that must match exactly once, so a markup change upstream fails the build instead of passing silently."""
@@ -54,8 +68,11 @@ def index_html(src):
                 '', html)
     # Exchange tab sections; view sections are created at run time (ensureViewSections)
     html = _sub(r'\s*<!-- =+ TAB 1: REVENUE SUMMARY =+ -->.*?(\s*</main>)', r'\1', html)
+    # Brand block in place of the Tusk Exchange logo, and a "CDSL" heading over the CDSL model's tabs (AB, 5 Dec 2026)
+    html = _sub(r'<div class="sidebar-logo">.*?</div>', BRAND_HTML, html)
+    html = _sub(r'(\s*<nav class="sidebar-nav" id="sidebarNav">)', '\n    <div class="dep-section">CDSL</div>\\1', html)
     # The phone "At a glance" screen covers exchanges only (js/02-banner-glance.js)
-    html = _sub(r'(</head>)', '<style>.nav-item--glance{display:none!important}</style>\n\\1', html, flags=0)
+    html = _sub(r'(</head>)', '<style>' + SITE_CSS + '</style>\n\\1', html, flags=0)
     # Scripts: CDSL only (34-brokers-valuation.js: the P/E band chart the CDSL Valuation tab reuses)
     tags = re.findall(r'<script src="\./js/([^"]+)"></script>\n?', html)
     if not set(KEEP_JS) <= set(tags):
