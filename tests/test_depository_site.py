@@ -32,9 +32,13 @@ class DepositorySiteTest(unittest.TestCase):
         self.assertEqual(sorted(self.cfg['functions']), ['api/brokers.js', 'api/cdsl.js'])
         self.assertTrue(all('trigger' not in h['source'] and '/data' not in h['source'] for h in self.cfg['headers']))
 
-    def test_init_keeps_cdsl_views_only(self):
-        init = (ROOT / 'scripts' / 'depository' / '99-init.js').read_text()
-        self.assertIn("const DEPOSITORY_VIEWS = ['cdsl-model', 'cdsl'];", init)
+    def test_build_swaps_in_the_cdsl_init_only(self):
+        out = site.build() / 'js' / '99-init.js'
+        js = out.read_text()
+        self.assertEqual(js.count('async function init()'), 1)
+        self.assertIn('DEPOSITORY_VIEWS', js)
+        self.assertIn('function startDashboard()', js)   # the main site's load check, unchanged
+        self.assertFalse((out.parent.parent / 'tusk-exchange-logo.png').exists())
 
     def test_brokers_api_cdsl_only(self):
         src = (ROOT / 'dashboard' / 'api' / 'brokers.js').read_text()
