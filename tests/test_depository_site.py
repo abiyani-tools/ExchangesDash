@@ -34,7 +34,7 @@ class DepositorySiteTest(unittest.TestCase):
 
     def test_init_keeps_cdsl_views_only(self):
         init = (ROOT / 'scripts' / 'depository' / '99-init.js').read_text()
-        self.assertIn("const DEPOSITORY_VIEWS = ['cdsl-model', 'cdsl'];", init)
+        self.assertIn("const DEPOSITORY_VIEWS = ['cdsl-model'];", init)
 
     def test_brokers_api_cdsl_only(self):
         src = (ROOT / 'dashboard' / 'api' / 'brokers.js').read_text()

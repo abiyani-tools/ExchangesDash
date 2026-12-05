@@ -4,8 +4,8 @@
     python3 scripts/build_depository_site.py            # writes deploy/depository-tracking/
 
 A CDSL-only copy of dashboard/ (AB, 5 Dec 2026: "only needs to have the CDSL work"):
-  1. Two views: the CDSL model (js/35-cdsl*.js, /api/cdsl) and the CDSL transaction tracker (the 'cdsl' view of
-     js/30-brokers.js, /api/brokers?broker=CDSL). Exchanges, the other brokers and MTF are left out: their scripts are
+  1. The CDSL model (js/35-cdsl*.js, /api/cdsl). The CDSL transaction tracker (the 'cdsl' view of js/30-brokers.js,
+     /api/brokers?broker=CDSL) is built in but hidden until a live CDSL run exists (DEPOSITORY_VIEWS). Exchanges, the other brokers and MTF are left out: their scripts are
      not copied or loaded, index.html loses their markup, and scripts/depository/99-init.js (in place of
      js/99-init.js) drops the non-CDSL broker views and opens the CDSL model.
   2. No data/ folder and no /data proxy: neither CDSL view reads the exchange data files.
