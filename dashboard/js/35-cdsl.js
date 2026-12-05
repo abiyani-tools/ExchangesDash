@@ -445,8 +445,7 @@ function cdslVAicEvidence() {
   if (m2b) panels.push(rxPanel({ title: 'Back-test, Method 2 (BO accounts)', meta: 'monthly basis, then quarter-end basis', body: `<div class="rx-table-cap">Monthly basis (default): average of the 12 monthly intervals</div>${m2t('monthly')}<div class="rx-table-cap">Quarter-end basis: mean of Jun, Sep, Dec, Mar</div>${m2t('quarter_end')}<p class="rx-foot">${escHtml(m2b.note || '')} Rules: a = last k, b = 4-year mean, c = trend.</p>`, foot: cdslVFoot([], ['m2_backtest']) }));
   if (m2k) panels.push(rxPanel({ title: 'Folios per BO account by year', body: `<div class="rx-scroll"><table class="rx-table"><thead><tr><th class="rx-l">Average of</th><th>Monthly basis</th><th>Quarter-end basis</th></tr></thead><tbody>
     ${m2k.rows.map(r => `<tr><td class="rx-l">${r.avg_fy}</td><td>${fmtNum(r.k_monthly, 3)}</td><td>${fmtNum(r.k_quarter_end, 3)}</td></tr>`).join('')}</tbody></table></div>`, foot: cdslVFoot([], ['m2_k_by_year']) }));
-  return `<div class="cdsl-stack">${panels.join('')}</div>
-    <p class="rx-foot">Not built yet, no published payload: up-quarter vs down-quarter holder growth, organic vs new-listing growth, the monthly implied-folios cross-check, the monthly BO-accounts chart and why active accounts were rejected.</p>`;
+  return `<div class="cdsl-stack">${panels.concat(cdslVAicEvidenceMore()).join('')}</div>${cdslVMissingNote([['m1_up_down', 'up vs down quarters'], ['m1_organic_vs_new', 'organic vs new-listing growth'], ['m1_implied_folios_monthly', 'the monthly implied-folios cross-check'], ['m2_bo_monthly', 'the monthly BO-accounts chart'], ['m2_active_accounts', 'the active-accounts note']])}`;
 }
 function cdslVAicMethodology() {
   const L = CDSL_V.defLevers, v = CDSL_V.doc.levers.nifty_view, q = Object.keys(v);
@@ -493,6 +492,7 @@ function cdslVBuildAic() {
 }
 function cdslVDrawAic() {
   cdslVAicChainQ(); cdslVAicChainFy(); cdslVAicRegression();
+  try { cdslVDrawAicMore(); } catch (err) { console.error('CDSL model: evidence charts failed', err); }
   try { cdslVAicCompare(); } catch (err) { console.error('CDSL model: comparison chart failed', err); }
 }
 
@@ -526,7 +526,7 @@ function cdslVBuildTxn() {
   const evid = `<div class="cdsl-stack">${rxPanel({ title: 'Debits per account by quarter', body: `${rxCanvas('cdsl-cv-txn-dpa')}${rxLegend([{ label: 'Reported', color: RX.ink, kind: 'line' }, { label: 'Projected', color: RX.model, kind: 'dash' }].concat(CDSL_V.sc ? [{ label: 'Scenario', color: RX.rev, kind: 'dash' }] : []))}`, foot: cdslVFoot([], ['txn_calibration']) })}
     ${rxPanel({ title: 'Calibration: reported quarters', meta: `₹ ${fmtNum((CDSL_V.ev.txn_calibration || {}).rs_per_debit || 0, 2)} per debit`, body: `<div class="rx-scroll"><table class="rx-table"><thead><tr><th class="rx-l">Quarter</th><th>Charges, ₹ Cr</th><th>Debits, mn</th><th>Accounts, mn</th><th>Debits per account</th><th>YoY</th></tr></thead><tbody>
       ${cal.map(r => `<tr><td class="rx-l">${cdslVLabel(r.quarter)}</td><td>${cdslVNum(r.charges, 1)}</td><td>${cdslVNum(r.debits, 1)}</td><td>${cdslVNum(r.accounts_mn, 1)}</td><td>${fmtNum(r.debits_per_account, 3)}</td><td>${r.yoy == null ? '—' : rxSignedPct(r.yoy)}</td></tr>`).join('')}</tbody></table></div>`, foot: cdslVFoot([24, 62], ['txn_calibration']) })}
-    </div><p class="rx-foot">Not built yet, no published payload: back-test misses for Q1 and Q2 FY27 and revenue per trade by exchange.</p>`;
+    ${cdslVTxnBacktestPanel()}</div>${cdslVMissingNote([['txn_backtest', 'back-test misses and revenue per trade']])}`;
   return cdslVShell('txn', lead, proj, meth, evid);
 }
 function cdslVDrawTxn() {
@@ -542,6 +542,170 @@ function cdslVDrawTxn() {
   if (CDSL_V.sc) dl.push(cdslVLine('Scenario', proj('s'), RX.rev, { borderDash: [5, 4], pointRadius: 2 }));
   rxChart('brk-cdsl-txn-dpa', 'cdsl-cv-txn-dpa', 260, { type: 'line', data: { labels: labels.map(cdslVLabel), datasets: dl },
     options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, scales: { y: { title: { display: true, text: 'Debits per account' } }, x: { grid: { display: false }, ticks: { autoSkip: true, maxTicksLimit: 12, maxRotation: 60 } } } } });
+}
+
+// ── evidence panels beyond the calibrations (spec sections 3.1, 3.3, 3.4, 3.5 and 5): every payload comes from sb_cdsl_evidence ──────────
+// A panel is drawn only when its payload is in the run; a payload with status 'source_needed' shows its [SOURCE NEEDED] note, not a number.
+function cdslVMissingNote(pairs) {   // pairs [[chart_key, what]]: names only the panels this run does not carry
+  const miss = pairs.filter(([k]) => !CDSL_V.ev[k]).map(([, what]) => what);
+  return miss.length ? `<p class="rx-foot">Not in this run's published evidence: ${miss.join('; ')}.</p>` : '';
+}
+function cdslVPageOf(src) { const m = String(src || '').match(/PDF p\.[\d-]+/g); return m ? [...new Set(m.map(x => x.replace('PDF ', '')))].join(', ') : ''; }
+function cdslVNeedPanel(title, p, key) { return rxPanel({ title, body: `<div class="rx-empty">${escHtml(p.note)}</div>`, foot: cdslVFoot([], [key]) }); }
+function cdslVSmall(rows, head, cls = '') {   // head [[label, left?]]; rows = arrays of cell html
+  return `<div class="rx-scroll"><table class="rx-table cdsl-tbl ${cls}"><thead><tr>${head.map(([h, l]) => `<th${l ? ' class="rx-l"' : ''}>${h}</th>`).join('')}</tr></thead><tbody>
+    ${rows.map(r => `<tr>${r.map((c, i) => `<td${head[i][1] ? ' class="rx-l"' : ''}>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+}
+const CDSL_V_PCT_AXIS = { callback: v => `${v}%` };
+function cdslVXLabels() { return { grid: { display: false }, ticks: { autoSkip: true, maxTicksLimit: 14, maxRotation: 60 } }; }
+
+function cdslVAicEvidenceMore() {
+  const ev = CDSL_V.ev, ud = ev.m1_up_down, og = ev.m1_organic_vs_new, im = ev.m1_implied_folios_monthly, bo = ev.m2_bo_monthly, ac = ev.m2_active_accounts, out = [];
+  if (ud) out.push(rxPanel({ title: 'Holder growth in up quarters vs down quarters', meta: `${ud.n_quarters} quarters to Sep-26 · organic growth = same companies`,
+    body: cdslVSmall(ud.rows.map(r => [escHtml(r.type), r.quarters, cdslVPct(r.avg_organic_qoq, 2), r.quarters_organic_negative, cdslVPct(r.avg_total_qoq, 2)]),
+      [['Nifty 500 in the quarter', true], ['Quarters'], ['Avg organic growth QoQ'], ['Quarters with organic growth below 0'], ['Avg total growth QoQ']]) + `<p class="rx-foot">${escHtml(ud.note)}</p>`,
+    foot: cdslVFoot([], ['m1_up_down']), how: cdslVHow('Each quarter is put in the up or the down group by the sign of the Nifty 500 return in that same quarter; the average is the mean of the organic holder growth (same companies in both quarters). Equal averages mean holders do not react to the quarter\'s own market move: the link is with the trailing return to the prior quarter-end (the regression above).') }));
+  if (og) {
+    const last = og.rows.slice(-8), c = og.cumulative_organic, g = og.cleaned_growth;
+    out.push(rxPanel({ title: 'Organic vs new-listing holder growth, by quarter', meta: `${og.rows.length} quarters, ${og.rows[0].quarter} to ${og.rows[og.rows.length - 1].quarter}`,
+      body: `${rxCanvas('cdsl-cv-aic-org')}${rxLegend([{ label: 'Organic (same companies)', color: RX.model }, { label: 'New listings (new ISINs, % of prior holders)', color: RX.rev }])}
+        <div class="rx-table-cap">Last eight quarters</div>${cdslVSmall(last.map(r => [r.quarter, cdslVNum(r.cleaned_holders_cr, 2), cdslVPct(r.organic_qoq, 2), cdslVPct(r.seasoned_organic_qoq, 2), cdslVPct(r.new_isin_contribution, 2), cdslVPct(r.total_qoq, 2)]),
+          [['Quarter', true], ['Cleaned holders, Cr'], ['Organic QoQ'], ['Seasoned companies QoQ'], ['New-listing contribution'], ['Total QoQ']])}
+        <p class="rx-foot">Organic growth compounded over ${c.quarters} quarters (${c.from} to ${c.to}): <b>${cdslVPct(c.value, 1)}</b>. Cleaned holders ${g.from} to ${g.to}: <b>${cdslVPct(g.value, 1)}</b>, so new listings carry the growth while the existing base is flat to down.</p>`,
+      foot: cdslVFoot([], ['m1_organic_vs_new']), how: cdslVHow(`Organic = ${escHtml(og.definitions.organic_qoq)}. New-listing contribution = ${escHtml(og.definitions.new_isin_contribution)}. Seasoned = ${escHtml(og.definitions.seasoned_organic_qoq)}. Total growth is the cleaned market holder series the model grows.`) }));
+  }
+  if (im) out.push(rxPanel({ title: 'Monthly cross-check: implied folios per CDSL account', meta: 'billed folios ÷ BO accounts at each month-end',
+    body: `${rxCanvas('cdsl-cv-aic-implied')}${rxLegend([{ label: 'Implied folios per account, month-end', color: RX.model, kind: 'line' }, { label: 'k on the monthly basis (the model\'s)', color: RX.ink, kind: 'dash' }])}
+      ${cdslVSmall(im.fys.map(f => [f.avg_fy, cdslVNum(f.folios_cr, 2), escHtml(f.basis), f.months, fmtNum(f.min, 3), fmtNum(f.mean_of_months, 3), fmtNum(f.max, 3), f.k_monthly_basis == null ? '—' : fmtNum(f.k_monthly_basis, 3)]),
+        [['Average of', true], ['Folios, Cr'], ['Folios basis', true], ['Months'], ['Min'], ['Mean of months'], ['Max'], ['k, monthly basis']])}
+      <p class="rx-foot">${escHtml(im.note)}</p>`,
+    foot: cdslVFoot([], ['m1_implied_folios_monthly']), how: cdslVHow('The folios billed in April after each financial year divided by the CDSL BO accounts at every month-end of that year. The yearly k the model uses is the average over the 12 intervals; a month far from it says how much the bill depends on when accounts are counted.') }));
+  if (bo) out.push(rxPanel({ title: 'CDSL BO accounts, monthly (Method 2 base)', meta: `${bo.rows[0].month} to ${bo.rows[bo.rows.length - 1].month}`,
+    body: `${rxCanvas('cdsl-cv-aic-bo')}${rxLegend([{ label: 'CDSL BO accounts, lakh', color: RX.model, kind: 'line' }])}
+      ${cdslVSmall(Object.keys(bo.fy_average_lakh).map(fy => [fy, cdslVNum(bo.fy_average_lakh[fy], 0)]), [['Average of FY', true], ['Average accounts, lakh']])}<p class="rx-foot">${escHtml(bo.note)}</p>`,
+    foot: cdslVFoot([], ['m2_bo_monthly']) }));
+  if (ac) out.push(cdslVNeedPanel('Why active accounts were rejected', ac, 'm2_active_accounts'));
+  return out;
+}
+function cdslVDrawAicMore() {
+  const ev = CDSL_V.ev, og = ev.m1_organic_vs_new, im = ev.m1_implied_folios_monthly, bo = ev.m2_bo_monthly;
+  if (og) rxChart('brk-cdsl-aic-org', 'cdsl-cv-aic-org', 280, { type: 'bar', data: { labels: og.rows.map(r => r.quarter), datasets: [
+    { label: 'Organic', data: og.rows.map(r => r.organic_qoq == null ? null : r.organic_qoq * 100), backgroundColor: RX.model, borderWidth: 0, stack: 'g' },
+    { label: 'New listings', data: og.rows.map(r => r.new_isin_contribution == null ? null : r.new_isin_contribution * 100), backgroundColor: RX.rev, borderWidth: 0, stack: 'g' }] },
+    options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, scales: { x: Object.assign(cdslVXLabels(), { stacked: true }), y: { stacked: true, title: { display: true, text: 'Growth QoQ, %' }, ticks: CDSL_V_PCT_AXIS } } } });
+  if (im) {
+    const kOf = Object.fromEntries(im.fys.map(f => [f.avg_fy, f.k_monthly_basis]));
+    rxChart('brk-cdsl-aic-implied', 'cdsl-cv-aic-implied', 260, { type: 'line', data: { labels: im.rows.map(r => r.month), datasets: [
+      cdslVLine('Implied', im.rows.map(r => r.implied_folios_per_account), RX.model, { pointRadius: 2, segment: { borderDash: c => im.rows[c.p0DataIndex].basis.startsWith('actual') ? undefined : [5, 4] } }),
+      cdslVLine('k, monthly basis', im.rows.map(r => kOf[r.avg_fy] == null ? null : kOf[r.avg_fy]), RX.ink, { borderDash: [3, 3] })] },
+      options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, scales: { x: cdslVXLabels(), y: { title: { display: true, text: 'Folios per CDSL account' } } } } });
+  }
+  if (bo) rxChart('brk-cdsl-aic-bo', 'cdsl-cv-aic-bo', 260, { type: 'line', data: { labels: bo.rows.map(r => r.month), datasets: [cdslVLine('CDSL BO accounts (lakh)', bo.rows.map(r => r.accounts_lakh), RX.model, { pointRadius: 2 })] },
+    options: { responsive: true, maintainAspectRatio: false, scales: { x: cdslVXLabels(), y: { title: { display: true, text: 'Lakh accounts' } } } } });
+}
+
+function cdslVTxnBacktestPanel() {
+  const bt = CDSL_V.ev.txn_backtest;
+  if (!bt) return '';
+  return rxPanel({ title: 'Back-test: cash trades × the trailing-two-quarter ratio vs reported charges', meta: `₹ ${fmtNum(bt.rs_per_debit, 2)} per debit`,
+    body: cdslVSmall(bt.rows.map(r => [cdslVLabel(r.quarter), cdslVNum(r.charges_cr, 0), cdslVNum(r.cash_trades_mn, 0), fmtNum(r.trades_per_debit, 2), r.predicted_cr == null ? '—' : cdslVNum(r.predicted_cr, 1), r.miss == null ? '—' : rxSignedPct(r.miss), fmtNum(r.revenue_per_trade_rs, 3)]),
+      [['Quarter', true], ['Reported charges, ₹ Cr'], ['NSE + BSE cash trades, mn'], ['Trades per debit'], ['Predicted, ₹ Cr'], ['Miss, %'], ['Revenue per trade, ₹']]) +
+      `<p class="rx-foot">${escHtml(bt.rule)}.</p><p class="rx-foot">${escHtml(bt.note)}</p><p class="rx-foot">Spec quotes: ${bt.spec_quoted.map(q => `${cdslVLabel(q.quarter)} ${rxSignedPct(q.miss)}`).join(', ')}. Trades: ${escHtml(bt.cash_trades_source)}.</p>`,
+    foot: cdslVFoot([24], ['txn_backtest']), how: cdslVHow('Each reported quarter gives trades per debit = cash trades ÷ (charges × 10 ÷ ₹ per debit). The live nowcast prices an open quarter with the average ratio of the last two reported quarters; the same rule applied back in time gives the predicted charges and the miss. Revenue per trade = charges × 10 ÷ trades.') });
+}
+
+function cdslVIpoEvidenceMore() {
+  const ev = CDSL_V.ev, mo = ev.ipo_counts_monthly, an = ev.ipo_counts_annual, tf = ev.ipo_tariff, ms = ev.ipo_appetite_misses, out = [];
+  if (ms) out.push(rxPanel({ title: 'Misses vs the fit, and retail appetite', meta: `typical miss ₹ ${fmtNum(ms.steyx, 1)} Cr a quarter`,
+    body: `${rxCanvas('cdsl-cv-ipo-miss')}${rxLegend([{ label: 'Actual less fitted, ₹ Cr', color: RX.ink }])}
+      <p class="rx-foot">${escHtml(ms.workbook_note || '')}</p><div class="rx-empty">${escHtml(ms.retail_subscription.note)}</div>`,
+    foot: cdslVFoot([], ['ipo_appetite_misses']) }));
+  if (mo) out.push(rxPanel({ title: 'Main-board IPOs by month, SEBI bulletin', meta: `${mo.rows[0].month} to ${mo.rows[mo.rows.length - 1].month}`,
+    body: `${rxCanvas('cdsl-cv-ipo-month')}${rxLegend([{ label: 'Main-board IPOs', color: RX.model }, { label: 'SME IPOs (not in the model)', color: RX.light, kind: 'line' }])}<p class="rx-foot">${escHtml(mo.note)}</p>`,
+    foot: cdslVFoot([], ['ipo_counts_monthly']) }));
+  if (an) out.push(rxPanel({ title: 'Main-board IPOs a year, FY14 to FY27 to date', meta: `5-year CAGR FY21 to FY26 ${cdslVPct(an.cagr_reference.five_year_fy21_fy26, 1)} · 10-year FY16 to FY26 ${cdslVPct(an.cagr_reference.ten_year_fy16_fy26, 1)}`,
+    body: cdslVSmall(an.rows.map(r => [escHtml(r.fy), fmtNum(r.mainboard_ipos, 0), cdslVNum(r.mainboard_raised_cr, 0), fmtNum(r.sme_ipos, 0), escHtml(r.check)]),
+      [['Financial year', true], ['Main-board IPOs'], ['Raised, ₹ Cr'], ['SME IPOs'], ['Check', true]]) + `<p class="rx-foot">${escHtml(an.note)}</p>`,
+    foot: cdslVFoot([], ['ipo_counts_annual']) }));
+  if (tf) out.push(rxPanel({ title: 'CDSL tariff behind the per-IPO income', body: cdslVSmall(tf.rows.map(r => [escHtml(r.item), fmtNum(r.rs, 0), escHtml(r.unit), `<code>${escHtml(r.cell)}</code>`]), [['Charge', true], ['₹'], ['Unit', true], ['Workbook cell', true]]) +
+    `<p class="rx-foot">${escHtml(tf.note)}</p>`, foot: cdslVFoot([], ['ipo_tariff']) }));
+  return out;
+}
+function cdslVDrawIpoMore() {
+  const ev = CDSL_V.ev, mo = ev.ipo_counts_monthly, ms = ev.ipo_appetite_misses;
+  if (ms) rxChart('brk-cdsl-ipo-miss', 'cdsl-cv-ipo-miss', 240, { type: 'bar', data: { labels: ms.rows.map(r => cdslVLabel(r.quarter)), datasets: [{ label: 'Actual less fitted (₹ Cr)', data: ms.rows.map(r => r.miss), backgroundColor: ms.rows.map(r => r.miss >= 0 ? RX.ink : RX.rev), borderWidth: 0 }] },
+    options: { responsive: true, maintainAspectRatio: false, scales: { y: { title: { display: true, text: '₹ Cr' } }, x: { grid: { display: false } } } } });
+  if (mo) rxChart('brk-cdsl-ipo-month', 'cdsl-cv-ipo-month', 260, { data: { labels: mo.rows.map(r => r.month), datasets: [
+    { type: 'bar', label: 'Main-board IPOs', data: mo.rows.map(r => r.mainboard_ipos), backgroundColor: RX.model, borderWidth: 0 }, cdslVLine('SME IPOs', mo.rows.map(r => r.sme_ipos), RX.light, { pointRadius: 2 })] },
+    options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, scales: { y: { beginAtZero: true, title: { display: true, text: 'IPOs in the month' } }, x: cdslVXLabels() } } });
+}
+
+function cdslVCasEvidenceMore() {
+  const h = CDSL_V.ev.cas_ar_history;
+  if (!h) return cdslVNoEvidence('The annual-report revenue history for e-CAS and e-voting was not published with this run.');
+  const nd = (v, d) => v == null ? '—' : cdslVNum(v, d), pc = v => v == null ? '—' : cdslVPct(v, 0);
+  return rxPanel({ title: 'Annual-report revenue history: e-CAS and e-voting', meta: 'consolidated, FY21 to FY26, ₹ Cr',
+    body: `${rxCanvas('cdsl-cv-cas-ar')}${rxLegend([{ label: 'e-CAS income', color: RX.model }, { label: 'e-voting income', color: RX.rev }, { label: 'e-CAS cost ÷ income', color: RX.ink, kind: 'line' }, { label: 'e-voting cost ÷ income', color: RX.grey, kind: 'line' }])}
+      ${cdslVSmall(h.rows.map(r => [r.fy, `${nd(r.ecas_income_cr, 1)}<br><span class="cdsl-sub">${escHtml(cdslVPageOf(r.ecas_income_src))}</span>`, `${nd(r.evoting_income_cr, 1)}<br><span class="cdsl-sub">${escHtml(cdslVPageOf(r.evoting_income_src))}</span>`,
+        nd(r.avg_cdsl_accounts_lakh, 0), r.ecas_income_per_account_rs == null ? '—' : fmtNum(r.ecas_income_per_account_rs, 2), r.evoting_income_per_account_rs == null ? '—' : fmtNum(r.evoting_income_per_account_rs, 2), pc(r.ecas_cost_ratio), pc(r.evoting_cost_ratio)]),
+        [['Financial year', true], ['e-CAS income, ₹ Cr'], ['e-voting income, ₹ Cr'], ['Avg CDSL accounts, lakh'], ['e-CAS income per account, ₹'], ['e-voting income per account, ₹'], ['e-CAS cost ÷ income'], ['e-voting cost ÷ income']], 'cdsl-tbl')}
+      <p class="rx-foot">${escHtml(h.per_account_note)}</p><p class="rx-foot">${escHtml(h.ratio_note)}</p>`,
+    foot: cdslVFoot([], ['cas_ar_history']), how: cdslVHow('Income and expense lines are the annual report\'s consolidated revenue note 19 and other-expense note 24 (page under each income figure). Income per account = income × 100 ÷ average CDSL BO accounts in lakh (the monthly basis the AIC Method 2 uses). The cost ratio divides the AR\'s e-CAS (or e-voting) expense by its income.') });
+}
+function cdslVDrawCasMore() {
+  const h = CDSL_V.ev.cas_ar_history;
+  if (!h) return;
+  rxChart('brk-cdsl-cas-ar', 'cdsl-cv-cas-ar', 260, { data: { labels: h.rows.map(r => r.fy), datasets: [
+    { type: 'bar', label: 'e-CAS income (₹ Cr)', data: h.rows.map(r => r.ecas_income_cr), backgroundColor: RX.model, borderWidth: 0, yAxisID: 'y' },
+    { type: 'bar', label: 'e-voting income (₹ Cr)', data: h.rows.map(r => r.evoting_income_cr), backgroundColor: RX.rev, borderWidth: 0, yAxisID: 'y' },
+    cdslVLine('e-CAS cost ÷ income', h.rows.map(r => r.ecas_cost_ratio == null ? null : r.ecas_cost_ratio * 100), RX.ink, { pointRadius: 3, yAxisID: 'y1' }),
+    cdslVLine('e-voting cost ÷ income', h.rows.map(r => r.evoting_cost_ratio == null ? null : r.evoting_cost_ratio * 100), RX.grey, { pointRadius: 3, yAxisID: 'y1' })] },
+    options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, scales: { y: { beginAtZero: true, title: { display: true, text: '₹ Cr' } },
+      y1: { position: 'right', beginAtZero: true, grid: { drawOnChartArea: false }, title: { display: true, text: 'Cost ÷ income, %' }, ticks: CDSL_V_PCT_AXIS }, x: { grid: { display: false } } } } });
+}
+
+function cdslVCostsEvidenceMore() {
+  const ev = CDSL_V.ev, ar = ev.costs_ar_evidence, hi = ev.costs_history, mp = ev.costs_deck_ar_map, cm = ev.costs_commentary, out = [];
+  const pct = v => v == null ? '—' : cdslVPct(v, 1);
+  if (ar) {
+    const fys = ['FY21', 'FY22', 'FY23', 'FY24', 'FY25', 'FY26'];
+    const cell = (l, fy) => { const v = l.by_fy[fy]; return v ? `${cdslVNum(v.value, l.line === 'headcount' ? 0 : 2)}<br><span class="cdsl-sub">p.${escHtml([...new Set(v.parts.map(p => p.page))].join(', '))}</span>` : '—'; };
+    out.push(rxPanel({ title: 'Annual-report cost evidence, FY21 to FY26, with PDF pages', meta: '₹ Cr unless stated; the page is the PDF page of the annual report that prints the figure',
+      body: cdslVSmall(ar.lines.map(l => [escHtml(l.label)].concat(fys.map(fy => cell(l, fy)))), [['Line', true]].concat(fys.map(fy => [fy])), 'cdsl-tbl') +
+        `<div class="rx-table-cap">Employee cost per head (₹ lakh) and the NRC increment</div>${cdslVSmall(ar.cost_per_head.map(p => [p.fy, cdslVNum(p.standalone_employee_cost_cr, 2), `${fmtNum(p.headcount_open, 0)} → ${fmtNum(p.headcount_close, 0)}`, fmtNum(p.cost_per_head_lakh, 2), (ar.nrc_increment.find(n => n.fy === p.fy) || {}).increment == null ? '—' : cdslVPct(ar.nrc_increment.find(n => n.fy === p.fy).increment, 1)]),
+          [['FY', true], ['Standalone employee cost, ₹ Cr'], ['Employees, opening → closing'], ['Cost per head, ₹ lakh'], ['NRC increment']])}
+        <p class="rx-foot">${escHtml(ar.per_head_note)}.</p><p class="rx-foot">${escHtml(ar.ipf_unexplained)}</p>`,
+      foot: cdslVFoot([], ['costs_ar_evidence']) }));
+  }
+  if (hi) out.push(rxPanel({ title: 'Cost history: annual report FY21 to FY26 and the deck quarters', meta: 'consolidated, ₹ Cr',
+    body: `<div class="cdsl-grid2"><div>${rxCanvas('cdsl-cv-cost-ar')}${rxLegend([{ label: 'Employee', color: RX.model }, { label: 'IT', color: RX.rev }, { label: 'Depreciation', color: RX.grey }])}<p class="rx-chart-note">Annual report, by financial year.</p></div>
+      <div>${rxCanvas('cdsl-cv-cost-deck')}${rxLegend(CDSL_V_COST_LINES.map(([, n], i) => ({ label: n, color: cdslVCostColor(i), kind: 'line' })))}<p class="rx-chart-note">Investor deck, by quarter.</p></div></div>
+      <div class="rx-table-cap">IT cost ÷ total income</div>${cdslVSmall(hi.it_share_of_total_income.map(r => [r.fy, cdslVNum(r.it_cr, 1), cdslVNum(r.total_income_cr, 1), pct(r.it_share_of_income)]), [['FY', true], ['IT cost, ₹ Cr'], ['Total income, ₹ Cr'], ['IT ÷ income']])}
+      <p class="rx-foot">${escHtml(hi.note)}</p>`, foot: cdslVFoot([], ['costs_history']) }));
+  if (mp) out.push(rxPanel({ title: 'Deck lines ↔ annual-report lines, and the SEBI / IPF reclassification', meta: 'FY23 to FY26',
+    body: cdslVSmall(mp.mapping.map(m => [escHtml(m.deck_line), escHtml(m.ar_lines), escHtml(m.basis)]), [['Deck line', true], ['Annual-report lines', true], ['Basis', true]]) +
+      `<div class="rx-table-cap">AR mapped to the deck line, ₹ Cr</div>${cdslVSmall(mp.rows.map(r => [r.fy, escHtml(r.deck_line), cdslVNum(r.ar_mapped_cr, 2), cdslVNum(r.deck_cr, 2), cdslVSigned(r.diff_cr, 2) + (r.itemised ? '' : ' (not itemised)')]), [['FY', true], ['Deck line', true], ['AR lines', ], ['Deck'], ['Difference']])}
+      <p class="rx-foot">${escHtml(mp.other_admin_note)}</p>
+      <div class="rx-table-cap">SEBI / IPF growth, like for like</div>${cdslVSmall(mp.sebi_ipf_growth.map(g => [g.fy, pct(g.deck_sebi_ipf_yoy), pct(g.ar_sebi_ipf_dp_yoy), pct(g.ar_sebi_ipf_ex_dp_yoy)]), [['FY', true], ['Deck SEBI / IPF YoY'], ['AR SEBI + IPF + DP incentive YoY'], ['AR SEBI + IPF YoY (no DP incentive)']])}
+      <p class="rx-foot">${escHtml(mp.reclassification_note)}</p>`, foot: cdslVFoot([], ['costs_deck_ar_map']) }));
+  if (cm) {
+    const cv = cm.claim_vs_data;
+    out.push(rxPanel({ title: 'Management commentary on costs, with transcript pages', meta: 'no guidance on costs',
+      body: cdslVSmall(cm.items.map(i => [escHtml(i.quarter), `p.${i.page}`, escHtml(i.topic), `“${escHtml(i.excerpt.replace(/^"|"$/g, ''))}”`, escHtml(i.summary)]), [['Call', true], ['Page'], ['Topic', true], ['Excerpt', true], ['What it says', true]]) +
+        rxAlert(`<b>Claim vs data.</b> ${escHtml(cv.claim)} (${escHtml(cv.claim_source)}). IT ÷ total income: ${cv.data.map(d => `${d.fy} ${cdslVPct(d.it_share, 1)}`).join(' → ')}. ${escHtml(cv.note)}.`, 'warn') +
+        `<p class="rx-foot">${escHtml(cm.method)}.</p>`, foot: cdslVFoot([], ['costs_commentary']) }));
+  }
+  return out.length ? out.join('') : cdslVNoEvidence('The annual-report cost evidence was not published with this run.');
+}
+function cdslVDrawCostsMore() {
+  const hi = CDSL_V.ev.costs_history;
+  if (!hi) return;
+  const fys = ['FY21', 'FY22', 'FY23', 'FY24', 'FY25', 'FY26'], A = hi.annual_ar;
+  rxChart('brk-cdsl-cost-ar', 'cdsl-cv-cost-ar', 260, { type: 'line', data: { labels: fys, datasets: [cdslVLine('Employee', fys.map(f => A.employee[f]), RX.model, { pointRadius: 3 }), cdslVLine('IT', fys.map(f => A.it[f]), RX.rev, { pointRadius: 3 }), cdslVLine('Depreciation', fys.map(f => A.depreciation[f]), RX.grey, { pointRadius: 3 })] },
+    options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, scales: { y: { beginAtZero: true, title: { display: true, text: '₹ Cr' } }, x: { grid: { display: false } } } } });
+  const Q = hi.quarterly_deck, names = ['employee', 'it', 'sebi_ipf', 'other_admin'], qs = Q.it.map(r => r.quarter);
+  rxChart('brk-cdsl-cost-deck', 'cdsl-cv-cost-deck', 260, { type: 'line', data: { labels: qs.map(cdslVLabel), datasets: names.map((n, i) => cdslVLine(CDSL_V_COST_LINES[i][1], qs.map(q => { const r = Q[n].find(x => x.quarter === q); return r ? r.value : null; }), cdslVCostColor(i), { pointRadius: 2 })) },
+    options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, scales: { y: { beginAtZero: true, title: { display: true, text: '₹ Cr' } }, x: cdslVXLabels() } } });
 }
 
 // ── tabs 3-7: shared pieces ──────────────────────────────────────────────────
@@ -615,11 +779,11 @@ function cdslVIpoEvidence(ev) {
       body: `${rxCanvas('cdsl-cv-ipo-cal')}${rxLegend([{ label: 'Actual, ex demerger fees', color: RX.ink }, { label: 'Fitted', color: RX.model, kind: 'line' }])}
       <div class="rx-scroll"><table class="rx-table"><thead><tr><th class="rx-l">Quarter</th><th>Main-board IPOs</th><th>BO accounts, lakh</th><th>IPOs × accounts ÷ 1,000</th><th>Reported income</th><th>Demerger fees</th><th>Ex demerger</th><th>Fitted</th><th>Miss</th></tr></thead><tbody>${rows}</tbody></table></div>
       <p class="rx-foot">Fit: income ex demerger fees = ₹ ${fmtNum(ev.intercept, 2)} Cr + ₹ ${fmtNum(ev.slope, 4)} Cr × IPOs × accounts ÷ 1,000. These two numbers are the base and the slope above.</p>`,
-      foot: cdslVFoot([], ['ipo_calibration']) })}</div>
-    <p class="rx-foot">Not built yet, no published payload: misses against retail subscription (appetite), the SEBI Handbook annual IPO counts FY14 to FY26, the monthly SEBI bulletin counts and the CDSL tariff table.</p>`;
+      foot: cdslVFoot([], ['ipo_calibration']) })}${cdslVIpoEvidenceMore().join('')}</div>${cdslVMissingNote([['ipo_appetite_misses', 'misses vs retail appetite'], ['ipo_counts_monthly', 'the monthly SEBI bulletin counts'], ['ipo_counts_annual', 'the annual IPO counts'], ['ipo_tariff', 'the CDSL tariff table']])}`;
 }
 function cdslVDrawIpo() {
   cdslVBarQ('brk-cdsl-ipo-q', 'cdsl-cv-ipo-q', CDSL_V_ALL_Q, 'IPO / corporate action income (₹ Cr)', (m, q) => cdslVG(m, 25, q), 25);
+  try { cdslVDrawIpoMore(); } catch (err) { console.error('CDSL model: IPO evidence charts failed', err); }
   const ev = CDSL_V.ev.ipo_calibration;
   if (!ev) return;
   rxChart('brk-cdsl-ipo-cal', 'cdsl-cv-ipo-cal', 260, { data: { labels: ev.rows.map(r => cdslVLabel(r.quarter)), datasets: [
@@ -667,10 +831,11 @@ function cdslVBuildCas() {
   const evid = `<div class="cdsl-stack">${rxPanel({ title: 'Reported quarters behind the projection', meta: '13_Other_Income rows 50 to 53', body: `<div class="rx-scroll"><table class="rx-table"><thead><tr><th class="rx-l">Quarter</th><th>e-CAS</th><th>e-voting</th><th>Other operating</th><th>Other income ex-investment</th></tr></thead><tbody>
       ${h.map(r => `<tr><td class="rx-l">${cdslVLabel(r.quarter)}</td><td>${cdslVNum(r.ecas, 2)}</td><td>${cdslVNum(r.evoting, 2)}</td><td>${cdslVNum(r.other_operating, 2)}</td><td>${cdslVNum(r.other_ex_inv, 1)}</td></tr>`).join('')}</tbody></table></div>`,
       foot: 'Source: engine inputs (workbook 13_Other_Income rows 50 to 53; the Q2 FY27 e-voting figure of ₹ 22 Cr is typed from the call).' })}
-    ${cdslVNoEvidence('Annual-report revenue history for e-CAS and e-voting, income per CDSL account, and the e-CAS and e-voting cost ratios are not in the published run. [SOURCE NEEDED: CDSL annual report revenue note and CDSL_cost_evidence_FY21_FY26.csv, published as an evidence panel]')}</div>`;
+    ${cdslVCasEvidenceMore()}</div>`;
   return cdslVShell('cas', lead, proj, meth, evid);
 }
 function cdslVDrawCas() {
+  try { cdslVDrawCasMore(); } catch (err) { console.error('CDSL model: CAS evidence chart failed', err); }
   const qs = ['Q3FY26', 'Q4FY26', 'Q1FY27', 'Q2FY27'].concat(CDSL_V_EST_Q);
   const ds = [{ type: 'bar', label: 'Other income ex-investment (₹ Cr)', data: qs.map(q => cdslVG('b', 29, q)), backgroundColor: qs.map(q => cdslVTag(29, q) === 'actual' ? RX.ink : RX.model), borderWidth: 0 },
     cdslVLine('e-CAS', qs.map(q => cdslVCasQ('b', 26, q)), RX.rev, { pointRadius: 2 }), cdslVLine('e-voting', qs.map(q => cdslVCasQ('b', 27, q)), RX.grey, { pointRadius: 2 })];
@@ -737,7 +902,7 @@ function cdslVBuildCosts() {
       <tr><td class="rx-l">IT cost ÷ total income</td>${act.map(q => `<td>${cdslVPct(cdslVG('b', 37, q) / cdslVG('b', 30, q), 1)}</td>`).join('')}</tr>
       <tr><td class="rx-l">IT cost YoY</td>${act.map(q => `<td>${pa(q) == null ? '—' : cdslVPct(pa(q), 0)}</td>`).join('')}</tr></tbody></table></div>`,
       foot: cdslVFoot([30, 36, 37, 38, 39, 40]) })}
-    ${cdslVNoEvidence('Annual-report cost evidence (FY21 to FY26, with page references), the cost history charts, management commentary and the deck to annual-report mapping are not in the published run. [SOURCE NEEDED: CDSL_cost_evidence_FY21_FY26.csv, published as an evidence panel]')}</div>`;
+    ${cdslVCostsEvidenceMore()}</div>`;
   return cdslVShell('costs', lead, proj, meth, evid);
 }
 // ── Cost drivers under v2: component table, the four-row mapping, the bridge from the Workbook ──
@@ -813,6 +978,7 @@ function cdslVV2Panels() {
 }
 function cdslVCostColor(i) { return [RX.model, RX.rev, RX.grey, RX.ink][i]; }
 function cdslVDrawCosts() {
+  try { cdslVDrawCostsMore(); } catch (err) { console.error('CDSL model: cost evidence charts failed', err); }
   cdslVBarQ('brk-cdsl-cost-q', 'cdsl-cv-cost-q', CDSL_V_ALL_Q, 'Total expenses, excl. tax (₹ Cr)', (m, q) => cdslVG(m, 40, q), 40);
   const ds = CDSL_V_COST_LINES.map(([row, name], i) => cdslVLine(name, CDSL_V_ALL_Q.map(q => cdslVG('b', row, q)), cdslVCostColor(i), cdslVDash(CDSL_V_EST_FROM)));
   rxChart('brk-cdsl-cost-lines', 'cdsl-cv-cost-lines', 280, { type: 'line', data: { labels: CDSL_V_ALL_Q.map(cdslVLabel), datasets: ds },

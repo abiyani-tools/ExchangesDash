@@ -143,6 +143,15 @@ class CdslApiViews(unittest.TestCase):
         self.assertEqual(by(got, "panel", "chart_key"), by(rd("evidence.json"), "panel", "chart_key"))
         self.assertEqual([(e["panel"], e["chart_key"]) for e in got], sorted((e["panel"], e["chart_key"]) for e in got))
 
+    def test_the_spec_listed_evidence_panels_are_served(self):
+        got = {(e["panel"], e["chart_key"]) for e in self.out["evidence"]["body"]}
+        for pk in (("aic", "m1_up_down"), ("aic", "m1_organic_vs_new"), ("aic", "m1_implied_folios_monthly"), ("aic", "m2_bo_monthly"), ("aic", "m2_active_accounts"),
+                   ("txn", "txn_backtest"), ("ipo", "ipo_counts_monthly"), ("ipo", "ipo_counts_annual"), ("ipo", "ipo_tariff"), ("ipo", "ipo_appetite_misses"),
+                   ("cas", "cas_ar_history"), ("costs", "costs_ar_evidence"), ("costs", "costs_history"), ("costs", "costs_deck_ar_map"), ("costs", "costs_commentary")):
+            self.assertIn(pk, got)
+        for e in self.out["evidence"]["body"]:
+            self.assertTrue(e["payload"]["source_refs"], e["chart_key"])
+
     def test_inputs_equals_inputs_json(self):
         self.assertEqual(self.out["inputs"]["body"], rd("inputs.json"))
 
