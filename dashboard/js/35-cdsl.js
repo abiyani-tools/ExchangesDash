@@ -83,7 +83,7 @@ const CDSL_V_NIFTY_PRESETS = [['ab', 'AB view'], ['flat', 'Flat (0 %)'], ['up5',
 let CDSL_V = null;
 function cdslVFresh() {
   return { lines: [], ev: {}, doc: null, run: null, model: null, base: {}, baseRun: null, baseSwitches: {}, defLevers: {}, ok: false, reason: '',
-    val: null, valWin: '3Y', valFrom: '', valTo: '', scen: { levers: {}, switches: {} }, sc: null, scErr: '', m2cache: {}, open: {}, draw: {}, plView: 'a', aicView: 'sum', aicSens: null, v2ev: null, pubV2: false, wbCache: {} };
+    val: null, valWin: '3Y', valFrom: '', valTo: '', scen: { levers: {}, switches: {} }, sc: null, scErr: '', m2cache: {}, open: {}, draw: {}, plView: 'a', aicView: 'sum', txnView: 'model', aicSens: null, v2ev: null, pubV2: false, wbCache: {} };
 }
 
 // ── data ─────────────────────────────────────────────────────────────────────
@@ -408,6 +408,28 @@ function cdslVBacktestRows(rows) {
 // Summary = one bill-year table and one sentence; Drivers = levers, the quarterly chain and a sensitivity grid; Evidence = the
 // three panels behind the growth equation; Appendix = everything else (BO-accounts method, extra checks, methodology).
 const CDSL_V_AIC_VIEWS = [['sum', 'Summary'], ['drv', 'Drivers'], ['evd', 'Evidence'], ['app', 'Appendix']];
+// Transaction income: the forecast, then the daily tracker's three pages (js/30-brokers.js, broker CDSL) shown inside this tab
+// where the tracker has no view of its own (the depository site; AB, 6 Dec 2026). Its builders write into the section ids the
+// tracker view would have had (tab-brk-cdsl-summary / -daily / -calib), so they run unchanged.
+const CDSL_V_TXN_VIEWS = [['model', 'Forecast'], ['summary', 'Revenue summary'], ['daily', 'Daily revenue'], ['calib', 'Calibration']];
+function cdslVTrkInTab() {
+  return typeof BRK_VIEWS !== 'undefined' && BRK_VIEWS.some(d => d.view === 'cdsl') && !VIEW_MODES.brokers.views.cdsl;
+}
+async function cdslVTrkShow(view) {
+  const el = document.getElementById('tab-' + brokerTabId('cdsl', view));
+  if (!el) return;
+  try {
+    if (!BRK.summary || BRK_BROKER.id !== 'CDSL') {
+      el.innerHTML = '<div class="brk-wrap"><div class="brk-empty">Loading the daily tracker…</div></div>';
+      await brkLoad(BRK_VIEWS.find(d => d.view === 'cdsl'), 'live');
+    }
+    if (CDSL_V.txnView !== view || !document.body.contains(el)) return;   // moved on while loading
+    if (view === 'summary') buildBrokersSummary(); else brkShow(view);
+  } catch (err) {
+    console.error('CDSL tracker failed', err);
+    el.innerHTML = `<div class="brk-wrap"><div class="brk-empty">The daily tracker could not load: ${escHtml(err.message)}</div></div>`;
+  }
+}
 const CDSL_V_AIC_ACT = ['FY25', 'FY26', 'FY27'], CDSL_V_AIC_EST = ['FY28', 'FY29', 'FY30'];
 function cdslVAicMode(fy) { return CDSL_V_AIC_EST.includes(fy) ? 's' : 'b'; }   // a bill already raised is actual
 function cdslVAicSrc(fy, what) { return `${CDSL_V_AIC_EST.includes(fy) ? (CDSL_V.sc ? 'Scenario: your inputs, engine mirror' : `Estimate: published run ${CDSL_V.run.as_of}`) : `Actual bill: published run ${CDSL_V.run.as_of}`}, ${what}`; }
@@ -623,7 +645,11 @@ function cdslVDrawAic() {
 // ── tab 2: Transaction income ────────────────────────────────────────────────
 function cdslVTxnAux(mode, row, q) { const t = cdslVAux(mode).txn; return t && t[row] ? t[row][q] : null; }
 function cdslVBuildTxn() {
-  const lead = rxAlert('The Q3 FY27 figure is the workbook\'s typed nowcast, ₹ ' + fmtNum(cdslVLev('b', 'txn_q3fy27_nowcast'), 2) + ' Cr, until the live-nowcast switch. The day-by-day tracker is the existing CDSL view (button on the chart).', 'info');
+  const inTab = cdslVTrkInTab(), view = inTab ? CDSL_V.txnView || 'model' : 'model';
+  // the view switch sits first, in the wealth style, on every view, so it does not move when the view changes
+  const seg = inTab ? `<div class="cdsl-w"><div class="cdsl-wrow">${cdslWSeg('cdslTxnView', CDSL_V_TXN_VIEWS, view, 'Transaction income views')}</div></div>` : '';
+  if (view !== 'model') return `<div class="rx cdsl-wrap">${seg}<div class="cdsl-trk" id="tab-${brokerTabId('cdsl', view)}"></div></div>`;
+  const lead = rxAlert('The Q3 FY27 figure is the workbook\'s typed nowcast, ₹ ' + fmtNum(cdslVLev('b', 'txn_q3fy27_nowcast'), 2) + ' Cr, until the live-nowcast switch. ' + (inTab ? 'The day-by-day tracker is under Revenue summary, Daily revenue and Calibration above.' : 'The day-by-day tracker is the existing CDSL view (button on the chart).'), 'info');
   const kpis = rxKpis(CDSL_V_FYS.map(fy => {
     const v = cdslVG('s', 24, fy), vb = cdslVG('b', 24, fy), pv = cdslVG('s', 24, cdslVPrevFy(fy));
     return cdslVKpi(`${fy} transaction charges, ₹ Cr`, v, vb, `${rxSignedPct(cdslVYoy(v, pv))} YoY`);
@@ -635,7 +661,7 @@ function cdslVBuildTxn() {
   const frows = [{ label: '<b>Transaction charges</b>', d: 1, get: (p, m) => cdslVG(m, 24, p) },
     { label: 'YoY', pct: true, d: 1, get: (p, m) => cdslVYoy(cdslVG(m, 24, p), cdslVG(m, 24, cdslVPrevFy(p))) },
     { label: 'BO accounts at year-end, mn', d: 1, get: (p, m) => cdslVG(m, 62, 'Q4' + p) / 10 }];
-  const tracker = `<button type="button" class="rx-btn" data-cdsl="tracker">Open the daily transaction tracker</button>`;
+  const tracker = `<button type="button" class="rx-btn" data-cdsl="tracker">${inTab ? 'Daily revenue' : 'Open the daily transaction tracker'}</button>`;
   const proj = `${kpis}
     ${rxPanel({ title: 'Quarterly transaction charges', right: tracker, body: `${rxCanvas('cdsl-cv-txn-q')}${rxLegend([{ label: 'Actual', color: RX.ink }, { label: 'Estimate', color: RX.model }].concat(CDSL_V.sc ? [{ label: 'Scenario', color: RX.rev }] : []))}`, foot: cdslVFoot([24]) })}
     ${rxPanel({ title: 'Forecast by quarter', meta: 'accounts × debits per account × ₹ per debit', body: cdslVTable(qc, qrows, { first: 'Quarter' }), foot: cdslVFoot([24, 62], ['txn_calibration']) + ' Accounts, debits per account and debits come from the engine mirror (the published run carries charges and BO accounts).',
@@ -651,9 +677,10 @@ function cdslVBuildTxn() {
     ${rxPanel({ title: 'Calibration: reported quarters', meta: `₹ ${fmtNum((CDSL_V.ev.txn_calibration || {}).rs_per_debit || 0, 2)} per debit`, body: `<div class="rx-scroll"><table class="rx-table"><thead><tr><th class="rx-l">Quarter</th><th>Charges, ₹ Cr</th><th>Debits, mn</th><th>Accounts, mn</th><th>Debits per account</th><th>YoY</th></tr></thead><tbody>
       ${cal.map(r => `<tr><td class="rx-l">${cdslVLabel(r.quarter)}</td><td>${cdslVNum(r.charges, 1)}</td><td>${cdslVNum(r.debits, 1)}</td><td>${cdslVNum(r.accounts_mn, 1)}</td><td>${fmtNum(r.debits_per_account, 3)}</td><td>${r.yoy == null ? '—' : rxSignedPct(r.yoy)}</td></tr>`).join('')}</tbody></table></div>`, foot: cdslVFoot([24, 62], ['txn_calibration']) })}
     ${cdslVTxnBacktestPanel()}</div>${cdslVMissingNote([['txn_backtest', 'back-test misses and revenue per trade']])}`;
-  return cdslVShell('txn', lead, proj, meth, evid);
+  return cdslVShell('txn', lead, proj, meth, evid).replace('<div class="rx cdsl-wrap">', '<div class="rx cdsl-wrap">' + seg);
 }
 function cdslVDrawTxn() {
+  if (cdslVTrkInTab() && (CDSL_V.txnView || 'model') !== 'model') { cdslVTrkShow(CDSL_V.txnView); return; }
   const qs = CDSL_V_ALL_Q, col = (q, i) => cdslVTag(24, q) === 'actual' ? RX.ink : RX.model;
   const ds = [{ type: 'bar', label: 'Transaction charges (₹ Cr)', data: qs.map(q => cdslVG('b', 24, q)), backgroundColor: qs.map(col), borderWidth: 0 }];
   if (CDSL_V.sc) ds.push(cdslVLine('Scenario', qs.map(q => cdslVTag(24, q) === 'actual' ? null : cdslVG('s', 24, q)), RX.rev, { pointRadius: 3 }));
@@ -1702,7 +1729,9 @@ function cdslVWire(el) {
     if (!b) return;
     if (b.dataset.cdsl === 'inputs') cdslVOpenDrawer();
     else if (b.dataset.cdsl === 'reset') cdslVReset();
-    else if (b.dataset.cdsl === 'tracker') switchExchange('broker:cdsl');
+    else if (b.dataset.cdsl === 'tracker') {
+      if (cdslVTrkInTab()) { CDSL_V.txnView = 'daily'; cdslVRenderTab('txn'); cdslVDraw('txn'); } else switchExchange('broker:cdsl');
+    }
     else if (b.dataset.cdsl === 'csv') cdslVDownloadPl();
     else if (b.dataset.cdsl === 'tp-w-reset') { cdslWStoreSet(CDSL_W_TW_STORE, null); cdslVRenderTab('val'); cdslVDraw('val'); }
     else if (b.dataset.cdsl === 'tp-sd-reset') { cdslWStoreSet(CDSL_W_SD_STORE, null); cdslVRenderTab('val'); cdslVDraw('val'); }
@@ -1720,6 +1749,7 @@ function cdslVRenderTab(tab) {
   if (tab === 'aic') rxOnSeg(el, 'cdslSrc', v => { cdslVSetSwitch('aic_source', v); cdslVApply(); });
   if (tab === 'val' && CDSL_V.val) cdslVWireVal(el);
   if (tab === 'aic') rxOnSeg(el, 'cdslAicView', v => { CDSL_V.aicView = v; cdslVRenderTab('aic'); cdslVDraw('aic'); });
+  if (tab === 'txn') rxOnSeg(el, 'cdslTxnView', v => { CDSL_V.txnView = v; cdslVRenderTab('txn'); cdslVDraw('txn'); });
   if (tab === 'pl') rxOnSeg(el, 'cdslPlView', v => { CDSL_V.plView = v; cdslVRenderTab('pl'); cdslVDraw('pl'); });
 }
 function cdslVDraw(tab) {
