@@ -83,7 +83,7 @@ const CDSL_V_NIFTY_PRESETS = [['ab', 'AB view'], ['flat', 'Flat (0 %)'], ['up5',
 let CDSL_V = null;
 function cdslVFresh() {
   return { lines: [], ev: {}, doc: null, run: null, model: null, base: {}, baseRun: null, baseSwitches: {}, defLevers: {}, ok: false, reason: '',
-    val: null, valWin: '3Y', valFrom: '', valTo: '', scen: { levers: {}, switches: {} }, sc: null, scErr: '', m2cache: {}, open: {}, draw: {}, plView: 'q', v2ev: null, pubV2: false, wbCache: {} };
+    val: null, valWin: '3Y', valFrom: '', valTo: '', scen: { levers: {}, switches: {} }, sc: null, scErr: '', m2cache: {}, open: {}, draw: {}, plView: 'a', v2ev: null, pubV2: false, wbCache: {} };
 }
 
 // ── data ─────────────────────────────────────────────────────────────────────
@@ -849,21 +849,42 @@ function cdslVBuildCas() {
     ${rxPanel({ title: 'Quarterly other income ex-investment', meta: 'e-CAS + e-voting + other operating', body: `${rxCanvas('cdsl-cv-cas-q')}${cdslVLegendEs()}<p class="rx-chart-note">Lines: e-CAS and e-voting, from Q3 FY26 (the first quarter of the split history).</p>`, foot: cdslVFoot([29]) })}
     ${rxPanel({ title: 'What builds each quarter', body: cdslVTable(qc, qrows, { first: 'Quarter' }), foot: cdslVFoot([29]) + ' The three components come from the engine mirror and the workbook history; the total is the published line.',
       how: cdslVHow(`e-CAS = same quarter last year × (1 + ${cdslVPct(L.ecas_growth, 1)}); e-voting = same quarter last year × (1 + ${cdslVPct(L.evoting_growth, 1)}); other operating is flat at ₹ ${fmtNum(L.other_operating, 2)} Cr a quarter (the average of the last four reported quarters). Q3 FY27 to Q2 FY28 start from the reported quarters Q3 FY26 to Q2 FY27.`) })}
-    ${rxPanel({ title: 'By financial year', body: cdslVTable(fc, frows, { first: 'Financial year' }), foot: cdslVFoot([29]) })}`;
+    ${rxPanel({ title: 'By financial year', body: cdslVTable(fc, frows, { first: 'Financial year' }), foot: cdslVFoot([29]) })}
+    <section class="cdsl-block cdsl-proj"><h2 class="cdsl-bh">Online data and investment income</h2>${cdslVOnlinePanels()}</section>`;
   const h = CDSL_V.casHist || (CDSL_V.casHist = cdslMCasHistory(CDSL_V.model));
   const meth = `<div class="cdsl-steps"><ol>
     <li><b>e-CAS.</b> Each quarter = the same quarter a year earlier × ${fmtNum(1 + L.ecas_growth, 2)}. The four reported quarters Q3 FY26 to Q2 FY27 are the base for the next four.</li>
     <li><b>e-voting.</b> Same rule with × ${fmtNum(1 + L.evoting_growth, 2)}.</li>
     <li><b>Other operating.</b> Flat: ₹ ${fmtNum(L.other_operating, 2)} Cr a quarter, the average of the four reported quarters' remainder (other income ex-investment less e-CAS less e-voting).</li>
-    <li><b>Investment income is not here.</b> It has its own line (see the Consolidated P&L, other revenue lines).</li></ol></div>`;
+    <li><b>Investment income is not here.</b> It has its own line (below, with online data charges).</li></ol></div>`;
   const evid = `<div class="cdsl-stack">${rxPanel({ title: 'Reported quarters behind the projection', meta: '13_Other_Income rows 50 to 53', body: `<div class="rx-scroll"><table class="rx-table"><thead><tr><th class="rx-l">Quarter</th><th>e-CAS</th><th>e-voting</th><th>Other operating</th><th>Other income ex-investment</th></tr></thead><tbody>
       ${h.map(r => `<tr><td class="rx-l">${cdslVLabel(r.quarter)}</td><td>${cdslVNum(r.ecas, 2)}</td><td>${cdslVNum(r.evoting, 2)}</td><td>${cdslVNum(r.other_operating, 2)}</td><td>${cdslVNum(r.other_ex_inv, 1)}</td></tr>`).join('')}</tbody></table></div>`,
       foot: 'Source: engine inputs (workbook 13_Other_Income rows 50 to 53; the Q2 FY27 e-voting figure of ₹ 22 Cr is typed from the call).' })}
     ${cdslVCasEvidenceMore()}</div>`;
   return cdslVShell('cas', lead, proj, meth, evid);
 }
+// Online data charges and investment income, their own P&L lines (moved here from the Consolidated P&L tab, 6 Dec 2026)
+function cdslVOnlinePanels() {
+  const L = CDSL_V.baseRun.levers, fc = CDSL_V_FYS.map(fy => ({ p: fy, label: fy, tag: cdslVTag(26, fy) }));
+  const orows = [{ label: 'Online data charges', d: 1, get: (p, m) => cdslVG(m, 26, p) }, { label: 'YoY', pct: true, d: 1, cls: 'cdsl-ind cdsl-drv', get: (p, m) => cdslVYoy(cdslVG(m, 26, p), cdslVG(m, 26, cdslVPrevFy(p))) },
+    { label: 'Investment income', d: 1, get: (p, m) => cdslVG(m, 28, p) }, { label: 'YoY', pct: true, d: 1, cls: 'cdsl-ind cdsl-drv', get: (p, m) => cdslVYoy(cdslVG(m, 28, p), cdslVG(m, 28, cdslVPrevFy(p))) },
+    { label: 'CDSL BO accounts at year-end, lakh', d: 0, cls: 'cdsl-ind cdsl-drv', get: (p, m) => cdslVG(m, 62, 'Q4' + p) }];
+  const on = CDSL_V.ev.online_calibration;
+  return `<div class="cdsl-grid2">${rxPanel({ title: 'Online data and investment income', meta: 'their own lines in the P&L', body: cdslVTable(fc, orows, { first: 'Financial year' }),
+      foot: cdslVFoot([26, 28, 62], ['online_calibration']) + ' Investment income FY25 and FY26 are not split in the run.',
+      how: cdslVHow(`<b>Online data (KYC)</b> = ₹ ${fmtNum(L.online_base, 2)} Cr + ₹ ${fmtNum(L.online_slope, 3)} Cr × industry net new demat accounts in the quarter, in lakh; industry accounts grow ${cdslVPct(L.online_growth_h2fy27, 1)} a year. <b>Investment income</b> = treasury × ${cdslVPct(L.treasury_yield, 2)} ÷ 4, the treasury rolling forward from ₹ ${fmtNum(L.treasury_start, 1)} Cr at Sep-26 with PAT added and dividends (${cdslVPct(L.payout, 1)} payout, paid in Q2) and capex (₹ ${fmtNum(L.capex, 2)} Cr a year) taken out.`) })}
+    ${on ? rxPanel({ title: 'Online data: fitted vs actual', meta: `Q2 FY25 to Q2 FY27 · R² ${fmtNum(on.rsq, 2)} · typical miss ₹ ${fmtNum(on.steyx, 1)} Cr`, body: `${rxCanvas('cdsl-cv-cas-online')}${rxLegend([{ label: 'Actual', color: RX.ink }, { label: 'Fitted', color: RX.model, kind: 'line' }])}`, foot: cdslVFoot([], ['online_calibration']) }) : cdslVNoEvidence('The online data calibration was not published with this run.')}</div>`;
+}
+function cdslVDrawOnline() {
+  const on = CDSL_V.ev.online_calibration;
+  if (!on) return;
+  rxChart('brk-cdsl-cas-online', 'cdsl-cv-cas-online', 260, { data: { labels: on.rows.map(r => cdslVLabel(r.quarter)), datasets: [
+    { type: 'bar', label: 'Online data charges (₹ Cr)', data: on.rows.map(r => r.online_income), backgroundColor: RX.ink, borderWidth: 0 }, cdslVLine('Fitted', on.rows.map(r => r.fitted), RX.model, { pointRadius: 3 })] },
+    options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, scales: { y: { beginAtZero: true, title: { display: true, text: '₹ Cr' } }, x: { grid: { display: false } } } } });
+}
 function cdslVDrawCas() {
   try { cdslVDrawCasMore(); } catch (err) { console.error('CDSL model: CAS evidence chart failed', err); }
+  try { cdslVDrawOnline(); } catch (err) { console.error('CDSL model: online data chart failed', err); }
   const qs = ['Q3FY26', 'Q4FY26', 'Q1FY27', 'Q2FY27'].concat(CDSL_V_EST_Q);
   const ds = [{ type: 'bar', label: 'Other income ex-investment (₹ Cr)', data: qs.map(q => cdslVG('b', 29, q)), backgroundColor: qs.map(q => cdslVTag(29, q) === 'actual' ? RX.ink : RX.model), borderWidth: 0 },
     cdslVLine('e-CAS', qs.map(q => cdslVCasQ('b', 26, q)), RX.rev, { pointRadius: 2 }), cdslVLine('e-voting', qs.map(q => cdslVCasQ('b', 27, q)), RX.grey, { pointRadius: 2 })];
@@ -1013,7 +1034,7 @@ function cdslVDrawCosts() {
     options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, scales: { y: { beginAtZero: true, title: { display: true, text: '₹ Cr' } }, x: { grid: { display: false }, ticks: { autoSkip: true, maxTicksLimit: 12, maxRotation: 60 } } } } });
 }
 
-// ── tab 6: Consolidated P&L ──────────────────────────────────────────────────
+// ── Consolidated P&L CSV: the run's 9_PL_Model rows as published (incl. the deck check rows) ──
 // Rows in the workbook's order (9_PL_Model rows 23 to 62). t = label, r = row, d = decimals, pct, cls (indent / muted / bold),
 // pt = point in time (an FY column shows its Q4), q = quarterly view only (reported figures and checks)
 const CDSL_V_PL_ROWS = [
@@ -1072,171 +1093,491 @@ function cdslVDownloadPl() {
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
-function cdslVBuildPl() {
-  const S = CDSL_V, view = S.plView, L = S.baseRun.levers;
-  const kpis = rxKpis(CDSL_V_FYS.map(fy => {
-    const v = cdslVG('s', 47, fy), vb = cdslVG('b', 47, fy), pv = cdslVG('s', 47, cdslVPrevFy(fy));
-    return cdslVKpi(`${fy} PAT, ₹ Cr`, v, vb, `${cdslVYoyKpi(v, pv)} · EPS ₹ ${cdslVNum(cdslVG('s', 50, fy), 2)}`);
-  }), 'Net profit');
-  const seg = rxSeg('cdslPlView', [['q', 'Quarterly'], ['a', 'Annual']], view, 'P&L periods') + `<button type="button" class="rx-btn" data-cdsl="csv">Download CSV</button>`;
-  const rows = cdslVPlRowsFor(view);
-  const used = CDSL_V_PL_ROWS.filter(r => !r.sect && !(r.q && view === 'a')).map(r => r.r);
-  const note = view === 'a' ? 'Annual columns are the published FY columns (FY24 is not in the run); EPS is the sum of the four quarterly EPS.' : 'All 24 quarters of the run: 10 reported (Q1 FY25 to Q2 FY27) and 14 estimates.';
-  const table = rxPanel({ title: 'Consolidated P&L', meta: note, right: seg, body: cdslVTable(cdslVPlCols(view), rows, { first: '₹ Cr unless stated', cls: 'cdsl-pl' }),
-    foot: cdslVFoot(used) + ' Investment income and other income ex-investment are disclosed only for the last five reported quarters and the estimates; elsewhere only the total is shown. Check rows are zero for every reported quarter.',
-    how: cdslVHow('Total income = AIC + transaction + IPO / CA + online data + other income. Total expenses = employee + IT + SEBI / IPF + other admin. PBT = total income less expenses; PAT = PBT less tax (' + cdslVPct(L.tax_rate, 1) + ' in estimates); EPS = PAT ÷ ' + fmtNum(L.shares_cr, 1) + ' Cr shares, and a FY EPS is the sum of its four quarters. Rows in grey are drivers and reported figures. CSV: the table as shown, in the period view you picked.') });
-  const fc = CDSL_V_FYS.map(fy => ({ p: fy, label: fy, tag: cdslVTag(26, fy) }));
-  const orows = [{ label: 'Online data charges', d: 1, get: (p, m) => cdslVG(m, 26, p) }, { label: 'YoY', pct: true, d: 1, cls: 'cdsl-ind cdsl-drv', get: (p, m) => cdslVYoy(cdslVG(m, 26, p), cdslVG(m, 26, cdslVPrevFy(p))) },
-    { label: 'Investment income', d: 1, get: (p, m) => cdslVG(m, 28, p) }, { label: 'YoY', pct: true, d: 1, cls: 'cdsl-ind cdsl-drv', get: (p, m) => cdslVYoy(cdslVG(m, 28, p), cdslVG(m, 28, cdslVPrevFy(p))) },
-    { label: 'CDSL BO accounts at year-end, lakh', d: 0, cls: 'cdsl-ind cdsl-drv', get: (p, m) => cdslVG(m, 62, 'Q4' + p) }];
-  const on = CDSL_V.ev.online_calibration;
-  const other = `<div class="cdsl-grid2">${rxPanel({ title: 'Online data and investment income', meta: 'their own lines in the P&L', body: cdslVTable(fc, orows, { first: 'Financial year' }),
-      foot: cdslVFoot([26, 28, 62], ['online_calibration']) + ' Investment income FY25 and FY26 are not split in the run.',
-      how: cdslVHow(`<b>Online data (KYC)</b> = ₹ ${fmtNum(L.online_base, 2)} Cr + ₹ ${fmtNum(L.online_slope, 3)} Cr × industry net new demat accounts in the quarter, in lakh; industry accounts grow ${cdslVPct(L.online_growth_h2fy27, 1)} a year. <b>Investment income</b> = treasury × ${cdslVPct(L.treasury_yield, 2)} ÷ 4, the treasury rolling forward from ₹ ${fmtNum(L.treasury_start, 1)} Cr at Sep-26 with PAT added and dividends (${cdslVPct(L.payout, 1)} payout, paid in Q2) and capex (₹ ${fmtNum(L.capex, 2)} Cr a year) taken out.`) })}
-    ${on ? rxPanel({ title: 'Online data: fitted vs actual', meta: `Q2 FY25 to Q2 FY27 · R² ${fmtNum(on.rsq, 2)} · typical miss ₹ ${fmtNum(on.steyx, 1)} Cr`, body: `${rxCanvas('cdsl-cv-pl-online')}${rxLegend([{ label: 'Actual', color: RX.ink }, { label: 'Fitted', color: RX.model, kind: 'line' }])}`, foot: cdslVFoot([], ['online_calibration']) }) : cdslVNoEvidence('The online data calibration was not published with this run.')}</div>`;
-  return `<div class="rx cdsl-wrap">${cdslVTop('pl')}${kpis}${table}<section class="cdsl-block cdsl-proj"><h2 class="cdsl-bh">Other revenue lines</h2>${other}</section></div>`;
+// ── wealth format: the Consol P&L and Valuation tabs ──────────────────────────
+// Ports of the wealth dashboard's Consol P&L / Valuation pages (Nuvama, 360 ONE): ConsolPnlTable, the quarterly table,
+// SegmentPatTable, the SOTP table, BandChart, BandLevels / Notes, TargetPrice and the 360 ONE Inputs table. HTML strings,
+// styled by the scoped `.cdsl-w` block of cdsl.css. Names: CDSL_W_*, cdslW*. Actuals before the run (FY19–FY24,
+// Q1 FY23–Q4 FY24) come from the published evidence panel 'pl_history'; everything from FY25 is the run.
+const CDSL_W_MINUS = '−';
+const CDSL_W_MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const CDSL_W_ACT_FY = ['FY21', 'FY22', 'FY23', 'FY24', 'FY25', 'FY26'];
+const CDSL_W_EST_FY = ['FY27', 'FY28', 'FY29', 'FY30'];
+function cdslWOk(v) { return typeof v === 'number' && isFinite(v); }
+// ₹ Cr, Indian grouping; a value that rounds to 0 prints 0, never -0 (lib/format.ts cr)
+function cdslWCr(v, dp = 0) {
+  if (!cdslWOk(v)) return '—';
+  const x = Math.abs(v) < 0.5 * Math.pow(10, -dp) ? 0 : v;
+  return x.toLocaleString('en-IN', { minimumFractionDigits: dp, maximumFractionDigits: dp });
 }
-function cdslVDrawPl() {
-  const on = CDSL_V.ev.online_calibration;
-  if (!on) return;
-  rxChart('brk-cdsl-pl-online', 'cdsl-cv-pl-online', 260, { data: { labels: on.rows.map(r => cdslVLabel(r.quarter)), datasets: [
-    { type: 'bar', label: 'Online data charges (₹ Cr)', data: on.rows.map(r => r.online_income), backgroundColor: RX.ink, borderWidth: 0 }, cdslVLine('Fitted', on.rows.map(r => r.fitted), RX.model, { pointRadius: 3 })] },
-    options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, scales: { y: { beginAtZero: true, title: { display: true, text: '₹ Cr' } }, x: { grid: { display: false } } } } });
+function cdslWPct(v, dp = 1) { return cdslWOk(v) ? `${cdslWCr(v * 100, dp)}%` : '—'; }
+// growth: +17.5% / −19.2% (U+2212), — when null
+function cdslWSgn(v) { return cdslWOk(v) ? `${v > 0 ? '+' : v < 0 ? CDSL_W_MINUS : ''}${(Math.abs(v) * 100).toFixed(1)}%` : '—'; }
+function cdslWX(v, dp = 1) { return cdslWOk(v) ? `${cdslWCr(v, dp)}x` : '—'; }
+function cdslWDLong(iso) { return iso ? `${+iso.slice(8, 10)} ${CDSL_W_MON[+iso.slice(5, 7) - 1]} ${iso.slice(0, 4)}` : '—'; }
+function cdslWDShort(iso) { return `${+iso.slice(8, 10)} ${CDSL_W_MON[+iso.slice(5, 7) - 1]} ${iso.slice(2, 4)}`; }
+function cdslWFyShift(fy, n) { return 'FY' + String(cdslVYearNum(fy) + n).padStart(2, '0'); }
+function cdslWQShift(q, n) {   // 'Q1FY26', -4 → 'Q1FY25'
+  const m = /^Q(\d)FY(\d+)$/.exec(q), i = (+m[2]) * 4 + (+m[1] - 1) + n;
+  return `Q${(i % 4) + 1}FY${String(Math.floor(i / 4)).padStart(2, '0')}`;
+}
+// Compound annual growth from a to b over n years; null when either end is missing or not positive (lib/wm/segmentPat.ts)
+function cdslWCagr(a, b, n) {
+  if (!cdslWOk(a) || !cdslWOk(b) || a <= 0 || b <= 0 || n <= 0) return null;
+  return Math.pow(b / a, 1 / n) - 1;
+}
+// The four growth columns: YoY, 3- and 5-year CAGR to the last actual year, CAGR from it to the last estimate year
+function cdslWGrowth(get, lastA, lastE) {
+  const c = (from, to, n, what) => {
+    const v = cdslWCagr(get(from), get(to), n);
+    return { v, src: v === null ? `${what}: blank — ${from} or ${to} is missing or not positive` : `${what}: (${to} ÷ ${from})^(1/${n}) − 1` };
+  };
+  const p1 = cdslWFyShift(lastA, -1), p3 = cdslWFyShift(lastA, -3), p5 = cdslWFyShift(lastA, -5);
+  return { yoy: c(p1, lastA, 1, `YoY ${lastA} vs ${p1}`), c3: c(p3, lastA, 3, `3-year CAGR ${p3}–${lastA}`), c5: c(p5, lastA, 5, `5-year CAGR ${p5}–${lastA}`),
+    cE: c(lastA, lastE, cdslVYearNum(lastE) - cdslVYearNum(lastA), `${lastA}–${lastE}E CAGR`) };
+}
+// A number with its source on hover (components/ui/Num.tsx)
+function cdslWNum(text, src) { return `<span class="cdsl-n" tabindex="0" title="${escHtml(src || '')}">${text}</span>`; }
+function cdslWTag(text, tone = 'muted') { return `<span class="cdsl-tag cdsl-tag-${tone}">${text}</span>`; }
+function cdslWSection(title, sub, body, cls = '') {
+  return `<section class="cdsl-wsec ${cls}" aria-label="${escHtml(title)}"><div class="cdsl-bar"><span>${title}</span>${sub ? `<span class="cdsl-bar-sub">${sub}</span>` : ''}</div>${body}</section>`;
+}
+function cdslWFoot(html) { return `<p class="cdsl-wfoot">${html}</p>`; }
+function cdslWStoreGet(key) { try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch (err) { return null; } }
+function cdslWStoreSet(key, v) { try { if (v == null) localStorage.removeItem(key); else localStorage.setItem(key, JSON.stringify(v)); } catch (err) { /* storage blocked */ } }
+
+// One P&L cell { v, src, est } of a model line (row) for a period ('FY24', 'Q1FY23', 'FY28'). Before the run: pl_history.
+function cdslWInRun(p) { const m = /FY(\d+)$/.exec(p); return !!m && +m[1] >= 25; }
+function cdslWCell(row, p) {
+  const S = CDSL_V;
+  if (!cdslWInRun(p)) {
+    const h = S.ev.pl_history, side = h && h[/^Q/.test(p) ? 'quarterly' : 'annual'], c = side && side[`r${row}`] && side[`r${row}`][cdslVLabel(p)];
+    return c && cdslWOk(c.v) ? { v: c.v, est: false, src: `Actual: ${c.src}${c.type === 'derived' ? ' (derived)' : ''}` } : { v: null, est: false, src: `${cdslVLabel(p)}: not in the filings on file` };
+  }
+  const c = S.base[row] && S.base[row][p], est = !c || c.tag !== 'actual', ref = c && c.row_ref ? c.row_ref : `9_PL_Model row ${row}`;
+  const v = cdslVG(est ? 's' : 'b', row, p);
+  const part = p === 'FY27' ? ' (Q1–Q2 FY27 reported + Q3–Q4 FY27 estimates)' : '';
+  return { v, est, src: est ? `${S.sc ? 'Scenario: your inputs, engine mirror' : 'Estimate: published run'} ${S.run.as_of}, ${ref}${part}` : `Actual: published run ${S.run.as_of}, ${ref} (CDSL filed results)` };
+}
+// Lines of the P&L, grouped like the wealth table. r = model line; ratio = [numerator, denominator] lines (display arithmetic)
+const CDSL_W_PL = [
+  { group: 'Revenue' },
+  { t: 'AIC', r: 23 }, { t: 'Transaction charges', r: 24 }, { t: 'IPO / corporate action income', r: 25 }, { t: 'Online data charges', r: 26 },
+  { t: 'Other income, incl. investment income', r: 27, dp: 2 },
+  { t: 'Total income', r: 30, strong: true, yoy: true },
+  { t: 'Operating revenue (total income ex other income)', r: 31, memo: true },
+  { group: 'Expenses' },
+  { t: 'Employee cost', r: 36 }, { t: 'IT cost', r: 37 }, { t: 'SEBI / IPF', r: 38 }, { t: 'Other admin', r: 39 },
+  { t: 'Total expenses (excl. tax)', r: 40, strong: true },
+  { group: 'Profit' },
+  { t: 'Profit before tax', r: 45, yoy: true }, { t: 'Tax', r: 46 }, { t: 'Net profit (PAT)', r: 47, strong: true, yoy: true }, { t: 'EPS, ₹', r: 50, dp: 2, yoy: true },
+  { group: 'Margins' },
+  { t: 'PBT margin', ratio: [45, 30], what: 'PBT ÷ total income' }, { t: 'PAT margin', ratio: [47, 30], what: 'PAT ÷ total income' },
+  { t: 'Expenses ÷ total income', ratio: [40, 30], what: 'total expenses ÷ total income' },
+];
+function cdslWLineCell(l, p) {
+  if (!l.ratio) return cdslWCell(l.r, p);
+  const n = cdslWCell(l.ratio[0], p), d = cdslWCell(l.ratio[1], p);
+  const v = cdslWOk(n.v) && cdslWOk(d.v) && d.v !== 0 ? n.v / d.v : null;
+  return { v, est: n.est || d.est, src: `${l.what}, ${cdslVLabel(p)}: ${cdslWCr(n.v, 2)} ÷ ${cdslWCr(d.v, 2)}` };
+}
+function cdslWFmt(l, v) { return l.ratio || l.pct ? cdslWPct(v, 1) : cdslWCr(v, l.dp || 0); }
+
+// Annual table with growth columns (ConsolPnlTable / SegmentPatTable). rows: { group } or { label, cell(p) → { v, src }, fmt(v), strong, memo, noGrowth }
+function cdslWGrowthTable(rows, { first = '₹ Cr', actual = CDSL_W_ACT_FY, est = CDSL_W_EST_FY, suffix = '' } = {}) {
+  const lastA = actual[actual.length - 1], lastE = est[est.length - 1], cols = actual.length + est.length + 5;
+  const head = { yoy: `YoY (${lastA})`, c3: '3-year CAGR', c5: '5-year CAGR', cE: `${lastA}–${lastE.slice(2)}E CAGR` };
+  const thead = `<tr><th class="th l stick">${first}</th>${actual.map(y => `<th class="th">${y}${suffix}</th>`).join('')}
+    ${['yoy', 'c3', 'c5'].map(k => `<th class="th">${head[k]}</th>`).join('')}${est.map(y => `<th class="th est">${y}E${suffix}</th>`).join('')}<th class="th">${head.cE}</th></tr>`;
+  const body = rows.map(r => {
+    if (r.group) return `<tr class="grp"><td colspan="${cols}">${r.group}</td></tr>`;
+    const cells = {};
+    const at = y => (cells[y] = cells[y] || r.cell(y));
+    const g = cdslWGrowth(y => at(y).v, lastA, lastE);
+    const G = k => {
+      if (r.noGrowth) return '<td class="td num mut">—</td>';
+      const v = g[k].v, cls = v === null || r.memo ? 'mut' : v > 0 ? 'up' : 'dn';
+      return `<td class="td num ${cls}">${cdslWNum(cdslWSgn(v), `${g[k].src}. Blank when either end is missing or a loss.`)}</td>`;
+    };
+    const V = (y, fc) => `<td class="td num${fc ? ' fc' : ''}">${cdslWNum(r.fmt(at(y).v), at(y).src)}</td>`;
+    return `<tr class="${r.memo ? 'memo' : ''}${r.strong ? ' strong' : ''}"><td class="td stick">${r.label}</td>${actual.map(y => V(y, false)).join('')}${G('yoy')}${G('c3')}${G('c5')}${est.map(y => V(y, true)).join('')}${G('cE')}</tr>`;
+  }).join('');
+  return `<div class="cdsl-scroll"><table class="cdsl-wt"><thead>${thead}</thead><tbody>${body}</tbody></table></div>`;
+}
+function cdslWPlAnnualRows() {
+  return CDSL_W_PL.map(l => l.group ? { group: l.group }
+    : { label: l.t, strong: l.strong, memo: l.memo || !!l.ratio, noGrowth: !!l.ratio, cell: p => cdslWLineCell(l, p), fmt: v => cdslWFmt(l, v) });
+}
+// Quarterly columns: the last six reported quarters and every estimate quarter
+function cdslWPlQuarters() {
+  const act = CDSL_V_ALL_Q.filter(q => cdslVTag(47, q) === 'actual'), est = CDSL_V_ALL_Q.filter(q => cdslVTag(47, q) !== 'actual');
+  return { act: act.slice(-6), est };
+}
+function cdslWPlQuarterTable() {
+  const { act, est } = cdslWPlQuarters(), cols = act.concat(est), isE = q => est.includes(q);
+  const thead = `<tr><th class="th l stick">₹ Cr</th>${cols.map(q => `<th class="th${isE(q) ? ' est' : ''}">${cdslVLabel(q)}${isE(q) ? 'E' : ''}</th>`).join('')}</tr>`;
+  const body = CDSL_W_PL.map(l => {
+    if (l.group) return `<tr class="grp-q"><td colspan="${cols.length + 1}" class="th l">${l.group}</td></tr>`;
+    const memo = l.memo || !!l.ratio;
+    let out = `<tr class="${memo ? 'memo' : ''}"><td class="td stick${l.strong ? ' b' : ''}">${l.t}</td>${cols.map(q => {
+      const c = cdslWLineCell(l, q);
+      return `<td class="td num${l.strong ? ' b' : ''}${isE(q) ? ' fc' : ''}">${cdslWNum(cdslWFmt(l, c.v), c.src)}</td>`;
+    }).join('')}</tr>`;
+    if (l.yoy) out += `<tr class="memo yoy"><td class="td stick">YoY</td>${cols.map(q => {
+      const pq = cdslWQShift(q, -4), a = cdslWLineCell(l, q).v, b = cdslWLineCell(l, pq).v;
+      const t = !cdslWOk(a) || !cdslWOk(b) ? '—' : b <= 0 ? 'n.m.' : cdslWSgn(a / b - 1);
+      return `<td class="td num${isE(q) ? ' fc' : ''}">${cdslWNum(t, `${cdslVLabel(q)} ÷ ${cdslVLabel(pq)} − 1`)}</td>`;
+    }).join('')}</tr>`;
+    return out;
+  }).join('');
+  return `<div class="cdsl-scroll"><table class="cdsl-wt"><thead>${thead}</thead><tbody>${body}</tbody></table></div>`;
+}
+// Wealth black-and-red segment around an rxSeg (wired with rxOnSeg); sm = the band-period size
+function cdslWSeg(group, options, active, aria, sm = false) { return `<div class="cdsl-wseg${sm ? ' sm' : ''}">${rxSeg(group, options, active, aria)}</div>`; }
+// Scenario controls kept on these two tabs: cost mode, Inputs drawer, scenario state
+function cdslWCtl(extra = '') {
+  const S = CDSL_V;
+  const mode = S.ok && S.v2ev ? `<span class="cdsl-wlbl">Cost mode</span><div class="cdsl-wseg2">${rxSeg('cdslCost', CDSL_V_COST_MODES, cdslVSwitch('costs_mode'), 'Cost mode')}</div>` : '';
+  const btn = S.ok ? '<button type="button" class="cdsl-wbtn plain" data-cdsl="inputs">Inputs</button>' : '';
+  return `<span class="cdsl-wctl">${mode}${btn}${extra}</span>`;
+}
+function cdslWAlerts() {
+  const S = CDSL_V;
+  return (S.ok ? '' : `<p class="cdsl-winfo warn"><b>Scenario unavailable: engine mirror differs.</b> ${escHtml(S.reason)}. The published figures are shown as they are.</p>`)
+    + (S.scErr ? `<p class="cdsl-winfo warn">Scenario could not run: ${escHtml(S.scErr)}</p>` : '');
+}
+function cdslWScenarioNote() {
+  const n = cdslVChanges().length;
+  return n ? ` ${cdslWTag('Scenario', 'known')} the open scenario (${n} input${n === 1 ? '' : 's'} changed, kept in this browser tab only) replaces the estimates. <button type="button" class="cdsl-wlink" data-cdsl="reset">Reset to base</button>` : '';
 }
 
+// ── tab 6: Consolidated P&L ──────────────────────────────────────────────────
+function cdslVBuildPl() {
+  const S = CDSL_V, view = S.plView, L = S.baseRun.levers, q = view === 'q';
+  const seg = cdslWSeg('cdslPlView', [['a', 'Annual'], ['q', 'Quarterly']], view, 'P&L periods');
+  const csv = '<button type="button" class="cdsl-wbtn plain" data-cdsl="csv">Download CSV</button>';
+  const intro = `<p class="cdsl-intro">Actuals: CDSL filed results (FY23 on; the published run from FY25) and the StockScans data vendor for FY19–FY22 totals.
+    Estimates ${cdslWTag('Estimate', 'info')}: the published run of ${escHtml(rxDate(S.run.as_of))} (${escHtml(cdslVRunLabel())}); change them with Inputs.${cdslWScenarioNote()}</p>`;
+  const top = `<div class="cdsl-wrow">${seg}${intro}${cdslWCtl(csv)}</div>${cdslWAlerts()}`;
+  const ver = `engine ${escHtml(S.run.engine_version)}`;
+  const card = q
+    ? cdslWSection('Consolidated P&L · quarterly', '₹ Cr · shaded columns are estimates', cdslWPlQuarterTable()
+      + cdslWFoot(`${cdslWTag('Actual')} ${cdslVLabel(cdslWPlQuarters().act[0])}–${cdslVLabel(cdslWPlQuarters().act.slice(-1)[0])}: published run (CDSL filed results; 9_PL_Model rows, ${ver}). ${cdslWTag('Estimate', 'info')} the rest: the published run${S.sc ? ', replaced by the open scenario' : ''}. YoY rows: the quarter ÷ the same quarter a year earlier − 1 (Q1 FY23–Q4 FY24 from CDSL filings). Margins are display arithmetic on the lines shown. Hover any number for its source.`))
+    : cdslWSection('Consolidated P&L', '₹ Cr · actuals from CDSL\'s filed results · estimates labelled', cdslWGrowthTable(cdslWPlAnnualRows())
+      + cdslWFoot(`${cdslWTag('Actual')} FY21–FY22: StockScans data vendor, consolidated totals only (other income, total income, employee cost, PBT, tax, PAT, EPS; no line split); FY23–FY24: CDSL annual reports, Reg 33 results and investor decks (page in each source); FY25–FY26: the published run (CDSL filed results, 9_PL_Model rows, ${ver}). EPS before the 1:1 bonus (Aug 2024) is halved.
+        ${cdslWTag('Estimate', 'info')} FY27E–FY30E: the published run (FY27E = reported Q1–Q2 + estimate Q3–Q4)${S.sc ? ', replaced by the open scenario' : ''}; tax ${cdslVPct(L.tax_rate, 1)} of PBT, ${fmtNum(L.shares_cr, 1)} Cr shares.
+        Growth: YoY and 3- / 5-year CAGRs to FY26 (the 5-year CAGR runs from FY21), and the FY26–30E CAGR; blank when either end is missing or a loss, and for ratios. Margins are display arithmetic on the lines shown. Hover any number for its source.`));
+  const ties = '<p class="cdsl-ties">Ties: AIC + transaction + IPO / CA + online data + other income = total income; employee + IT + SEBI / IPF + other admin = total expenses; total income − total expenses = PBT; PBT − tax = PAT; EPS = PAT ÷ shares (a FY EPS is the sum of its four quarters). The run\'s check rows against the deck (reported total income, expenses and PAT) are zero for every reported quarter.</p>';
+  return `<div class="rx cdsl-w">${top}${card}${ties}</div>`;
+}
+function cdslVDrawPl() {}
+
 // ── tab 7: Valuation ─────────────────────────────────────────────────────────
-// Daily TTM P/E from the engine's valuation.json (NSE CM bhavcopy close × shares in force ÷ TTM PAT). The bands are the brokers' P/E bands:
-// mean ± 1 and ± 2 sample SD (STDEV.S; cdslMBands in 35-cdsl-model.js), recomputed here for the window picked over the daily P/E values,
-// the window ending at the latest date. Forward P/E and implied prices use the EPS of the JS engine (base, or the open scenario).
-const CDSL_V_WINS = [['6M', '6M'], ['1Y', '1Y'], ['2Y', '2Y'], ['3Y', '3Y'], ['since_2025-04-01', 'Since 1 Apr 2025'], ['custom', 'Custom']];
-const CDSL_V_WIN_MONTHS = { '6M': 6, '1Y': 12, '2Y': 24, '3Y': 36 };
-const CDSL_V_LEVELS = [['minus2', '−2 SD'], ['minus1', '−1 SD'], ['mean', 'Mean'], ['plus1', '+1 SD'], ['plus2', '+2 SD']];
+// Daily TTM P/E and Mcap / TTM total income from the engine's valuation.json (NSE CM bhavcopy close × shares in force ÷ TTM PAT or
+// TTM total income). Bands: mean ± 1 and ± 2 sample SD (STDEV.S; cdslMBands in 35-cdsl-model.js) over the period picked, ending at
+// the latest date. Forward P/E on the model's FY28E PAT; the target price weighs it with the two bands (TargetPrice.tsx).
+const CDSL_V_WIN_MONTHS = { '3M': 3, '6M': 6, '1Y': 12, '2Y': 24, '3Y': 36 };
+const CDSL_W_PERIODS = [['3M', '3M'], ['6M', '6M'], ['1Y', '1Y'], ['2Y', '2Y'], ['3Y', '3Y']];
 function cdslVEpsFy(mode, fy) { return cdslVSumOf(cdslVQuarters(fy).map(q => cdslVG(mode, 50, q))); }
 function cdslVAddMonths(iso, n) {
   const d = new Date(iso + 'T00:00:00Z');
   d.setUTCMonth(d.getUTCMonth() + n);
   return d.toISOString().slice(0, 10);
 }
-// Daily rows of the window and its bands. win = a preset key or 'custom' (from, to as ISO dates; to defaults to the latest date).
-// Presets end at the latest date. Returns { from, to, rows, band } where band is null when fewer than two days fall in the window.
-function cdslVValWindow(daily, win, from, to) {
-  const pe = daily.filter(r => r.pe != null), last = pe.length ? pe[pe.length - 1].date : '';
+// Daily rows of the window and the bands of `field` ('pe' or 'mcap_sales'). win = a preset key, 'since_YYYY-MM-DD', or 'custom'
+// (from, to as ISO dates; to defaults to the latest date). Returns { from, to, rows, band }; band null under two days.
+function cdslVValWindow(daily, win, from, to, field = 'pe') {
+  const xs = daily.filter(r => cdslWOk(r[field])), last = xs.length ? xs[xs.length - 1].date : '';
   let f = from, t = to || last;
   if (win !== 'custom') {
     t = last;
-    f = win === 'since_2025-04-01' ? '2025-04-01' : last ? cdslVAddMonths(last, -CDSL_V_WIN_MONTHS[win]) : '';
+    const since = /^since_(\d{4}-\d{2}-\d{2})$/.exec(win);
+    f = since ? since[1] : last ? cdslVAddMonths(last, -CDSL_V_WIN_MONTHS[win]) : '';
   }
-  const rows = pe.filter(r => (!f || r.date >= f) && (!t || r.date <= t));
-  return { from: f, to: t, rows, band: rows.length > 1 ? Object.assign(cdslMBands(rows.map(r => r.pe)), { n: rows.length }) : null };
+  const rows = xs.filter(r => (!f || r.date >= f) && (!t || r.date <= t));
+  return { from: f, to: t, rows, band: rows.length > 1 ? Object.assign(cdslMBands(rows.map(r => r[field])), { n: rows.length }) : null };
 }
-function cdslVValCurrent() {
-  const S = CDSL_V;
-  return cdslVValWindow(S.val.daily, S.valWin, S.valFrom, S.valTo);
+function cdslVValCurrent(field = 'pe') { const S = CDSL_V; return cdslVValWindow(S.val.daily, S.valWin, S.valFrom, S.valTo, field); }
+function cdslWLast() { const d = CDSL_V.val.daily; return d[d.length - 1]; }
+
+// Forward P/E (the SOTP slot): FY28E PAT × Bear / Base / Bull P/E ÷ shares, discounted one year. Inputs in localStorage.
+const CDSL_W_FPE_STORE = 'cdsl-fwdpe-inputs-v1', CDSL_W_TW_STORE = 'cdsl-target-weights-v1', CDSL_W_SD_STORE = 'cdsl-sd-levels-v1';
+const CDSL_W_FPE_FY = 'FY28';
+const CDSL_W_CASES = [['bear', 'Bear'], ['base', 'Base'], ['bull', 'Bull']];
+function cdslWFpeDefaults() {
+  const b = cdslVValWindow(CDSL_V.val.daily, '3Y').band, last = cdslWLast();
+  return { pe: b ? [b.minus1, b.mean, b.plus1] : [null, null, null], cmp: last.close, shares: cdslVLev('s', 'shares_cr'), disc: 0.12 };
 }
-function cdslVValKpis(w) {
-  const S = CDSL_V, V = S.val, last = V.daily[V.daily.length - 1], close = last.close;
-  const b3 = cdslVValWindow(V.daily, '3Y').band;
-  const fwd = fy => cdslVKpi(`Forward P/E ${fy}E, ×`, close / cdslVEpsFy('s', fy), close / cdslVEpsFy('b', fy), `close ÷ EPS ₹ ${cdslVNum(cdslVEpsFy('s', fy), 2)}${S.sc ? ' (scenario)' : ' (base)'}`, 1);
-  return rxKpis([
-    rxKpi('Latest close, ₹', cdslVNum(close, 2), escHtml(rxDate(last.date)), { accent: true }),
-    rxKpi('TTM P/E, ×', cdslVNum(last.pe, 1), last.ttm_pat_cr != null ? `TTM PAT ₹ ${cdslVNum(last.ttm_pat_cr, 1)} Cr · ${fmtNum(last.shares_cr, 1)} Cr shares` : 'close ÷ TTM EPS'),
-    fwd('FY27'), fwd('FY28'),
-    rxKpi('3Y mean P/E, ×', b3 ? cdslVNum(b3.mean, 1) : '—', b3 ? `± 1 SD ${cdslVNum(b3.minus1, 1)}–${cdslVNum(b3.plus1, 1)} · ${fmtNum(b3.n, 0)} days` : ''),
-  ], 'Valuation');
+function cdslWFpeInputs() {
+  const d = cdslWFpeDefaults(), s = cdslWStoreGet(CDSL_W_FPE_STORE) || {};
+  const pick = (v, dv) => cdslWOk(v) ? v : dv;
+  return { pe: [0, 1, 2].map(i => pick((s.pe || [])[i], d.pe[i])), cmp: pick(s.cmp, d.cmp), shares: pick(s.shares, d.shares), disc: pick(s.disc, d.disc), edited: !!Object.keys(s).length, def: d };
 }
-function cdslVValControls() {
-  const S = CDSL_V, w = cdslVValCurrent(), custom = S.valWin === 'custom';
-  const lo = S.val.daily[0].date, hi = S.val.daily[S.val.daily.length - 1].date;
-  const inputs = custom ? `<span class="cdsl-inwrap"><label class="rx-lbl">From <input class="rx-in" type="date" data-cdsl-vfrom min="${lo}" max="${hi}" value="${escHtml(w.from || '')}" aria-label="Window start"></label>
-    <label class="rx-lbl">To <input class="rx-in" type="date" data-cdsl-vto min="${lo}" max="${hi}" value="${escHtml(w.to || '')}" aria-label="Window end"></label></span>` : '';
-  return `<div class="brk-price-controls"><div><div class="rx-lbl">Window</div>${rxSeg('cdslValWin', CDSL_V_WINS, S.valWin, 'P/E window')}</div>${inputs}</div>`;
+// Pure: the Forward P/E table for a PAT, three P/Es, shares (Cr), discount rate and CMP
+function cdslWFpe(pat, pe, shares, disc, cmp) {
+  const ok = x => cdslWOk(x);
+  const equity = pe.map(m => ok(pat) && ok(m) ? pat * m : null);
+  const perShare = equity.map(e => ok(e) && ok(shares) && shares > 0 ? e / shares : null);
+  const vs = v => ok(v) && ok(cmp) && cmp > 0 ? v / cmp - 1 : null;
+  const discd = perShare.map(v => ok(v) && ok(disc) ? v / (1 + disc) : null);
+  return { equity, perShare, upside: perShare.map(vs), impliedPe: equity.map(e => ok(e) && ok(pat) && pat > 0 ? e / pat : null), disc: discd, discUpside: discd.map(vs) };
 }
-function cdslVValChartPanel(w) {
-  const lbl = (CDSL_V_WINS.find(x => x[0] === CDSL_V.valWin) || [0, ''])[1];
-  const b = w.band;
-  const meta = b ? `${escHtml(rxDate(w.rows[0].date))} – ${escHtml(rxDate(w.rows[w.rows.length - 1].date))} · ${fmtNum(b.n, 0)} days · mean ${fmtNum(b.mean, 1)}× ± 1 SD ${fmtNum(b.sd, 1)}` : escHtml(lbl);
-  const body = `${cdslVValControls()}${b ? `<div class="rx-pb">${rxCanvas('cdsl-cv-val-pe')}<div data-cdsl-leg="pe"></div></div>` : '<div class="rx-empty">Fewer than two trading days in this window: pick a longer one.</div>'}`;
-  return rxPanel({ title: `TTM P/E · ${escHtml(lbl)}`, meta, body,
-    foot: 'NSE CM bhavcopy closes; P/E = close × shares in force ÷ TTM consolidated PAT attributable to owners; bands = mean ± 1/2 sample SD.',
-    how: cdslVHow('The bands are over the daily P/E values of the window picked, ending at the latest date, so they move with it. The mean and the sample SD (n − 1) are computed in the page; for 6M, 1Y, 2Y, 3Y and Since 1 Apr 2025 they equal the bands the engine publishes. The diamond marks the bonus ex-date (1:1, 23 Aug 2024). Closes are raw, not bonus-adjusted; P/E stays comparable across it because each day uses the shares in force that day. Hover a day for its P/E and its distance from the mean.') });
+function cdslWIn(key, value, unit, { scale = 1, dp = 2, w = 78, title = '', label = key } = {}) {
+  const shown = cdslWOk(value) ? (value * scale).toFixed(dp) : '';
+  return `<span class="cdsl-in" style="width:${w}px" title="${escHtml(title)}"><input inputmode="decimal" data-cdsl-w="${key}" data-scale="${scale}" value="${shown}" aria-label="${escHtml(label)}"><span class="u">${unit}</span></span>`;
 }
-function cdslVValPrices(w) {
-  const S = CDSL_V, close = S.val.daily[S.val.daily.length - 1].close, b = w.band, sc = !!S.sc;
-  if (!b) return '';
-  const e = { b27: cdslVEpsFy('b', 'FY27'), b28: cdslVEpsFy('b', 'FY28'), s27: cdslVEpsFy('s', 'FY27'), s28: cdslVEpsFy('s', 'FY28') };
-  const cell = (pe, eps) => `<td>${cdslVNum(pe * eps, 0)}</td><td>${cdslVSigned(pe * eps / close - 1, 1, true).replace(' pp', ' %')}</td>`;
-  const head2 = (t, k) => `<th scope="col" colspan="2">${t}</th>`;
-  const rows = CDSL_V_LEVELS.map(([k, label]) => `<tr><td class="rx-l">${label}</td><td>${cdslVNum(b[k], 1)}</td>${cell(b[k], e.b27)}${cell(b[k], e.b28)}${sc ? cell(b[k], e.s27) + cell(b[k], e.s28) : ''}</tr>`).join('');
-  const sub = `<th scope="col"></th><th scope="col"></th>${'<th scope="col">₹</th><th scope="col">vs close</th>'.repeat(sc ? 4 : 2)}`;
-  return rxPanel({ title: 'Implied price', meta: `band P/E × EPS · ${escHtml((CDSL_V_WINS.find(x => x[0] === S.valWin) || [0, ''])[1])} window · close ₹ ${cdslVNum(close, 2)}`,
-    body: `<div class="rx-scroll"><table class="rx-table cdsl-tbl"><thead><tr><th scope="col" class="rx-l">Band</th><th scope="col">P/E, ×</th>${head2('FY27E base (EPS ₹ ' + cdslVNum(e.b27, 2) + ')')}${head2('FY28E base (EPS ₹ ' + cdslVNum(e.b28, 2) + ')')}${sc ? head2('FY27E scenario (EPS ₹ ' + cdslVNum(e.s27, 2) + ')') + head2('FY28E scenario (EPS ₹ ' + cdslVNum(e.s28, 2) + ')') : ''}</tr><tr>${sub}</tr></thead><tbody>${rows}</tbody></table></div>`,
-    foot: 'Implied price = the band\'s TTM P/E × EPS (the sum of the four quarterly EPS of the financial year, from the model); vs close = implied price ÷ latest close − 1.',
-    how: cdslVHow('Each row applies one level of the selected window\'s trailing P/E band to the FY27 and FY28 EPS of the model. With a scenario open the scenario EPS columns appear beside the base ones.') });
+function cdslWFpeSection() {
+  const S = CDSL_V, I = cdslWFpeInputs(), fy = CDSL_W_FPE_FY, pc = cdslWCell(47, fy), pat = pc.v, last = cdslWLast();
+  const r = cdslWFpe(pat, I.pe, I.shares, I.disc, I.cmp);
+  const caseTh = (l, i) => `<th class="th case-${CDSL_W_CASES[i][0]}">${l}</th>`;
+  const td = (t, src, cls = '') => `<td class="td num ${cls}">${cdslWNum(t, src)}</td>`;
+  const lbl = (t, extra = '') => `<td class="td stick" colspan="5">${t}${extra}</td>`;
+  const dr = (I.disc * 100).toFixed(1);
+  const body = `<tr><td class="td stick">CDSL consolidated</td>${td(cdslWCr(pat, 0), pc.src)}
+      ${I.pe.map((v, i) => `<td class="td num">${cdslWIn(`pe${i}`, v, 'x', { dp: 1, w: 70, label: `${CDSL_W_CASES[i][1]} P/E`, title: `Default: ${['−1 SD', 'mean', '+1 SD'][i]} of the 3Y trailing P/E band (${cdslWX(I.def.pe[i], 2)}). Owner assumption.` })}</td>`).join('')}
+      ${r.equity.map((v, i) => td(cdslWCr(v, 0), `₹${cdslWCr(pat, 2)} Cr × ${cdslWX(I.pe[i], 2)}`)).join('')}</tr>
+    <tr class="strong">${lbl('Total equity value')}${r.equity.map(v => td(cdslWCr(v, 0), 'One business: the row above')).join('')}</tr>
+    <tr>${lbl('Value per share (₹)', ' <span class="cdsl-small">÷ shares</span>')}${r.perShare.map(v => td(cdslWCr(v, 0), `Equity value ÷ ${cdslWCr(I.shares, 2)} cr shares`)).join('')}</tr>
+    <tr>${lbl('Upside / (downside) vs CMP')}${r.upside.map(v => td(cdslWSgn(v), `Value per share ÷ CMP ₹${cdslWCr(I.cmp, 2)} − 1`)).join('')}</tr>
+    <tr>${lbl(`Implied P/E on ${fy}E PAT`)}${r.impliedPe.map(v => td(cdslWX(v, 1), `Equity value ÷ ${fy}E PAT ₹${cdslWCr(pat, 0)} Cr`)).join('')}</tr>
+    <tr><td colspan="8" class="th l">Discounted</td></tr>
+    <tr>${lbl(`Value per share discounted one year at ${dr}%`)}${r.disc.map(v => td(cdslWCr(v, 0), `Value per share ÷ (1 + ${dr}%): ${fy}E back to FY27E`)).join('')}</tr>
+    <tr class="strong">${lbl('Upside / (downside) vs CMP, discounted')}${r.discUpside.map(v => td(cdslWSgn(v), `Discounted value ÷ CMP ₹${cdslWCr(I.cmp, 2)} − 1`)).join('')}</tr>`;
+  const table = `<div class="cdsl-scroll"><table class="cdsl-wt"><thead><tr><th class="th l stick">Line</th><th class="th">${fy}E PAT</th>
+    ${CDSL_W_CASES.map(([, l], i) => caseTh(`${l} P/E`, i)).join('')}${CDSL_W_CASES.map(([, l], i) => caseTh(`${l} value`, i)).join('')}</tr></thead><tbody>${body}</tbody></table></div>`;
+  const strip = `<div class="cdsl-strip">
+    <label>CMP ${cdslWIn('cmp', I.cmp, '₹', { dp: 2, w: 96, label: 'CMP', title: `Default: NSE CM bhavcopy close, ${cdslWDLong(last.date)}` })}</label>
+    <label>Shares ${cdslWIn('shares', I.shares, 'cr', { dp: 2, w: 84, label: 'Shares, crore', title: 'Default: the model\'s shares lever (20.9 cr = 20,90,00,000 shares; SHP 30 Sep 2026 p.2, AR FY26 Note 13 p.250)' })}</label>
+    <label>Discount ${cdslWIn('disc', I.disc, '%', { scale: 100, dp: 1, w: 64, label: 'Discount rate', title: 'Default 12%. Owner assumption.' })}</label>
+    <span class="mut">CMP default: NSE CM bhavcopy close ${escHtml(cdslWDLong(last.date))}; P/E defaults: −1 SD / mean / +1 SD of the 3Y trailing P/E band; shares: the model's lever. ${I.edited ? 'Inputs edited in this browser.' : ''}</span></div>`;
+  S.fpe = { values: { bear: r.disc[0], base: r.disc[1], bull: r.disc[2] }, note: `${fy}E PAT ₹${cdslWCr(pat, 0)} Cr (${S.sc ? 'the open scenario' : 'published run'}) × ${I.pe.map(x => cdslWX(x, 1)).join(' / ')} ÷ ${cdslWCr(I.shares, 2)} cr shares, discounted one year at ${dr}% — the Forward P/E table above` };
+  return cdslWSection(`Forward P/E · ${fy}E`, '₹ Cr · PAT × P/E (one business: no sum of the parts)', table + strip);
 }
-function cdslVValQuarters() {
-  const V = CDSL_V.val, qs = V.quarters || [];
-  if (!qs.length) return '';
-  const last = V.daily[V.daily.length - 1], ttm = new Set(last.ttm_quarters || []);
-  const rows = qs.map(q => `<tr${ttm.has(q.quarter) ? ' class="cdsl-tot"' : ''}><td class="rx-l">${escHtml(q.quarter)}</td><td>${cdslVNum(q.pat_cr, 2)}</td><td>${escHtml(rxDate(q.results_date))}</td>
-    <td class="rx-l" title="${escHtml(q.source || '')}"><small style="display:inline-block;max-width:34em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom">${escHtml(q.source || '')}</small></td></tr>`).join('');
-  return rxPanel({ title: 'TTM PAT', meta: `latest TTM ₹ ${cdslVNum(last.ttm_pat_cr, 2)} Cr = ${(last.ttm_quarters || []).map(escHtml).join(' + ')}`,
-    body: `<div class="rx-scroll"><table class="rx-table cdsl-tbl"><thead><tr><th scope="col" class="rx-l">Quarter</th><th scope="col">PAT, ₹ Cr</th><th scope="col">Results date</th><th scope="col" class="rx-l">Source (hover for the full line)</th></tr></thead><tbody>${rows}</tbody></table></div>`,
-    foot: 'Consolidated PAT attributable to owners, from CDSL\'s filed results. Rows in bold are the four quarters in the latest TTM; a quarter enters the TTM from its results date.' });
+
+// BandChart port: ink series, blue mean, grey dashed ±1 / ±2 SD, legend at the bottom, tooltip with the day's inputs and the source
+function cdslWBandChart(key, id, rows, field, band, label, fmt, details, src, extra = []) {
+  const dates = rows.map(r => r.date), flat = v => dates.map(() => v);
+  const line = (l, v, c, dash) => ({ type: 'line', label: l, data: flat(v), borderColor: c, borderWidth: 1.2, borderDash: dash, pointRadius: 0, pointHoverRadius: 0, fill: false });
+  const ds = [{ type: 'line', label, data: rows.map(r => r[field]), borderColor: '#16181d', borderWidth: 1.6, pointRadius: 0, pointHoverRadius: 3, spanGaps: false, fill: false },
+    line('Average', band.mean, '#2B5CC8', []), line('+1 SD', band.mean + band.sd, '#7a7d85', [5, 4]), line(`${CDSL_W_MINUS}1 SD`, band.mean - band.sd, '#7a7d85', [5, 4]),
+    line('+2 SD', band.mean + 2 * band.sd, '#b8bbc2', [2, 3]), line(`${CDSL_W_MINUS}2 SD`, band.mean - 2 * band.sd, '#b8bbc2', [2, 3])].concat(extra);
+  const ch = rxChart(key, id, 260, { type: 'line', data: { labels: dates.map(cdslWDShort), datasets: ds },
+    options: { responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: 'index', intersect: false },
+      plugins: { legend: { display: true, position: 'bottom', labels: { boxWidth: 12, font: { family: RX_FONT, size: 11 } } },
+        tooltip: { filter: i => i.datasetIndex === 0 || (i.dataset.label === 'Bonus ex-date' && i.raw != null),
+          callbacks: { title: items => items[0] ? dates[items[0].dataIndex] : '',
+            label: i => i.datasetIndex === 0 ? `${label}: ${cdslWOk(i.raw) ? fmt(i.raw) : '—'}  (avg ${fmt(band.mean)}, SD ${fmt(band.sd)})` : 'Bonus ex-date (1:1 bonus)',
+            footer: items => items[0] ? details(items[0].dataIndex).concat([src]) : [] } } },
+      scales: { x: { grid: { display: false }, ticks: { autoSkip: true, autoSkipPadding: 12, maxTicksLimit: 8, maxRotation: 0 } }, y: { ticks: { callback: v => fmt(+v) } } } } });
+  rxFixHeight(ch);
+  return ch;
+}
+function cdslWLevels(b, fmt, w) {
+  const lv = [[`${CDSL_W_MINUS}2 SD`, b.minus2, 2], [`${CDSL_W_MINUS}1 SD`, b.minus1, 1], ['Mean', b.mean, 0], ['+1 SD', b.plus1, 1], ['+2 SD', b.plus2, 2]];
+  return `<dl class="cdsl-lv">${lv.map(([k, v, n]) => `<div><dt class="label-cond">${k}</dt><dd class="num${n === 0 ? ' b' : ''}">${cdslWNum(fmt(v), n === 0 ? `Average of ${b.n} daily values, ${cdslWDLong(w.rows[0].date)} – ${cdslWDLong(w.rows[w.rows.length - 1].date)}` : `Mean ${k[0]} ${n} × sample SD (n − 1) of the same days`)}</dd></div>`).join('')}</dl>`;
+}
+function cdslWNotes(html) { return `<details class="cdsl-notes"><summary class="label-cond"><span class="arr">▸</span> <span class="sh">Show notes</span><span class="hi">Hide notes</span></summary><p>${html}</p></details>`; }
+
+// Target price (TargetPrice.tsx): methods Forward P/E (own cases), P/E band, Mcap / Sales band. Each band case = (mean + k × SD) × denominator ÷ shares
+const CDSL_W_TP_DEF = { fwd: 40, pe: 40, ps: 20 };
+const CDSL_W_BASES = [-2, -1.5, -1, -0.5, 0, 0.5, 1, 1.5, 2], CDSL_W_SPREADS = [0.5, 1, 1.5, 2];
+function cdslWKTxt(k) { return k === 0 ? 'Mean' : `${k > 0 ? '+' : CDSL_W_MINUS}${Math.abs(k)} SD`; }
+function cdslWKs(lv) { return { bear: lv.base - lv.spread, base: lv.base, bull: lv.base + lv.spread }; }
+function cdslWLvTxt(lv) { const k = cdslWKs(lv); return [k.bear, k.base, k.bull].map(cdslWKTxt).join(' / '); }
+// Pure: ₹ / share of a band at k SDs; null when the multiple or shares are not positive
+function cdslWBandValue(b, k) { const m = b.mean + k * b.sd; return m > 0 && b.shares > 0 ? m * b.denom / b.shares : null; }
+// Pure: Σ w v ÷ Σ w over methods with a weight > 0; null if any of those has no value
+function cdslWWeighted(items) {
+  const on = items.filter(i => i.w > 0), tw = on.reduce((a, i) => a + i.w, 0);
+  if (!on.length || tw <= 0 || on.some(i => !cdslWOk(i.v))) return null;
+  return on.reduce((a, i) => a + i.w * i.v, 0) / tw;
+}
+function cdslWWeights() {
+  const s = cdslWStoreGet(CDSL_W_TW_STORE), out = Object.assign({}, CDSL_W_TP_DEF);
+  if (s && typeof s === 'object') Object.keys(out).forEach(k => { if (cdslWOk(s[k]) && s[k] >= 0) out[k] = s[k]; });
+  return out;
+}
+function cdslWSdLevels() {
+  const s = cdslWStoreGet(CDSL_W_SD_STORE) || {}, ok = o => o && CDSL_W_BASES.includes(o.base) && CDSL_W_SPREADS.includes(o.spread);
+  return { pe: ok(s.pe) ? s.pe : { base: 0, spread: 1 }, ps: ok(s.ps) ? s.ps : { base: 0, spread: 1 } };
+}
+function cdslWTargetPrice(pe, ps) {
+  const S = CDSL_V, last = cdslWLast(), price = cdslWFpeInputs().cmp, w = cdslWWeights(), lv = cdslWSdLevels(), per = S.valWin;
+  const band = (wb, denom) => wb.band ? { mean: wb.band.mean, sd: wb.band.sd, denom, shares: last.shares_cr } : null;
+  const methods = [
+    { key: 'pe', label: 'P/E', b: band(pe, last.ttm_pat_cr), what: `Latest TTM PAT ₹${cdslWCr(last.ttm_pat_cr, 0)} Cr (${(last.ttm_quarters || []).map(cdslWQLabel).join(' + ')}; CDSL Reg 33 results) — the trailing P/E chart` },
+    { key: 'ps', label: 'Mcap / Sales', b: band(ps, last.ttm_sales_cr), what: `Latest TTM total income ₹${cdslWCr(last.ttm_sales_cr, 0)} Cr (same four quarters) — the Mcap / TTM total income chart` },
+  ];
+  const rows = [{ key: 'fwd', label: 'Forward P/E', sub: 'own P/E cases', note: S.fpe ? S.fpe.note : '', values: S.fpe ? S.fpe.values : null }].concat(methods.map(m => {
+    if (!m.b) return { key: m.key, label: m.label, sub: '—', note: `${m.label}: fewer than two days in the ${per} window`, values: null };
+    const k = cdslWKs(lv[m.key]), ms = ['bear', 'base', 'bull'].map(c => m.b.mean + k[c] * m.b.sd);
+    return { key: m.key, label: m.label, sub: `${cdslWLvTxt(lv[m.key])} · ${ms.map(v => v.toFixed(v >= 10 ? 1 : 2)).join(' / ')}x`,
+      note: `${m.what} × ${ms.map(v => cdslWX(v, 2)).join(' / ')} (${cdslWLvTxt(lv[m.key])} of the ${per} band: mean ${cdslWX(m.b.mean, 2)}, SD ${cdslWX(m.b.sd, 2)}) ÷ ${m.b.shares.toFixed(2)} Cr shares in force`,
+      values: { bear: cdslWBandValue(m.b, k.bear), base: cdslWBandValue(m.b, k.base), bull: cdslWBandValue(m.b, k.bull) } };
+  }));
+  const avg = {};
+  ['bear', 'base', 'bull'].forEach(c => { avg[c] = cdslWWeighted(rows.map(r => ({ w: w[r.key], v: r.values ? r.values[c] : null }))); });
+  const total = rows.reduce((a, r) => a + w[r.key], 0);
+  const vs = v => cdslWOk(v) && price ? v / price - 1 : null;
+  const sgn = v => cdslWOk(v) ? `${v >= 0 ? '+' : CDSL_W_MINUS}${cdslWPct(Math.abs(v), 1)}` : '—';
+  const cell = v => { const u = vs(v); return `<td class="td top"><div class="num b">${cdslWOk(v) ? cdslWCr(v, 0) : '—'}</div><div class="chip ${u === null ? 'none' : u >= 0 ? 'cell-fav' : 'cell-unfav'}" title="${cdslWOk(v) ? `₹${cdslWCr(v, 2)} ÷ CMP ₹${cdslWCr(price, 2)} − 1` : ''}">${sgn(u)}</div></td>`; };
+  const I = t => `<span class="cdsl-i" tabindex="0" title="${escHtml(t)}" aria-label="${escHtml(t)}">i</span>`;
+  const same = JSON.stringify(lv.pe) === JSON.stringify(lv.ps), k = same ? cdslWKs(lv.pe) : null;
+  const left = `<div class="cdsl-scroll"><table class="cdsl-wt"><thead><tr><th class="th l">Method</th><th class="th c">Weight</th>
+      ${CDSL_W_CASES.map(([c, l]) => `<th class="th"><div>${l}</div>${k ? `<div class="sdk">${cdslWKTxt(k[c])}</div>` : ''}</th>`).join('')}</tr></thead><tbody>
+    ${rows.map(r => `<tr><td class="td top wrap"><div class="b">${r.label}${I(r.note)}</div><div class="cdsl-small mut">${r.sub}</div></td>
+      <td class="td c top"><span class="cdsl-in" style="width:64px"><input inputmode="decimal" data-cdsl-w="w:${r.key}" value="${w[r.key]}" aria-label="${r.label} weight, %"></span><span class="cdsl-small mut"> %</span></td>
+      ${['bear', 'base', 'bull'].map(c => cell(r.values ? r.values[c] : null)).join('')}</tr>`).join('')}
+    <tr class="tot"><td class="td top wrap"><div class="b">Weighted average${I('Σ weight × value ÷ Σ weight, per case; blank if a weighted method has no value.')}</div>
+      <div class="cdsl-small mut">${rows.map(r => `${r.label} ${w[r.key]}%`).join(' · ')}${total !== 100 && total > 0 ? ` — weights sum to ${total}%, so each is ÷ ${total}` : ''}</div></td>
+      <td class="td c top b ${total === 100 ? 'up' : 'dn'}">${total}%</td>${['bear', 'base', 'bull'].map(c => cell(avg[c])).join('')}</tr></tbody></table></div>`;
+  const sel = (key, kind, opts, val, txt) => `<select class="cdsl-sel" data-cdsl-w="${kind}:${key}" aria-label="${key} ${kind === 'sdb' ? 'Base case, SD from the mean' : 'Bear and Bull, SD either side of Base'}">${opts.map(o => `<option value="${o}"${o === val ? ' selected' : ''}>${txt(o)}</option>`).join('')}</select>`;
+  const wEdited = Object.keys(CDSL_W_TP_DEF).some(x => w[x] !== CDSL_W_TP_DEF[x]), sdEdited = !!cdslWStoreGet(CDSL_W_SD_STORE), split = Object.values(CDSL_W_TP_DEF).join(' / ');
+  const right = `<div class="cdsl-set"><div class="th c">Settings</div><div class="cdsl-set-b">
+    <div class="hd label-cond">SD levels · by method</div>
+    <div class="sdgrid"><span class="cdsl-small mut">Method</span><span class="cdsl-small mut">Base${I('Where the Base case sits on the band: the mean, or a number of SDs from it.')}</span><span class="cdsl-small mut">Bear / Bull${I('How far Bear and Bull sit below and above Base, in SDs.')}</span>
+      ${methods.map(m => `<span>${m.label}</span>${sel(m.key, 'sdb', CDSL_W_BASES, lv[m.key].base, cdslWKTxt)}${sel(m.key, 'sds', CDSL_W_SPREADS, lv[m.key].spread, x => `± ${x} SD`)}`).join('')}</div>
+    ${sdEdited ? '<div class="rowb"><button type="button" class="cdsl-wbtn" data-cdsl="tp-sd-reset">Discard SD edits</button><span class="mut">SD levels edited in this browser only</span></div>' : ''}
+    <div class="hd label-cond">Bands · period for the mean and SD</div>
+    <div class="rowb"><span>Period${I('Sets the mean and SD of the P/E and Mcap / Sales bands, and so their Bear / Base / Bull. Same buttons as above the charts.')}</span><div class="cdsl-wseg2">${rxSeg('cdslValWin2', CDSL_W_PERIODS, per, 'Target price period')}</div></div>
+    <div class="hd label-cond">Forward P/E</div>
+    <p class="rowb mut">FY28E PAT, the Bear / Base / Bull P/E, CMP, shares and the discount rate are set in the Forward P/E table above. The SD levels do not apply to it.</p>
+    <div class="hd label-cond">Weights</div>
+    <div class="rowb"><button type="button" class="cdsl-wbtn" data-cdsl="tp-w-reset"${wEdited ? '' : ' disabled'}>Reset weights to ${split}</button><span class="mut">${wEdited ? 'edited in this browser only' : `the standard ${split}`}</span></div>
+    <p class="rowb mut">Weights and SD levels stay in this browser (no server-side default).</p></div></div>`;
+  return `<div class="cdsl-tp"><div class="cdsl-bar"><span>Target price</span><span class="cdsl-bar-sub">₹ per share · vs CMP ₹${cdslWCr(price, 2)} (NSE close ${escHtml(cdslWDLong(last.date))})</span></div>
+    <div class="cdsl-tp-g">${left}${right}</div>
+    ${cdslWFoot(`${cdslWTag('Derived', 'accent')} ${cdslWTag('Not a recommendation')} Forward P/E Bear / Base / Bull use its own P/E cases; P/E and Mcap / Sales use the SD levels set for each in Settings (shown under each method; standard Mean ± 1 SD) over the ${per} window, on the latest TTM PAT and TTM total income (no forecast). Hover ⓘ for each method's arithmetic and sources. Upside is each value vs CMP ₹${cdslWCr(price, 2)}.`)}</div>`;
+}
+function cdslWQLabel(q) { return String(q).replace(/^(Q\d) FY 20(\d\d)$/, '$1 FY$2'); }
+// 360 ONE-style Inputs table and the collapsed sources
+function cdslWInputs() {
+  const V = CDSL_V.val, last = cdslWLast(), qs = V.quarters || [], ttm = (last.ttm_quarters || []).map(q => qs.find(x => x.quarter === q)).filter(Boolean);
+  const mcap = last.close * last.shares_cr, lastQ = cdslWQLabel((last.ttm_quarters || []).slice(-1)[0] || '');
+  const parts = (f, srcF) => ttm.map((q, i) => `${i ? ' + ' : ''}${cdslWNum(cdslWCr(q[f], 0), q[srcF] || '')} <span class="cdsl-small">(${cdslWQLabel(q.quarter)})</span>`).join('');
+  const row = (l, v, cls = '') => `<tr><td class="td wrap ${cls}">${l}</td><td class="td num ${cls}">${v}</td></tr>`;
+  const sub = h => `<tr><td class="td wrap cdsl-small mut" colspan="2">= ${h}</td></tr>`;
+  const sharesSrc = (V.notes || []).find(n => /^Shares:/.test(n)) || 'valuation.json shares in force';
+  return `<div class="cdsl-inputs"><h3 class="label-cond mut">Inputs</h3><table class="cdsl-wt"><tbody>
+    ${row(`TTM total income to ${lastQ} <span class="blk cdsl-small mut">AIC + transaction + IPO / CA + online data + other income</span>`, `<b>${cdslWNum(`₹${cdslWCr(last.ttm_sales_cr, 0)} Cr`, 'Sum of the last four reported quarters of total income, counted from each results date (valuation.json ttm_sales_cr)')}</b>`)}
+    ${sub(parts('sales_cr', 'sales_source'))}
+    ${row(`TTM PAT to ${lastQ} <span class="blk cdsl-small mut">consolidated, attributable to owners</span>`, `<b>${cdslWNum(`₹${cdslWCr(last.ttm_pat_cr, 0)} Cr`, `Sum of the last four reported quarters: ₹${cdslWCr(last.ttm_pat_cr, 2)} Cr (valuation.json ttm_pat_cr)`)}</b>`)}
+    ${sub(parts('pat_cr', 'source'))}
+    ${row('Shares in force', cdslWNum(`${cdslWCr(last.shares_cr, 2)} cr`, sharesSrc))}
+    ${row('CMP', cdslWNum(`₹${cdslWCr(last.close, 2)}`, `NSE CM bhavcopy close, ${cdslWDLong(last.date)}`))}
+    ${row('Market cap today', cdslWNum(`₹${cdslWCr(mcap, 0)} Cr`, `₹${cdslWCr(last.close, 2)} × ${cdslWCr(last.shares_cr, 2)} cr shares`))}
+    ${row('Mcap / TTM total income today', cdslWNum(cdslWX(last.mcap_sales, 2), `₹${cdslWCr(mcap, 0)} Cr ÷ ₹${cdslWCr(last.ttm_sales_cr, 0)} Cr`))}
+    ${row('P/E (TTM) today', cdslWNum(cdslWX(last.pe, 1), `₹${cdslWCr(mcap, 0)} Cr ÷ ₹${cdslWCr(last.ttm_pat_cr, 2)} Cr`))}
+    </tbody></table></div>`;
+}
+function cdslWShareHistory(daily) {
+  const out = [];
+  daily.forEach(r => { if (!out.length || out[out.length - 1].shares !== r.shares_cr) out.push({ from: r.date, shares: r.shares_cr }); });
+  return out;
+}
+function cdslWSources() {
+  const V = CDSL_V.val, qs = V.quarters || [], last = cdslWLast(), ttm = new Set(last.ttm_quarters || []);
+  const qrows = qs.map(q => `<tr class="${ttm.has(q.quarter) ? 'strong' : ''}"><td class="td">${escHtml(q.quarter)}</td><td class="td num">${cdslWNum(cdslWCr(q.pat_cr, 2), q.source || '')}</td>
+    <td class="td num">${cdslWNum(cdslWCr(q.sales_cr, 0), q.sales_source || '')}</td><td class="td">${escHtml(rxDate(q.results_date))}</td></tr>`).join('');
+  const sh = cdslWShareHistory(V.daily), ex = V.ex_dates || [];
+  const srows = sh.map((s, i) => {
+    const e = ex.find(x => x.ex_date === s.from);
+    const what = i === 0 ? 'First day of the price series' : e ? `<span class="cdsl-n" tabindex="0" title="${escHtml(e.note || '')}">1:1 bonus ex-date${(/record date ([^(]+?)\s*\(/.exec(e.note || '') || [])[1] ? ` (record date ${escHtml(/record date ([^(]+?)\s*\(/.exec(e.note)[1])})` : ''}</span>` : 'Change in shares in force';
+    return `<tr><td class="td">${escHtml(cdslWDShort(s.from))}</td><td class="td wrap">${what}</td><td class="td num">${cdslWNum(`${cdslWCr(s.shares, 2)} cr`, ((V.notes || []).find(n => /^Shares:/.test(n))) || '')}</td></tr>`;
+  }).join('');
+  return `<details class="cdsl-src"><summary class="label-cond mut">Sources · quarterly PAT, total income and share-count history</summary><div class="cdsl-src-g">
+    <div class="cdsl-scroll"><table class="cdsl-wt"><thead><tr><th class="th l">Quarter</th><th class="th">PAT ₹ Cr</th><th class="th">Total income ₹ Cr</th><th class="th l">Results date</th></tr></thead><tbody>${qrows}</tbody></table>
+      <p class="cdsl-small mut">Consolidated PAT attributable to owners and total income, from CDSL's filed results (hover a number for its page). Bold: the four quarters in the latest TTM; a quarter enters the TTM from its results date.</p></div>
+    <div class="cdsl-scroll"><table class="cdsl-wt"><thead><tr><th class="th l">From</th><th class="th l">Event</th><th class="th">Shares</th></tr></thead><tbody>${srows}</tbody></table>
+      <p class="cdsl-small mut">Closes are raw (not bonus-adjusted); each day uses the shares in force that day, so P/E and Mcap / Sales stay comparable across the bonus.</p></div></div></details>`;
+}
+// PAT check: the Workbook cost run vs the driver model v2, FY27E–FY30E
+function cdslWPatCheck() {
+  const S = CDSL_V, v2run = cdslVIsV2() ? cdslVEff() : S.pubV2 ? S.baseRun : null;
+  if (!v2run || !S.v2ev) return '';
+  const wb = cdslVWbRun(), fys = CDSL_W_EST_FY;
+  const lines = [['Total expenses (excl. tax)', 40, 0, false], ['Profit before tax', 45, 0, true], ['Net profit (PAT)', 47, 0, true], ['EPS, ₹', 50, 2, true]];
+  const d = (a, b, good) => {
+    const v = cdslWOk(a) && cdslWOk(b) && a !== 0 ? b / a - 1 : null;
+    const cls = v === null ? 'mut' : Math.abs(v) < 0.005 ? '' : (v > 0) === good ? 'cell-fav' : 'cell-unfav';
+    return `<td class="td num ${cls}">${cdslWNum(cdslWSgn(v), 'v2 ÷ Workbook − 1')}</td>`;
+  };
+  const body = lines.map(([l, r, dp, good]) => `<tr class="${r === 47 ? 'strong' : ''}"><td class="td">${l}<span class="blk cdsl-small mut">9_PL_Model row ${r}</span></td>${fys.map(fy =>
+    `<td class="td num">${cdslWNum(cdslWCr(wb.rows[r][fy], dp), `Workbook cost mode, ${fy}E (engine mirror)`)}</td><td class="td num">${cdslWNum(cdslWCr(v2run.rows[r][fy], dp), `Driver model v2, ${fy}E (${v2run === S.baseRun ? 'the published run' : 'the open scenario'})`)}</td>${d(wb.rows[r][fy], v2run.rows[r][fy], good)}`).join('')}</tr>`).join('');
+  return cdslWSection('PAT check · Workbook vs driver model v2', '₹ Cr · is the PAT on this page the workbook\'s PAT?', `<div class="cdsl-scroll pad"><table class="cdsl-wt"><thead><tr><th class="th l">Line</th>${fys.map(fy => `<th class="th">${fy}E workbook</th><th class="th">${fy}E v2</th><th class="th">v2 vs workbook</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></div>
+    <div class="cdsl-wnote">${cdslWTag('Estimate', 'info')}<span>They differ by design: the Workbook mode grows employee, IT and other admin on the same quarter last year and takes SEBI / IPF as a share of operating revenue; the driver model v2 (approved by AB on 4 Dec 2026, the published run) rebuilds the cost lines from the annual-report drivers. Revenue is the same in both. Green: v2 is more favourable (lower costs, higher profit).</span></div>`);
+}
+function cdslWPatGrowth() {
+  const mk = (label, r, dp, strong) => ({ label, strong, cell: p => cdslWCell(r, p), fmt: v => cdslWCr(v, dp) });
+  return cdslWSection('PAT and EPS growth', '₹ Cr · EPS in ₹ · actuals from CDSL\'s filed results · estimates labelled', cdslWGrowthTable([mk('Profit before tax', 45, 0), mk('Net profit (PAT)', 47, 0, true), mk('EPS, ₹', 50, 2)], { first: 'Line' })
+    + cdslWFoot(`${cdslWTag('Actual')} FY21–FY22: StockScans data vendor (consolidated); FY23–FY24: CDSL filings; FY25–FY26: the published run. EPS before the 1:1 bonus (Aug 2024) is halved. ${cdslWTag('Estimate', 'info')} FY27E–FY30E: the published run${CDSL_V.sc ? ', replaced by the open scenario' : ''}. CDSL reports one business, so there is no segment PAT. CAGRs blank when either end is missing or a loss; the 5-year CAGR runs from FY21.`));
 }
 function cdslVBuildVal() {
   const S = CDSL_V, V = S.val;
-  const eps = rxPanel({ title: 'EPS the bands are read against', meta: 'quarterly and financial year', body: cdslVTable(
-      ['FY25', 'FY26', 'FY27', 'FY28', 'FY29', 'FY30'].map(fy => ({ p: fy, label: fy, tag: cdslVTag(50, fy) })),
-      [1, 2, 3, 4].map(k => ({ label: `Q${k} EPS`, d: 2, cls: 'cdsl-ind cdsl-drv', get: (p, m) => cdslVG(m, 50, `Q${k}${p}`) })).concat([{ label: '<b>FY EPS (sum of the four quarters)</b>', d: 2, get: (p, m) => cdslVEpsFy(m, p) }]), { first: '₹ per share' }),
-    foot: cdslVFoot([50]) + ' A financial year\'s EPS is the sum of its four quarterly EPS (not the year\'s PAT ÷ shares); this equals the published FY column of row 50.',
-    how: cdslVHow('EPS = PAT ÷ shares in each quarter (9_PL_Model row 50). With a scenario open, the Scenario and Δ lines show the EPS the scenario implies.') });
+  const intro = (extra = '') => `<div class="cdsl-wrow sb"><p class="cdsl-intro">Forward P/E on the model's FY28E PAT, and trailing P/E and Mcap / TTM total income bands. PAT: ${S.sc ? `${cdslWTag('Scenario', 'known')} the open scenario` : `${cdslWTag('Estimate', 'info')} the published run`} (change it with Inputs). Every multiple is an input ${cdslWTag('Owner assumption', 'accent')}; defaults are the 3Y trailing P/E band.${cdslWScenarioNote()}</p>
+    <span class="cdsl-wctl">${extra}${cdslWCtl()}</span></div>${cdslWAlerts()}`;
   if (!V) {
     const nv = ((S.run.counts || {}).sb_cdsl_valuation) || 0;
-    const kpis = rxKpis(CDSL_V_FYS.map(fy => {
-      const v = cdslVEpsFy('s', fy), vb = cdslVEpsFy('b', fy), pv = cdslVEpsFy('s', cdslVPrevFy(fy));
-      return cdslVKpi(`${fy} EPS, ₹`, v, vb, `${cdslVYoyKpi(v, pv)} · sum of four quarters`, 2);
-    }), 'EPS, sum of the four quarters');
-    const empty = rxPanel({ title: 'P/E bands', body: `<div class="rx-empty"><b>[SOURCE NEEDED: CDSL daily share price series] — P/E bands appear once the engine publishes valuation.json</b>
-      <br>${nv ? `The run reports ${nv} valuation rows, but no daily P/E series was served.` : 'The published run has no valuation rows (sb_cdsl_valuation is empty) and the dashboard holds no CDSL price series, so no P/E, band or implied price is shown.'}</div>`,
-      foot: cdslVFoot([]) + (S.run.valuation_note ? ` ${escHtml(S.run.valuation_note)}.` : '') });
-    return `<div class="rx cdsl-wrap">${cdslVTop('val')}${kpis}${empty}${eps}</div>`;
+    const empty = cdslWSection('P/E bands', '', `<p class="cdsl-winfo"><b>[SOURCE NEEDED: CDSL daily share price series] — P/E bands appear once the engine publishes valuation.json</b><br>${nv ? `The run reports ${nv} valuation rows, but no daily P/E series was served.` : 'The published run has no valuation rows (sb_cdsl_valuation is empty) and the dashboard holds no CDSL price series, so no P/E, band or implied price is shown.'}${S.run.valuation_note ? ` ${escHtml(S.run.valuation_note)}.` : ''}</p>`);
+    return `<div class="rx cdsl-w">${intro()}${cdslWPatGrowth()}${empty}${cdslWPatCheck()}</div>`;
   }
-  const w = cdslVValCurrent();
-  return `<div class="rx cdsl-wrap">${cdslVTop('val')}${cdslVValKpis(w)}${cdslVValChartPanel(w)}
-    <p class="rx-foot">No historical forward-P/E bands: there is no non-sell-side record of past forward EPS.</p>
-    ${cdslVValPrices(w)}${cdslVValQuarters()}${eps}</div>`;
+  const I = cdslWFpeInputs();
+  const reset = `<button type="button" class="cdsl-wbtn" data-cdsl="val-reset"${I.edited ? '' : ' disabled'}>Reset inputs to default</button>`;
+  const fpe = cdslWFpeSection();
+  const pe = cdslVValCurrent('pe'), ps = cdslVValCurrent('mcap_sales'), last = cdslWLast();
+  const ex = (V.ex_dates || []).map(x => `${cdslWDLong(x.ex_date)}`).join(', ');
+  const chart = (title, id, w, fmt, notes) => `<div class="cdsl-band"><h3 class="label-cond mut">${title}</h3>${w.band ? `${rxCanvas(id)}${cdslWLevels(w.band, fmt, w)}${cdslWNotes(notes(w))}` : '<p class="cdsl-winfo">Fewer than two trading days in this window: pick a longer one.</p>'}</div>`;
+  const win = w => `Window ${cdslWDLong(w.rows[0].date)} – ${cdslWDLong(w.rows[w.rows.length - 1].date)}, ${w.band.n} trading days (${S.valWin}, ending at the latest close).`;
+  const z = (w, v) => cdslWOk(v) && w.band.sd ? `${(v - w.band.mean) / w.band.sd >= 0 ? '+' : CDSL_W_MINUS}${Math.abs((v - w.band.mean) / w.band.sd).toFixed(1)} SD from the mean` : '—';
+  const bands = `<div class="cdsl-tags">${cdslWTag('Derived · cross-check', 'accent')} ${cdslWTag('Not a recommendation')} ${cdslWTag('Inputs: actuals', 'info')} <span class="mut">Band multiple × latest TTM PAT or total income ÷ shares in force. Hover any number for its source.</span></div>
+    <div class="cdsl-wrow pad">${cdslWSeg('cdslValWin', CDSL_W_PERIODS, S.valWin, 'Chart period', true)}<span class="cdsl-small mut">Period for both charts — it sets each band's mean and SD, and the Bear / Base / Bull valuation below.</span></div>
+    <div class="cdsl-bands">
+    ${chart('Mcap / TTM total income (x)', 'cdsl-cv-val-ps', ps, v => cdslWX(v, 2), w => `Mean ${cdslWNum(cdslWX(w.band.mean, 2), `Average of ${w.band.n} daily values`)}, SD ${cdslWNum(cdslWX(w.band.sd, 2), 'Sample standard deviation (n − 1, Excel STDEV.S) of the same days')}; latest ${cdslWNum(cdslWX(last.mcap_sales, 2), `${cdslWDLong(last.date)}: close ₹${cdslWCr(last.close, 2)} × ${cdslWCr(last.shares_cr, 2)} cr shares ÷ TTM total income ₹${cdslWCr(last.ttm_sales_cr, 0)} Cr`)} (${z(w, last.mcap_sales)}). ${win(w)} Total income is consolidated total income incl. other (mostly treasury) income: Q1 FY23–Q4 FY24 as filed (investor decks), then the run's actual 9_PL_Model row 30; a quarter enters the TTM from its results date (no look-ahead). Closes: NSE CM bhavcopy, raw; shares in force each day (${cdslWShareHistory(V.daily).map((x, i) => `${cdslWCr(x.shares, 2)} cr from ${cdslWDLong(x.from)}`).join(', ')}; the change is the 1:1 bonus, ex-date ${escHtml(ex)}).`)}
+    ${chart('Trailing P/E (x) — market cap ÷ TTM PAT attributable to owners', 'cdsl-cv-val-pe', pe, v => cdslWX(v, 1), w => `Mean ${cdslWNum(cdslWX(w.band.mean, 1), `Average of ${w.band.n} daily values`)}, SD ${cdslWNum(cdslWX(w.band.sd, 1), 'Sample standard deviation (n − 1) of the same days')}; latest ${cdslWNum(cdslWX(last.pe, 1), `${cdslWDLong(last.date)}: mcap ÷ TTM PAT ₹${cdslWCr(last.ttm_pat_cr, 2)} Cr`)} (${z(w, last.pe)}). ${win(w)} Same no-look-ahead rule. PAT is consolidated PAT attributable to owners from the Reg 33 results; it includes treasury income. The diamond marks the bonus ex-date (1:1, ${escHtml(ex)}): closes are raw, and P/E stays comparable across it because each day uses the shares in force that day. No historical forward-P/E bands: there is no non-sell-side record of past forward EPS.`)}
+    </div>
+    ${cdslWTargetPrice(pe, ps)}
+    <div class="cdsl-inp-g">${cdslWInputs()}</div>${cdslWSources()}`;
+  const card = cdslWSection('Mcap / TTM total income and P/E bands · CDSL consolidated', 'derived valuation cross-check — not a recommendation', bands);
+  return `<div class="rx cdsl-w">${intro(reset)}${cdslWPatGrowth()}${fpe}${card}${cdslWPatCheck()}</div>`;
 }
 function cdslVDrawVal() {
   const S = CDSL_V;
   if (!S.val) return;
-  const w = cdslVValCurrent(), b = w.band, el = cdslVSection('val');
-  if (!b || !el) return;
-  const leg = el.querySelector('[data-cdsl-leg="pe"]'), dates = w.rows.map(r => r.date);
-  const html = brkValBandChart('brk-cdsl-val-pe', 'cdsl-cv-val-pe', dates, w.rows.map(r => r.pe), b.mean, b.sd, x => fmtNum(x, 1) + '×', 'TTM P/E', { legendDigits: 1, tickDigits: 0 });
-  const ex = (S.val.ex_dates || []).filter(x => dates.includes(x.ex_date));
-  let extra = '';
-  if (ex.length && charts['brk-cdsl-val-pe']) {
-    const data = dates.map(() => null);
-    ex.forEach(x => { data[dates.indexOf(x.ex_date)] = w.rows[dates.indexOf(x.ex_date)].pe; });
-    const ch = charts['brk-cdsl-val-pe'];
-    ch.data.datasets.push({ label: 'Bonus ex-date', data, showLine: false, borderColor: RX.rev, backgroundColor: RX.rev, pointStyle: 'rectRot', pointRadius: 6, pointHoverRadius: 7 });
-    ch.update();
-    extra = rxLegend([{ label: `Bonus ex-date ${ex.map(x => rxDate(x.ex_date)).join(', ')}`, color: RX.rev, kind: 'tick' }]);
+  const pe = cdslVValCurrent('pe'), ps = cdslVValCurrent('mcap_sales');
+  const det = (rows, what, denomF, fmt) => i => { const r = rows[i]; return [`Close ₹${cdslWCr(r.close, 2)} × ${cdslWCr(r.shares_cr, 2)} cr shares = mcap ₹${cdslWCr(r.close * r.shares_cr, 0)} Cr`,
+    `÷ ${what} ₹${cdslWCr(r[denomF], denomF === 'ttm_pat_cr' ? 2 : 0)} Cr (${(r.ttm_quarters || []).map(cdslWQLabel).join(', ')}) = ${fmt(r[what === 'TTM PAT' ? 'pe' : 'mcap_sales'])}`]; };
+  const src = 'Close: NSE CM bhavcopy (raw) · shares in force · ';
+  if (ps.band) cdslWBandChart('brk-cdsl-val-ps', 'cdsl-cv-val-ps', ps.rows, 'mcap_sales', ps.band, 'Mcap / TTM total income', v => cdslWX(v, 2), det(ps.rows, 'TTM total income', 'ttm_sales_cr', v => cdslWX(v, 2)), src + 'total income: CDSL filings / the run\'s row 30');
+  if (pe.band) {
+    const dates = pe.rows.map(r => r.date), ex = (S.val.ex_dates || []).filter(x => dates.includes(x.ex_date));
+    const extra = ex.length ? [{ type: 'line', label: 'Bonus ex-date', data: dates.map(d => ex.some(x => x.ex_date === d) ? pe.rows[dates.indexOf(d)].pe : null), showLine: false, borderColor: '#e31b23', backgroundColor: '#e31b23', pointStyle: 'rectRot', pointRadius: 6, pointHoverRadius: 7 }] : [];
+    cdslWBandChart('brk-cdsl-val-pe', 'cdsl-cv-val-pe', pe.rows, 'pe', pe.band, 'P/E (TTM)', v => cdslWX(v, 1), det(pe.rows, 'TTM PAT', 'ttm_pat_cr', v => cdslWX(v, 1)), src + 'PAT: CDSL Reg 33 results', extra);
   }
-  if (leg) leg.innerHTML = html + extra;
 }
 function cdslVWireVal(el) {
   const redraw = () => { cdslVRenderTab('val'); cdslVDraw('val'); };
-  rxOnSeg(el, 'cdslValWin', v => {
-    if (v === 'custom' && !CDSL_V.valFrom) { const w = cdslVValWindow(CDSL_V.val.daily, CDSL_V.valWin, '', ''); CDSL_V.valFrom = w.from; CDSL_V.valTo = w.to; }
-    CDSL_V.valWin = v; redraw();
-  });
-  const f = el.querySelector('[data-cdsl-vfrom]'), t = el.querySelector('[data-cdsl-vto]');
-  [f, t].forEach(inp => inp && inp.addEventListener('change', () => {
-    if (f.value) CDSL_V.valFrom = f.value;
-    if (t.value) CDSL_V.valTo = t.value;
-    redraw();
-  }));
+  rxOnSeg(el, 'cdslValWin', v => { CDSL_V.valWin = v; redraw(); });
+  rxOnSeg(el, 'cdslValWin2', v => { CDSL_V.valWin = v; redraw(); });
+}
+// Valuation inputs (delegated 'change' on the tab): Forward P/E inputs, target weights and SD levels, all in localStorage
+function cdslWOnInput(el) {
+  const k = el.dataset.cdslW;
+  if (!k) return false;
+  if (k.startsWith('w:')) {
+    const n = parseFloat(el.value), w = cdslWWeights();
+    w[k.slice(2)] = isFinite(n) && n >= 0 ? n : 0;
+    cdslWStoreSet(CDSL_W_TW_STORE, w);
+  } else if (k.startsWith('sdb:') || k.startsWith('sds:')) {
+    const lv = cdslWSdLevels(), m = k.slice(4);
+    lv[m] = Object.assign({}, lv[m], { [k.startsWith('sdb:') ? 'base' : 'spread']: parseFloat(el.value) });
+    cdslWStoreSet(CDSL_W_SD_STORE, lv);
+  } else {
+    const s = cdslWStoreGet(CDSL_W_FPE_STORE) || {}, t = el.value.replace(/,/g, '').trim(), n = Number(t) / (+el.dataset.scale || 1);
+    const set = (obj, key, i) => { if (t === '') { if (i == null) delete obj[key]; else obj[key][i] = null; } else if (isFinite(n)) { if (i == null) obj[key] = n; else obj[key][i] = n; } };
+    if (/^pe\d$/.test(k)) { s.pe = s.pe || [null, null, null]; set(s, 'pe', +k[2]); if (s.pe.every(x => x == null)) delete s.pe; }
+    else set(s, k);
+    cdslWStoreSet(CDSL_W_FPE_STORE, Object.keys(s).length ? s : null);
+  }
+  return true;
 }
 
 // ── drawer ───────────────────────────────────────────────────────────────────
@@ -1330,7 +1671,11 @@ function cdslVWire(el) {
     else if (b.dataset.cdsl === 'reset') cdslVReset();
     else if (b.dataset.cdsl === 'tracker') switchExchange('broker:cdsl');
     else if (b.dataset.cdsl === 'csv') cdslVDownloadPl();
+    else if (b.dataset.cdsl === 'val-reset') { cdslWStoreSet(CDSL_W_FPE_STORE, null); cdslVRenderTab('val'); cdslVDraw('val'); }
+    else if (b.dataset.cdsl === 'tp-w-reset') { cdslWStoreSet(CDSL_W_TW_STORE, null); cdslVRenderTab('val'); cdslVDraw('val'); }
+    else if (b.dataset.cdsl === 'tp-sd-reset') { cdslWStoreSet(CDSL_W_SD_STORE, null); cdslVRenderTab('val'); cdslVDraw('val'); }
   });
+  el.addEventListener('change', e => { if (cdslWOnInput(e.target)) { cdslVRenderTab('val'); cdslVDraw('val'); } });
   el.addEventListener('toggle', e => { const d = e.target; if (d.dataset && d.dataset.cdslDet) CDSL_V.open[d.dataset.cdslDet] = d.open; }, true);
 }
 function cdslVRenderTab(tab) {
@@ -1359,7 +1704,7 @@ registerBrokerView({
   id: CDSL_V_ID,
   label: 'CDSL model',
   tabs: CDSL_V_TABS,
-  titles: { aic: 'CDSL model: annual issuer charges (AIC)', txn: 'CDSL model: transaction income', ipo: 'CDSL model: IPO and corporate action income', cas: 'CDSL model: CAS and other income', costs: 'CDSL model: cost drivers', pl: 'CDSL model: consolidated P&L', val: 'CDSL model: valuation' },
+  titles: { aic: 'CDSL model: annual issuer charges (AIC)', txn: 'CDSL model: transaction income', ipo: 'CDSL model: IPO and corporate action income', cas: 'CDSL model: CAS and other income', costs: 'CDSL model: cost drivers', pl: 'Consol P&L · CDSL', val: 'Valuation · CDSL' },
   load: owns => cdslVLoad(owns),
   build: cdslVRender,
   onShow: tab => cdslVDraw(tab),
