@@ -149,7 +149,7 @@ process.stdout.write(JSON.stringify(o));
         lines = json.loads((RUN / "model_lines.json").read_text())
         pub = {(r["period_key"], r["line"]): r["value"] for r in lines}
         self.assertEqual(out["txn"], [pub[(f"FY 20{fy[2:]}", "r24")] for fy in ["FY27", "FY28", "FY29", "FY30"]])
-        self.assertIn("Method 2", out["html0"])
+        self.assertIn("BO-accounts method", out["html0"])
         self.assertNotIn("Scenario active", out["html0"])
         self.assertEqual(out["changes"], 14)
         self.assertLess(out["scAic28"], out["baseAic28"])
@@ -229,18 +229,19 @@ process.stdout.write(JSON.stringify(o));
         out = node("""
 await T.cdslVLoad();
 const o = { ok: T.S.ok, keys: Object.keys(T.S.ev) };
-o.html = { aic: T.cdslVBuildAic(), txn: T.cdslVBuildTxn(), ipo: T.cdslVBuildIpo(), cas: T.cdslVBuildCas(), costs: T.cdslVBuildCosts() };
+const aicAll = () => { const h = ['sum', 'drv', 'evd', 'app'].map(v => { T.S.aicView = v; return T.cdslVBuildAic(); }).join(''); T.S.aicView = 'sum'; return h; };
+o.html = { aic: aicAll(), txn: T.cdslVBuildTxn(), ipo: T.cdslVBuildIpo(), cas: T.cdslVBuildCas(), costs: T.cdslVBuildCosts() };
 const gone = ['m1_index_choice', 'm1_up_down', 'm1_organic_vs_new', 'm1_implied_folios_monthly', 'm2_bo_monthly', 'm2_active_accounts', 'txn_backtest', 'ipo_counts_monthly', 'ipo_counts_annual',
   'ipo_tariff', 'ipo_appetite_misses', 'cas_ar_history', 'costs_ar_evidence', 'costs_history', 'costs_deck_ar_map', 'costs_commentary'];
 gone.forEach(k => { delete T.S.ev[k]; });
-o.bare = { aic: T.cdslVBuildAic(), txn: T.cdslVBuildTxn(), ipo: T.cdslVBuildIpo(), cas: T.cdslVBuildCas(), costs: T.cdslVBuildCosts() };
+o.bare = { aic: aicAll(), txn: T.cdslVBuildTxn(), ipo: T.cdslVBuildIpo(), cas: T.cdslVBuildCas(), costs: T.cdslVBuildCosts() };
 process.stdout.write(JSON.stringify(o));
 """)
         self.assertTrue(out["ok"])
         ev = {e["chart_key"]: e["payload"] for e in json.loads((RUN / "evidence.json").read_text())}
         h = out["html"]
         for tab, needles in (
-            ("aic", ["Why the Nifty 500, 12 months to the prior quarter-end", "Holder growth follows the trailing Nifty 500 return", "Holder growth in up quarters vs down quarters", "Organic vs new-listing holder growth", "Monthly cross-check: implied folios per CDSL account",
+            ("aic", ["2 · Why the Nifty 500, and why 12 months lagged", "1 · Holders follow the Nifty 500 with a lag", "AIC by bill year", "Sensitivity: FY29E / FY30E AIC", "3 · Has it worked?", "Holder growth in up quarters vs down quarters", "Organic vs new-listing holder growth", "Monthly cross-check: implied folios per CDSL account",
                      "CDSL BO accounts, monthly", "Why active accounts were rejected", "[SOURCE NEEDED: AB"]),
             ("txn", ["Back-test: cash trades", "Revenue per trade"]),
             ("ipo", ["Misses vs the fit, and retail appetite", "Main-board IPOs by month", "Main-board IPOs a year, FY14 to FY27 to date", "CDSL tariff behind the per-IPO income", "[SOURCE NEEDED: SEBI Handbook"]),
