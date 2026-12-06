@@ -225,7 +225,7 @@ process.stdout.write(JSON.stringify(o));
 await T.cdslVLoad();
 const o = { ok: T.S.ok, keys: Object.keys(T.S.ev) };
 o.html = { aic: T.cdslVBuildAic(), txn: T.cdslVBuildTxn(), ipo: T.cdslVBuildIpo(), cas: T.cdslVBuildCas(), costs: T.cdslVBuildCosts() };
-const gone = ['m1_up_down', 'm1_organic_vs_new', 'm1_implied_folios_monthly', 'm2_bo_monthly', 'm2_active_accounts', 'txn_backtest', 'ipo_counts_monthly', 'ipo_counts_annual',
+const gone = ['m1_index_choice', 'm1_up_down', 'm1_organic_vs_new', 'm1_implied_folios_monthly', 'm2_bo_monthly', 'm2_active_accounts', 'txn_backtest', 'ipo_counts_monthly', 'ipo_counts_annual',
   'ipo_tariff', 'ipo_appetite_misses', 'cas_ar_history', 'costs_ar_evidence', 'costs_history', 'costs_deck_ar_map', 'costs_commentary'];
 gone.forEach(k => { delete T.S.ev[k]; });
 o.bare = { aic: T.cdslVBuildAic(), txn: T.cdslVBuildTxn(), ipo: T.cdslVBuildIpo(), cas: T.cdslVBuildCas(), costs: T.cdslVBuildCosts() };
@@ -235,7 +235,7 @@ process.stdout.write(JSON.stringify(o));
         ev = {e["chart_key"]: e["payload"] for e in json.loads((RUN / "evidence.json").read_text())}
         h = out["html"]
         for tab, needles in (
-            ("aic", ["Holder growth in up quarters vs down quarters", "Organic vs new-listing holder growth", "Monthly cross-check: implied folios per CDSL account",
+            ("aic", ["Why the Nifty 500, 12 months to the prior quarter-end", "Holder growth follows the trailing Nifty 500 return", "Holder growth in up quarters vs down quarters", "Organic vs new-listing holder growth", "Monthly cross-check: implied folios per CDSL account",
                      "CDSL BO accounts, monthly", "Why active accounts were rejected", "[SOURCE NEEDED: AB"]),
             ("txn", ["Back-test: cash trades", "Revenue per trade"]),
             ("ipo", ["Misses vs the fit, and retail appetite", "Main-board IPOs by month", "Main-board IPOs a year, FY14 to FY27 to date", "CDSL tariff behind the per-IPO income", "[SOURCE NEEDED: SEBI Handbook"]),
