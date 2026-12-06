@@ -184,3 +184,10 @@
 @media (min-width: 1024px) { .cdsl-w .cdsl-src-g { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); } }
 .cdsl-w .cdsl-src-g p { margin: 4px 0 0; }
 .cdsl-w .cdsl-wnote { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 12px 12px; font-size: 12px; color: var(--w-muted); }
+/* AIC tab, simplified (Summary | Drivers | Evidence | Appendix): wealth format; the Appendix keeps the rx panels */
+.cdsl-w .cdsl-head { font-size: 15px; line-height: 1.55; margin: 0; max-width: 72rem; }
+.cdsl-w .cdsl-head b { font-weight: 600; }
+.cdsl-w .cdsl-grid2.pad { gap: 16px; }
+.cdsl-w .cdsl-app { display: flex; flex-direction: column; gap: 12px; background: transparent; }
+.cdsl-w .cdsl-app .rx-panel { border-radius: 0; }
+.cdsl-w .cdsl-app tr.cdsl-tags { display: none; }

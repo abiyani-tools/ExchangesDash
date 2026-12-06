@@ -74,7 +74,7 @@ const CDSL_V_FIELDS = [
   { key: 'v2_impairment_pct_oprev', label: 'Bad debt, share of operating revenue', unit: '%', scale: 100, step: 0.1, dp: 2, group: 'v2' },
 ];
 const CDSL_V_COST_MODES = [['v2', 'Driver model v2'], ['workbook', 'Workbook']];
-const CDSL_V_AIC_SOURCES = [['m1', 'M1'], ['m2', 'M2'], ['avg', 'Average']];
+const CDSL_V_AIC_SOURCES = [['m1', 'Market holders'], ['m2', 'BO accounts'], ['avg', 'Average']];
 const CDSL_V_K_CHOICES = [['last', 'Last'], ['mean4', '4-yr mean'], ['trend', 'Trend']];
 const CDSL_V_NIFTY_PRESETS = [['ab', 'AB view'], ['flat', 'Flat (0 %)'], ['up5', '+5 % a quarter'], ['dn3', '−3 % ×4, then +3 %']];
 
@@ -83,7 +83,7 @@ const CDSL_V_NIFTY_PRESETS = [['ab', 'AB view'], ['flat', 'Flat (0 %)'], ['up5',
 let CDSL_V = null;
 function cdslVFresh() {
   return { lines: [], ev: {}, doc: null, run: null, model: null, base: {}, baseRun: null, baseSwitches: {}, defLevers: {}, ok: false, reason: '',
-    val: null, valWin: '3Y', valFrom: '', valTo: '', scen: { levers: {}, switches: {} }, sc: null, scErr: '', m2cache: {}, open: {}, draw: {}, plView: 'a', v2ev: null, pubV2: false, wbCache: {} };
+    val: null, valWin: '3Y', valFrom: '', valTo: '', scen: { levers: {}, switches: {} }, sc: null, scErr: '', m2cache: {}, open: {}, draw: {}, plView: 'a', aicView: 'sum', aicSens: null, v2ev: null, pubV2: false, wbCache: {} };
 }
 
 // ── data ─────────────────────────────────────────────────────────────────────
@@ -331,27 +331,6 @@ function cdslVLine(label, data, color, extra = {}) {
 function cdslVDash(from) { return { segment: { borderDash: c => c.p0DataIndex >= from ? [5, 4] : undefined } }; }
 
 // ── tab 1: AIC ───────────────────────────────────────────────────────────────
-function cdslVAicKpis() {
-  const cards = CDSL_V_FYS.map(fy => {
-    // headline = AIC income in the P&L (9_PL_Model row 23, FY sum; AB 4 Dec 2026: FY27 = 515.0, not the 514.0 bill)
-    const v = cdslVG('s', 23, fy), vb = cdslVG('b', 23, fy), prev = cdslVG('s', 23, cdslVPrevFy(fy)), m1 = cdslVM1('s', fy);
-    const bill = Math.abs(m1.aic - v) > 0.05 ? ` · bill ${cdslVNum(m1.aic, 1)} (H1 × 2)` : '';
-    return cdslVKpi(`${fy} AIC, ₹ Cr`, v, vb, `${rxSignedPct(cdslVYoy(v, prev))} YoY · ${cdslVNum(m1.folios, 2)} Cr billed folios${bill}`);
-  });
-  return rxKpis(cards, 'Annual issuer charges in the P&L');
-}
-function cdslVAicRows() {
-  const m1 = (mode, fy) => cdslVM1(mode, fy);
-  return [
-    { label: 'Average holders of the previous FY, Cr', d: 2, get: (p, m) => cdslVG(m, 15, 'Q4' + cdslVPrevFy(p)) },
-    { label: 'CDSL share of holders', pct: true, d: 2, get: (p, m) => cdslVLev(m, 'share') },
-    { label: 'k (folios per holder held by CDSL)', d: 4, get: (p, m) => cdslVG(m, 21, 'Q4' + p) },
-    { label: 'Billed folios, Cr', d: 2, get: (p, m) => m1(m, p).folios },
-    { label: 'Folios × ₹ per folio', d: 1, get: (p, m) => m1(m, p).folios * cdslVLev(m, 'tariff') },
-    { label: 'Residual', d: 1, get: (p, m) => cdslVLev(m, 'residual') },
-    { label: '<b>AIC</b>', d: 1, get: (p, m) => m1(m, p).aic },
-  ];
-}
 function cdslVAicChainQ() {
   const act = CDSL_V_ALL_Q.map(q => cdslVG('b', 11, q));
   const holders = CDSL_V_ALL_Q.map(q => cdslVG('b', 13, q));
@@ -372,23 +351,6 @@ function cdslVAicBillYears() { return ['FY25', 'FY26', 'FY27', 'FY28', 'FY29', '
 function cdslVAvgHoldersFor(mode, fy) {   // bill FY → average holders of the previous FY (Cr)
   const rows = (CDSL_V.ev.m1_k_by_year || {}).rows || [], hit = rows.find(r => r.avg_fy === cdslVPrevFy(fy));
   return cdslVYearNum(fy) <= 26 ? (hit ? hit.avg_holders_cr : null) : cdslVG(mode, 15, 'Q4' + cdslVPrevFy(fy));
-}
-function cdslVAicChainFy() {
-  const yrs = cdslVAicBillYears(), sc = CDSL_V.sc;
-  const actual = fy => cdslVYearNum(fy) <= 27;
-  const bar = (label, vals, color) => ({ type: 'bar', label, data: vals, backgroundColor: color, borderWidth: 0, yAxisID: 'y', order: 2 });
-  const ds = [bar('Average holders, previous FY (Cr)', yrs.map(fy => cdslVAvgHoldersFor('b', fy)), RX.light),
-    bar('Billed folios (Cr)', yrs.map(fy => cdslVM1('b', fy).folios), RX.model),
-    cdslVLine('AIC (₹ Cr, right)', yrs.map(fy => cdslVM1('b', fy).aic), RX.rev, { yAxisID: 'y1', pointRadius: 3, order: 1 })];
-  if (sc) {
-    ds.push(cdslVLine('Billed folios, scenario', yrs.map(fy => actual(fy) ? null : cdslVM1('s', fy).folios), RX.ink, { yAxisID: 'y', borderDash: [4, 3], pointRadius: 4 }));
-    ds.push(cdslVLine('AIC, scenario', yrs.map(fy => actual(fy) ? null : cdslVM1('s', fy).aic), RX.rev, { yAxisID: 'y1', borderDash: [4, 3], pointRadius: 4 }));
-  }
-  rxChart('brk-cdsl-aic-chainfy', 'cdsl-cv-aic-chainfy', 300, { data: { labels: yrs.map(fy => `${fy} bill`), datasets: ds },
-    options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, scales: {
-      y: { position: 'left', title: { display: true, text: 'Cr' }, beginAtZero: true },
-      y1: { position: 'right', title: { display: true, text: '₹ Cr' }, grid: { drawOnChartArea: false }, beginAtZero: true },
-      x: { grid: { display: false } } } } });
 }
 function cdslVAicRegression() {
   const e = CDSL_V.ev.m1_regression;
@@ -442,37 +404,178 @@ function cdslVBacktestRows(rows) {
   return rows.map(r => `<tr><td class="rx-l">${r.bill_fy}</td><td>${cdslVNum(r.pred_folios, 2)}</td><td>${cdslVNum(r.actual_folios, 2)}</td><td>${cdslVPct(r.folio_error)}</td>
     <td>${cdslVNum(r.pred_aic, 1)}</td><td>${cdslVNum(r.reported_aic, 1)}</td><td>${cdslVPct(r.aic_error)}</td></tr>`).join('');
 }
-function cdslVAicEvidence() {
-  const ev = CDSL_V.ev, reg = ev.m1_regression, cor = ev.m1_correlations, kby = ev.m1_k_by_year, bt = ev.m1_backtest, tk = ev.m1_trended_k, m2b = ev.m2_backtest, m2k = ev.m2_k_by_year;
-  const panels = [];
-  if (reg) panels.push(rxPanel({ title: 'Nifty 500 return vs next-quarter holder growth', meta: `a ${cdslVPct(reg.a, 2)} · b ${fmtNum(reg.b, 3)} · R² ${fmtNum(reg.r2, 2)} · n ${reg.n}`,
-    body: `${rxCanvas('cdsl-cv-aic-reg')}${rxLegend([{ label: 'Quarter', color: RX.model, kind: 'dot' }, { label: 'Fit: a + b × return', color: RX.ink, kind: 'line' }])}`,
-    foot: cdslVFoot([], ['m1_regression']), how: cdslVHow('Each dot is a quarter: the Nifty 500 return over the four quarters to the <b>prior</b> quarter-end (x) and market-wide holder growth in the quarter (y). The line is the least-squares fit the engine publishes; the projection grows holders by a + b × that return.') }));
-  if (reg) panels.push(rxPanel({ title: 'Holder growth follows the trailing Nifty 500 return', meta: `same ${reg.n} quarters, over time`,
-    body: `${rxCanvas('cdsl-cv-aic-regts')}${rxLegend([{ label: 'Holder growth QoQ', color: RX.model }, { label: 'Nifty 500, 12 months to prior quarter-end', color: RX.rev, kind: 'line' }])}
-      <p class="rx-chart-note">The same points as the scatter above, in time order: holder growth follows the 12-month return with a one-quarter lag.</p>`,
-    foot: cdslVFoot([], ['m1_regression']) }));
-  const ic = ev.m1_index_choice;
-  if (ic) panels.push(rxPanel({ title: 'Why the Nifty 500, 12 months to the prior quarter-end', meta: escHtml(ic.y_label), body: `<div class="rx-scroll"><table class="rx-table"><thead><tr><th class="rx-l">Driver of holder growth QoQ</th><th>Correlation</th><th>R²</th><th>Quarters</th><th>Cells</th></tr></thead><tbody>
-    ${ic.rows.map(r => `<tr><td class="rx-l cdsl-wrap-cell">${r.used ? '<b>' : ''}${escHtml(r.label)}${r.used ? '</b>' : ''}</td><td>${fmtNum(r.correlation, 2)}</td><td>${fmtNum(r.r2, 2)}</td><td>${r.n}</td><td>${escHtml(r.cells)}</td></tr>`).join('')}
-    ${(ic.annual || []).map(r => `<tr><td class="rx-l cdsl-wrap-cell">Annual check (FY organic growth): ${escHtml(r.label)}</td><td>${fmtNum(r.correlation, 2)}</td><td>${fmtNum(r.correlation * r.correlation, 2)}</td><td>9</td><td>${escHtml(r.cells)}</td></tr>`).join('')}</tbody></table></div>
-    <p class="rx-foot">${escHtml(ic.note || '')}</p>`, foot: cdslVFoot([], ['m1_index_choice']) }));
-  if (cor) panels.push(rxPanel({ title: 'Correlations', meta: 'cached workbook values, evidence only', body: `<div class="rx-scroll"><table class="rx-table"><thead><tr><th class="rx-l">Pair</th><th>Correlation</th><th>Cell</th></tr></thead><tbody>
-    ${cor.rows.map(r => `<tr><td class="rx-l cdsl-wrap-cell">${escHtml(r.label)}</td><td>${fmtNum(r.value, 2)}</td><td>${escHtml(r.cell)}</td></tr>`).join('')}</tbody></table></div>`, foot: cdslVFoot([], ['m1_correlations']) }));
-  if (kby) panels.push(rxPanel({ title: 'm and k by year', meta: `k grew ${cdslVPct(kby.k_growth_last, 2)} in the last year`, body: `<div class="rx-scroll"><table class="rx-table"><thead><tr><th class="rx-l">Average of</th><th>Avg holders, Cr</th><th>Billed folios, Cr</th><th>m (folios ÷ holders)</th><th>CDSL share</th><th>k (m ÷ share)</th></tr></thead><tbody>
-    ${kby.rows.map(r => `<tr><td class="rx-l">${r.avg_fy}</td><td>${cdslVNum(r.avg_holders_cr, 2)}</td><td>${cdslVNum(r.billed_folios_cr, 2)}</td><td>${r.m == null ? '—' : fmtNum(r.m, 4)}</td><td>${cdslVPct(r.share, 2)}</td><td>${r.k == null ? '—' : fmtNum(r.k, 4)}</td></tr>`).join('')}</tbody></table></div>
-    <p class="rx-foot">${escHtml(kby.note || '')}</p>`, foot: cdslVFoot([], ['m1_k_by_year']) }));
-  if (bt) panels.push(rxPanel({ title: 'Walk-forward back-test, Method 1', meta: `mean absolute error ${cdslVPct(bt.mae_folios)} on folios, ${cdslVPct(bt.mae_aic)} on AIC`, body: `<div class="rx-scroll"><table class="rx-table"><thead><tr><th class="rx-l">Bill</th><th>Predicted folios, Cr</th><th>Actual, Cr</th><th>Error</th><th>Predicted AIC</th><th>Reported AIC</th><th>Error</th></tr></thead><tbody>${cdslVBacktestRows(bt.rows)}</tbody></table></div>
-    <p class="rx-foot">${escHtml(bt.note || '')}</p>
-    ${tk ? `<div class="rx-table-cap">Trended k: <code>${escHtml(tk.rule)}</code></div><div class="rx-scroll"><table class="rx-table"><thead><tr><th class="rx-l">Bill</th><th>Predicted folios, Cr</th><th>Actual, Cr</th><th>Error</th></tr></thead><tbody>
-    ${tk.rows.map(r => `<tr><td class="rx-l">${r.bill_fy}</td><td>${cdslVNum(r.pred_folios, 2)}</td><td>${cdslVNum(r.actual_folios, 2)}</td><td>${cdslVPct(r.error)}</td></tr>`).join('')}</tbody></table></div>` : ''}`,
-    foot: cdslVFoot([], ['m1_backtest', 'm1_trended_k']) }));
+// ── AIC, simplified for the CIO (AB, 6 Dec 2026): four views in the wealth dashboard's format.
+// Summary = one bill-year table and one sentence; Drivers = levers, the quarterly chain and a sensitivity grid; Evidence = the
+// three panels behind the growth equation; Appendix = everything else (BO-accounts method, extra checks, methodology).
+const CDSL_V_AIC_VIEWS = [['sum', 'Summary'], ['drv', 'Drivers'], ['evd', 'Evidence'], ['app', 'Appendix']];
+const CDSL_V_AIC_ACT = ['FY25', 'FY26', 'FY27'], CDSL_V_AIC_EST = ['FY28', 'FY29', 'FY30'];
+function cdslVAicMode(fy) { return CDSL_V_AIC_EST.includes(fy) ? 's' : 'b'; }   // a bill already raised is actual
+function cdslVAicSrc(fy, what) { return `${CDSL_V_AIC_EST.includes(fy) ? (CDSL_V.sc ? 'Scenario: your inputs, engine mirror' : `Estimate: published run ${CDSL_V.run.as_of}`) : `Actual bill: published run ${CDSL_V.run.as_of}`}, ${what}`; }
+// Nifty 500 return over a holder year: the four QoQ returns compounded (9_PL_Model row 10 from Q1 FY25; 8a col O before)
+function cdslVAicN500Fy(hy, mode) {
+  const qs = cdslVQuarters(hy);
+  let r = qs.map(q => cdslVG(mode, 10, q));
+  if (r.some(v => v == null)) {
+    const yr = 2000 + cdslVYearNum(hy), lab = [`Jun-${yr - 1}`, `Sep-${yr - 1}`, `Dec-${yr - 1}`, `Mar-${yr}`];
+    const ud = ((CDSL_V.ev.m1_up_down || {}).quarters || []);
+    r = lab.map(l => { const h = ud.find(x => x.quarter === l); return h ? h.n500_qoq : null; });
+  }
+  return r.some(v => v == null) ? null : r.reduce((a, x) => a * (1 + x), 1) - 1;
+}
+function cdslVAicShare(hy, mode) {   // CDSL share of the holder year: calibrated years from 6_Method2, then the lever
+  const k = ((CDSL_V.ev.m1_k_by_year || {}).rows || []).find(r => r.avg_fy === hy);
+  return k && cdslVYearNum(hy) <= 27 ? k.share : cdslVLev(mode, 'share');
+}
+// The bill-year chain: { label, cls, fmt, get(fy) → { v, src } }
+function cdslVAicChain() {
+  const P = cdslVPrevFy, M = cdslVAicMode, cr = (v, d) => cdslWCr(v, d), pct = v => cdslWPct(v, 1);
+  const val = (fy, v, what) => ({ v, src: cdslVAicSrc(fy, what) });
+  return [
+    { group: 'Market: the holder year (the FY before the bill)' },
+    { label: 'Nifty 500 return over the holder year', fmt: pct, noGrowth: true, get: fy => val(fy, cdslVAicN500Fy(P(fy), M(fy)), `${P(fy)}: four quarterly Nifty 500 returns compounded (9_PL_Model row 10; 8a col O before FY25)`) },
+    { label: 'Average market holders, Cr', fmt: v => cr(v, 2), get: fy => val(fy, cdslVAvgHoldersFor(M(fy), fy), `average holders of ${P(fy)}: (½ opening March + Jun + Sep + Dec + ½ closing March) ÷ 4 (6_Method2 row 13; 9_PL_Model row 15)`) },
+    { group: 'Bill: billed folios × ₹ per folio + residual' },
+    { label: '× CDSL share of demat accounts', fmt: pct, noGrowth: true, get: fy => val(fy, cdslVAicShare(P(fy), M(fy)), `CDSL ÷ (CDSL + NSDL) accounts, ${P(fy)} average (5_CDSL_Share; lever from FY28)`) },
+    { label: '× k (folios per CDSL holder)', fmt: v => cdslWCr(v, 3), noGrowth: true, get: fy => val(fy, cdslVG(M(fy), 21, 'Q4' + fy), 'billed folios ÷ (holders × share): calibrated to FY27, then FY26 k × (1 + k growth) a year (9_PL_Model row 21)') },
+    { label: '= Billed folios, Cr', fmt: v => cr(v, 2), strong: true, get: fy => val(fy, cdslVM1(M(fy), fy).folios, 'holders × share × k; FY25–FY27 disclosed by CDSL (9_PL_Model row 17)') },
+    { label: '× ₹ per folio', fmt: v => cr(v, 0), noGrowth: true, get: fy => val(fy, cdslVLev(M(fy), 'tariff'), 'SEBI tariff, unchanged since FY16') },
+    { label: '+ Residual, ₹ Cr', fmt: v => cr(v, 0), noGrowth: true, get: fy => val(fy, cdslVG(M(fy), 19, 'Q4' + fy), 'reported AIC − folios × ₹ 11: slab minimums, unlisted issuers (9_PL_Model row 19; held at FY27)') },
+    { label: '= AIC for the bill year, ₹ Cr', fmt: v => cr(v, 0), strong: true, tot: true, get: fy => val(fy, cdslVM1(M(fy), fy).aic, 'folios × ₹ per folio + residual; FY27 = H1 × 2 (9_PL_Model row 20)') },
+    { label: 'AIC booked in the P&L, ₹ Cr', fmt: v => cr(v, 0), memo: true, get: fy => val(fy, cdslVG(M(fy), 23, fy), 'the four quarters of row 23 (a quarter of the bill each quarter)') },
+  ];
+}
+function cdslVAicSumTable() {
+  const act = CDSL_V_AIC_ACT, est = CDSL_V_AIC_EST, lastA = act[act.length - 1], lastE = est[est.length - 1], cols = act.length + est.length + 3;
+  const thead = `<tr><th class="th l stick">Bill year</th>${act.map(y => `<th class="th">${y}</th>`).join('')}<th class="th">YoY (${lastA})</th>${est.map(y => `<th class="th est">${y}E</th>`).join('')}<th class="th">${lastA}–${lastE.slice(2)}E CAGR</th></tr>`;
+  const body = cdslVAicChain().map(r => {
+    if (r.group) return `<tr class="grp"><td colspan="${cols}">${r.group}</td></tr>`;
+    const c = {}, at = y => (c[y] = c[y] || r.get(y));
+    const g = (a, b, n, what) => {
+      if (r.noGrowth) return '<td class="td num mut">—</td>';
+      const x = at(a).v, y = at(b).v, v = cdslWOk(x) && cdslWOk(y) && x > 0 && y > 0 ? Math.pow(y / x, 1 / n) - 1 : null;
+      return `<td class="td num ${v == null || r.memo ? 'mut' : v > 0 ? 'up' : 'dn'}">${cdslWNum(cdslWSgn(v), what)}</td>`;
+    };
+    const V = (y, fc) => `<td class="td num${fc ? ' fc' : ''}">${cdslWNum(r.fmt(at(y).v), at(y).src)}</td>`;
+    return `<tr class="${r.memo ? 'memo' : ''}${r.strong ? ' strong' : ''}${r.tot ? ' tot' : ''}"><td class="td stick">${r.label}</td>${act.map(y => V(y, false)).join('')}${g('FY26', lastA, 1, `${lastA} ÷ FY26 − 1`)}${est.map(y => V(y, true)).join('')}${g(lastA, lastE, est.length, `(${lastE} ÷ ${lastA})^(1/${est.length}) − 1`)}</tr>`;
+  }).join('');
+  return `<div class="cdsl-scroll"><table class="cdsl-wt"><thead>${thead}</thead><tbody>${body}</tbody></table></div>`;
+}
+function cdslVAicHeadline() {
+  const a27 = cdslVM1('b', 'FY27').aic, a28 = cdslVM1('s', 'FY28'), a30 = cdslVM1('s', 'FY30').aic;
+  const cagr = cdslWOk(a27) && cdslWOk(a30) ? Math.pow(a30 / a27, 1 / 3) - 1 : null;
+  return `<p class="cdsl-head"><b>FY28E AIC ₹ ${cdslWCr(a28.aic, 0)} Cr</b> (${cdslWSgn(cdslVYoy(a28.aic, a27))} on the FY27 bill of ₹ ${cdslWCr(a27, 0)} Cr) on ${cdslWCr(a28.folios, 1)} Cr billed folios; <b>FY30E ₹ ${cdslWCr(a30, 0)} Cr</b>, ${cdslWSgn(cagr)} a year.
+    Billed folios follow market holders, and holders follow the Nifty 500 with a lag (Evidence); k, the folios per CDSL holder, is the main swing factor (Drivers).</p>`;
+}
+function cdslVAicCrossCheck() {
+  if (!CDSL_V.ok) return '';
+  const m2 = cdslVM2('s'), cells = CDSL_V_AIC_EST.map(fy => { const a = m2[fy].aic, b = cdslVM1('s', fy).aic; return `${fy}E ₹ ${cdslWCr(a, 0)} Cr (${cdslWSgn(cdslVYoy(a, b))} vs the table)`; });
+  return `<p class="cdsl-ties"><b>Cross-check, BO-accounts method</b> (average CDSL BO accounts × folios per account, Appendix): ${cells.join(' · ')}. The P&L uses the ${{ m1: 'market-holders method (this table)', m2: 'BO-accounts method', avg: 'average of the two methods' }[cdslVSwitch('aic_source')] || 'market-holders method'}.</p>`;
+}
+function cdslVAicSummary() {
+  return cdslVAicHeadline() + cdslWSection('AIC by bill year', '₹ Cr unless stated · a bill is raised in April on the previous FY\'s holders · estimates shaded',
+    cdslVAicSumTable() + cdslWFoot(`${cdslWTag('Actual')} FY25–FY27: bills CDSL disclosed (FY27 AIC = H1 × 2). ${cdslWTag('Estimate', 'info')} FY28E–FY30E: the published run of ${escHtml(rxDate(CDSL_V.run.as_of))}${CDSL_V.sc ? ', replaced by the open scenario' : ''}. Hover any number for its source.`))
+    + cdslVAicCrossCheck();
+}
+// Drivers: the inputs, the quarterly chain, and a sensitivity grid on the published inputs
+function cdslVAicKg3() {
+  const r = ((CDSL_V.ev.m1_k_by_year || {}).rows || []), k = fy => (r.find(x => x.avg_fy === fy) || {}).k;
+  return cdslWOk(k('FY26')) && cdslWOk(k('FY23')) ? Math.pow(k('FY26') / k('FY23'), 1 / 3) - 1 : null;
+}
+function cdslVAicLevers() {
+  const S = CDSL_V, L = S.defLevers, sc = S.sc, nv = m => cdslVLev(m, 'nifty_view'), qs = Object.keys(L.nifty_view);
+  const avg = (m, sel) => { const v = nv(m), x = qs.filter(sel).map(q => v[q]); return x.reduce((a, b) => a + b, 0) / x.length; };
+  const rows = [
+    ['Nifty 500 view, Q3 FY27–Q4 FY28', m => cdslWPct(avg(m, q => cdslVYearNum(q.slice(-4)) <= 28), 2) + ' a quarter', 'Sets the 12-month return that drives holder growth; the biggest lever from the FY29 bill'],
+    ['Nifty 500 view, FY29–FY30', m => cdslWPct(avg(m, q => cdslVYearNum(q.slice(-4)) > 28), 2) + ' a quarter', 'Same, later years'],
+    ['a: holder growth with a flat market', m => cdslWPct(cdslVLev(m, 'a'), 2) + ' a quarter', `Fitted, Mar-22 to Sep-26 (R² ${fmtNum(L.r2, 2)}, ${L.n_regression_points} quarters)`],
+    ['b: extra growth per 1.00 of 12-month return', m => fmtNum(cdslVLev(m, 'b'), 3), 'So +10% on the Nifty 500 adds about ' + cdslWPct(L.b * 0.1, 1) + ' a quarter'],
+    ['CDSL share of demat accounts', m => cdslWPct(cdslVLev(m, 'share'), 1), 'FY27 to date, held flat'],
+    ['k growth a year (from the FY28 bill)', m => cdslWPct(cdslVLev(m, 'k_growth'), 1), `Last year's rise in k; the 3-year average is ${cdslWPct(cdslVAicKg3(), 1)}`],
+    ['Residual, ₹ Cr a year', m => cdslWCr(cdslVLev(m, 'residual'), 0), 'Held at the FY27 run-rate'],
+    ['₹ per folio', m => cdslWCr(cdslVLev(m, 'tariff'), 0), 'SEBI tariff'],
+  ];
+  const body = rows.map(([l, f, w]) => { const b = f('b'), s = sc ? f('s') : b; return `<tr><td class="td stick">${l}</td><td class="td num">${b}</td>${sc ? `<td class="td num${s !== b ? ' cell-unfav' : ''}">${s}</td>` : ''}<td class="td wrap mut">${w}</td></tr>`; }).join('');
+  return `<div class="cdsl-scroll"><table class="cdsl-wt"><thead><tr><th class="th l stick">Input</th><th class="th">Published</th>${sc ? '<th class="th est">Scenario</th>' : ''}<th class="th l">What it does</th></tr></thead><tbody>${body}</tbody></table></div>`;
+}
+const CDSL_V_AIC_SENS_NIFTY = [['flat', 'Flat (0% a quarter)'], ['ab', 'Published view'], ['up5', '+5% a quarter'], ['dn3', '−3% ×4, then +3%']];
+function cdslVAicSens() {
+  const S = CDSL_V;
+  if (!S.ok) return '<p class="cdsl-winfo warn">The grid needs the engine mirror, which differs from the published run.</p>';
+  const kg = [[0, 'k flat'], [cdslVAicKg3(), 'k, 3-yr avg'], [S.defLevers.k_growth, 'k, last year']].filter(x => cdslWOk(x[0]));
+  S.aicSens = S.aicSens || {};
+  const cell = (nk, g) => {
+    const key = `${nk}|${g}`;
+    if (!S.aicSens[key]) { const r = cdslModelRun(S.model, { k_growth: g, nifty_view: cdslVNiftyPreset(nk) }, Object.assign({}, S.baseSwitches, { aic_source: 'm1' }), S.v2ev); S.aicSens[key] = { f29: r.rows[20].Q4FY29, f30: r.rows[20].Q4FY30 }; }
+    return S.aicSens[key];
+  };
+  const pub = cell('ab', S.defLevers.k_growth);
+  const body = CDSL_V_AIC_SENS_NIFTY.map(([nk, nl]) => `<tr><td class="td stick">${nl}</td>${kg.map(([g]) => {
+    const c = cell(nk, g), base = nk === 'ab' && g === S.defLevers.k_growth;
+    return `<td class="td num${base ? ' b' : ''}">${cdslWNum(`${cdslWCr(c.f29, 0)} / ${cdslWCr(c.f30, 0)}`, `FY29E / FY30E AIC, ₹ Cr: published inputs with this Nifty view and k growth ${cdslWPct(g, 2)} (engine mirror). Published: ${cdslWCr(pub.f29, 0)} / ${cdslWCr(pub.f30, 0)}`)}</td>`;
+  }).join('')}</tr>`).join('');
+  return `<div class="cdsl-scroll"><table class="cdsl-wt"><thead><tr><th class="th l stick">Nifty 500 view</th>${kg.map(([g, l]) => `<th class="th">${l} (${cdslWPct(g, 1)})</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></div>`;
+}
+function cdslVAicDrivers() {
+  return cdslWSection('Inputs behind the projection', 'change them with Inputs (top right); every tab then shows the scenario', cdslVAicLevers())
+    + cdslWSection('Sensitivity: FY29E / FY30E AIC, ₹ Cr', 'published inputs, one change at a time · bold = published', cdslVAicSens()
+      + cdslWFoot('The FY28 bill is set by FY27 holders, already half reported, so it barely moves; the Nifty view and k matter from the FY29 bill. Each cell re-runs the engine mirror with that Nifty view and k growth.'))
+    + cdslWSection('Nifty 500 → market holders, by quarter', 'dashed from Q3 FY27: the view, not reported', `<div class="cdsl-scroll pad">${rxCanvas('cdsl-cv-aic-chainq')}${rxLegend([{ label: 'Nifty 500 (left)', color: RX.grey, kind: 'line' }, { label: 'Market holders, Cr (right)', color: RX.model, kind: 'line' }].concat(CDSL_V.sc ? [{ label: 'Scenario', color: RX.rev, kind: 'line' }] : []))}</div>` + cdslWFoot(cdslVFoot([11, 13])));
+}
+// Evidence: the three panels behind the growth equation
+function cdslVAicWhyTable() {
+  const ev = CDSL_V.ev, ic = ev.m1_index_choice, cor = ev.m1_correlations, rows = [];
+  if (ic) {
+    rows.push({ group: `Quarterly: total holder growth, Mar-22 to Sep-26 (the fit the projection uses)` });
+    ic.rows.forEach(r => rows.push({ l: r.label.replace(/\s*\(used\)$/, ''), c: r.correlation, n: r.n, src: r.cells, b: r.used }));
+  }
+  if (cor) {
+    rows.push({ group: 'Workbook checks: organic holder growth, Mar-16 to Sep-26' });
+    cor.rows.forEach(r => { const l = r.label.replace(/^Correlation:\s*/i, ''); rows.push({ l: l.charAt(0).toUpperCase() + l.slice(1), c: r.value, src: r.cell }); });
+  }
+  if (ic && ic.annual) {
+    rows.push({ group: 'Annual: FY organic holder growth, FY18–FY26' });
+    ic.annual.forEach(r => rows.push({ l: r.label, c: r.correlation, n: 9, src: r.cells }));
+  }
+  if (!rows.length) return cdslVMissingNote([['m1_index_choice', 'the Nifty 500 vs other-driver correlations']]);
+  const body = rows.map(r => r.group ? `<tr class="grp"><td colspan="4">${r.group}</td></tr>`
+    : `<tr${r.b ? ' class="strong"' : ''}><td class="td stick wrap">${escHtml(r.l)}${r.b ? ' ' + cdslWTag('used', 'accent') : ''}</td><td class="td num">${cdslWNum(fmtNum(r.c, 2), r.src)}</td><td class="td num">${cdslWNum(fmtNum(r.c * r.c, 2), 'correlation squared')}</td><td class="td num mut">${r.n == null ? '—' : r.n}</td></tr>`).join('');
+  return `<div class="cdsl-scroll"><table class="cdsl-wt"><thead><tr><th class="th l stick">Holder growth against</th><th class="th">Correlation</th><th class="th">R²</th><th class="th">Points</th></tr></thead><tbody>${body}</tbody></table></div>`
+    + (ic ? cdslWFoot(escHtml(ic.note)) : '');
+}
+function cdslVAicBacktestTable() {
+  const ev = CDSL_V.ev, bt = ev.m1_backtest, tk = ev.m1_trended_k, kby = ev.m1_k_by_year;
+  if (!bt) return '';
+  const tkOf = Object.fromEntries(((tk || {}).rows || []).map(r => [r.bill_fy, r]));
+  const body = bt.rows.map(r => `<tr><td class="td stick">${r.bill_fy}</td><td class="td num">${cdslWCr(r.actual_folios, 2)}</td><td class="td num">${cdslWCr(r.pred_folios, 2)}</td><td class="td num">${cdslWSgn(r.folio_error)}</td>
+    <td class="td num">${tkOf[r.bill_fy] ? cdslWCr(tkOf[r.bill_fy].pred_folios, 2) : '—'}</td><td class="td num">${tkOf[r.bill_fy] ? cdslWSgn(tkOf[r.bill_fy].error) : '—'}</td><td class="td num">${cdslWCr(r.reported_aic, 0)}</td><td class="td num">${cdslWCr(r.pred_aic, 0)}</td><td class="td num">${cdslWSgn(r.aic_error)}</td></tr>`).join('');
+  const k = kby ? `<p class="cdsl-ties" style="padding:8px 12px">k by year (billed folios ÷ holders ÷ share): ${kby.rows.filter(r => r.k != null).map(r => `${r.avg_fy} ${fmtNum(r.k, 3)}`).join(' → ')}. It has risen every year, so a flat k under-predicts; the projection grows k by last year's rise.</p>` : '';
+  return `<div class="cdsl-scroll"><table class="cdsl-wt"><thead><tr><th class="th l stick">Bill</th><th class="th">Actual folios, Cr</th><th class="th">Predicted (flat k)</th><th class="th">Error</th><th class="th">Predicted (trended k)</th><th class="th">Error</th><th class="th">Reported AIC</th><th class="th">Predicted AIC</th><th class="th">Error</th></tr></thead><tbody>${body}</tbody></table></div>${k}`
+    + cdslWFoot(`Walk-forward: each bill predicted with only the data before it. Mean absolute error ${cdslWPct(bt.mae_folios, 1)} on folios, ${cdslWPct(bt.mae_aic, 1)} on AIC. ${cdslVFoot([], ['m1_backtest', 'm1_trended_k', 'm1_k_by_year'])}`);
+}
+function cdslVAicEvidenceW() {
+  const reg = CDSL_V.ev.m1_regression;
+  const s1 = reg ? cdslWSection('1 · Holders follow the Nifty 500 with a lag', `holder growth = a + b × Nifty 500 return over the 12 months to the prior quarter-end · a ${cdslWPct(reg.a, 2)}, b ${fmtNum(reg.b, 3)}, R² ${fmtNum(reg.r2, 2)}, ${reg.n} quarters`,
+    `<div class="cdsl-grid2 cdsl-scroll pad"><div>${rxCanvas('cdsl-cv-aic-regts')}${rxLegend([{ label: 'Holder growth QoQ (left)', color: RX.model }, { label: 'Nifty 500, 12 months to prior quarter-end (right)', color: RX.rev, kind: 'line' }])}</div>
+      <div>${rxCanvas('cdsl-cv-aic-reg')}${rxLegend([{ label: 'Quarter', color: RX.model, kind: 'dot' }, { label: 'Fit: a + b × return', color: RX.ink, kind: 'line' }])}</div></div>`
+    + cdslWFoot(`Left: the quarters in time order. Right: the same quarters as a scatter with the fitted line the projection uses. ${cdslVFoot([], ['m1_regression'])}`)) : cdslVMissingNote([['m1_regression', 'the holder-growth regression']]);
+  return s1 + cdslWSection('2 · Why the Nifty 500, and why 12 months lagged', 'correlation with holder growth, by driver', cdslVAicWhyTable())
+    + cdslWSection('3 · Has it worked? Back-test of past bills', 'market-holders method', cdslVAicBacktestTable());
+}
+// Appendix: the rest, in the old panel style
+function cdslVAicAppendix() {
+  const ev = CDSL_V.ev, m2b = ev.m2_backtest, m2k = ev.m2_k_by_year, src = cdslVSwitch('aic_source');
+  const srcSeg = CDSL_V.ok ? `<div class="cdsl-ctl"><div><div class="rx-lbl">AIC used in the P&L</div>${rxSeg('cdslSrc', CDSL_V_AIC_SOURCES, src, 'AIC used in the P&L')}</div></div>` : '';
+  const panels = [
+    rxPanel({ title: 'Which AIC the P&L uses', right: srcSeg, body: cdslVTable(cdslVFyCols(CDSL_V_FYS), [{ label: `AIC in the P&L (${{ m1: 'market holders', m2: 'BO accounts', avg: 'average' }[src] || 'market holders'})`, d: 1, get: (p, m) => cdslVG(m, 23, p) }]), foot: cdslVFoot([23]) }),
+    rxPanel({ title: 'BO-accounts method by bill year', meta: 'not in the published run: computed by the engine mirror', body: cdslVM2Table(), foot: 'Source: engine mirror (js/35-cdsl-model.js, tested against the engine) on the published inputs; projected month-ends are a Tusk assumption pending AB.' }),
+    rxPanel({ title: 'Market-holders vs BO-accounts method vs billed folios', body: `${rxCanvas('cdsl-cv-aic-cmp')}${rxLegend([{ label: 'Billed folios, actual', color: RX.light }, { label: 'Market holders', color: RX.model, kind: 'line' }, { label: 'BO accounts', color: RX.rev, kind: 'line' }])}<p class="rx-chart-note">Up to the FY27 bill: back-test predictions (monthly basis, last k); from the FY28 bill: projections.</p>`, foot: cdslVFoot([17], ['m1_backtest', 'm2_backtest']) })];
   const m2t = base => { const b = ((m2b || {}).bases || {})[base]; return !b ? '' : `<div class="rx-scroll"><table class="rx-table"><thead><tr><th class="rx-l">Rule</th><th class="rx-l">Bill</th><th>k (folios per account)</th><th>Avg accounts, lakh</th><th>Folios, Cr</th><th>Actual, Cr</th><th>Error</th><th>AIC</th><th>Reported</th><th>Error</th></tr></thead><tbody>
     ${b.backtest.map(r => `<tr><td class="rx-l">${r.rule}</td><td class="rx-l">${r.bill_fy}</td><td>${fmtNum(r.k, 3)}</td><td>${cdslVNum(r.avg, 0)}</td><td>${cdslVNum(r.folios, 2)}</td><td>${cdslVNum(r.actual_folios, 2)}</td><td>${cdslVPct(r.folio_error)}</td><td>${cdslVNum(r.aic, 1)}</td><td>${cdslVNum(r.reported_aic, 1)}</td><td>${cdslVPct(r.aic_error)}</td></tr>`).join('')}</tbody></table></div>`; };
-  if (m2b) panels.push(rxPanel({ title: 'Back-test, Method 2 (BO accounts)', meta: 'monthly basis, then quarter-end basis', body: `<div class="rx-table-cap">Monthly basis (default): average of the 12 monthly intervals</div>${m2t('monthly')}<div class="rx-table-cap">Quarter-end basis: mean of Jun, Sep, Dec, Mar</div>${m2t('quarter_end')}<p class="rx-foot">${escHtml(m2b.note || '')} Rules: a = last k, b = 4-year mean, c = trend.</p>`, foot: cdslVFoot([], ['m2_backtest']) }));
+  if (m2b) panels.push(rxPanel({ title: 'Back-test, BO-accounts method', meta: 'monthly basis, then quarter-end basis', body: `<div class="rx-table-cap">Monthly basis (default): average of the 12 monthly intervals</div>${m2t('monthly')}<div class="rx-table-cap">Quarter-end basis: mean of Jun, Sep, Dec, Mar</div>${m2t('quarter_end')}<p class="rx-foot">${escHtml(m2b.note || '')} Rules: a = last k, b = 4-year mean, c = trend.</p>`, foot: cdslVFoot([], ['m2_backtest']) }));
   if (m2k) panels.push(rxPanel({ title: 'Folios per BO account by year', body: `<div class="rx-scroll"><table class="rx-table"><thead><tr><th class="rx-l">Average of</th><th>Monthly basis</th><th>Quarter-end basis</th></tr></thead><tbody>
     ${m2k.rows.map(r => `<tr><td class="rx-l">${r.avg_fy}</td><td>${fmtNum(r.k_monthly, 3)}</td><td>${fmtNum(r.k_quarter_end, 3)}</td></tr>`).join('')}</tbody></table></div>`, foot: cdslVFoot([], ['m2_k_by_year']) }));
-  return `<div class="cdsl-stack">${panels.concat(cdslVAicEvidenceMore()).join('')}</div>${cdslVMissingNote([['m1_index_choice', 'the Nifty 500 vs other-driver correlations'], ['m1_up_down', 'up vs down quarters'], ['m1_organic_vs_new', 'organic vs new-listing growth'], ['m1_implied_folios_monthly', 'the monthly implied-folios cross-check'], ['m2_bo_monthly', 'the monthly BO-accounts chart'], ['m2_active_accounts', 'the active-accounts note']])}`;
+  return `<div class="rx cdsl-app">${rxPanel({ title: 'Methodology', body: cdslVAicMethodology() })}<div class="cdsl-stack">${panels.concat(cdslVAicEvidenceMore()).join('')}</div>
+    ${cdslVMissingNote([['m1_index_choice', 'the Nifty 500 vs other-driver correlations'], ['m1_up_down', 'up vs down quarters'], ['m1_organic_vs_new', 'organic vs new-listing growth'], ['m1_implied_folios_monthly', 'the monthly implied-folios cross-check'], ['m2_bo_monthly', 'the monthly BO-accounts chart'], ['m2_active_accounts', 'the active-accounts note']])}</div>`;
 }
 function cdslVAicMethodology() {
   const L = CDSL_V.defLevers, v = CDSL_V.doc.levers.nifty_view, q = Object.keys(v);
@@ -480,14 +583,14 @@ function cdslVAicMethodology() {
     <li><b>Tariff.</b> ₹ ${fmtNum(L.tariff, 0)} a year per folio, billed in April on the previous FY's average folios and booked evenly over the four quarters.</li>
     <li><b>Market holders.</b> Quarter-end holders across all listed companies (shareholder database, cleaned of spikes, half-yearly filers filled): ${cdslVNum(cdslVG('b', 13, 'Q2FY27'), 2)} Cr at Sep-26.</li>
     <li><b>Growth.</b> Holder growth in a quarter = a + b × Nifty 500 return over the 12 months to the prior quarter-end: a ${cdslVPct(L.a, 2)}, b ${fmtNum(L.b, 3)} (R² ${fmtNum(L.r2, 2)}, ${L.n_regression_points} quarters).</li>
-    <li><b>Nifty view.</b> The main toggle: ${cdslVPct(v[q[0]])} a quarter to Q4 FY28, ${cdslVPct(v[q[q.length - 1]])} after (the workbook).</li>
+    <li><b>Nifty view.</b> ${cdslVPct(v[q[0]])} a quarter to Q4 FY28, ${cdslVPct(v[q[q.length - 1]])} after (the workbook).</li>
     <li><b>FY average.</b> (½ × opening March + June + September + December + ½ × closing March) ÷ 4.</li>
     <li><b>Billed folios.</b> Previous FY average holders × CDSL share (${cdslVPct(L.share, 2)}) × k (${fmtNum(L.k, 4)} for FY26, growing ${cdslVPct(L.k_growth, 2)} a year from the FY28 bill).</li>
     <li><b>AIC.</b> Billed folios × ₹ ${fmtNum(L.tariff, 0)} + residual (₹ ${fmtNum(L.residual, 2)} Cr); each quarter is a quarter of the year. FY27 AIC is H1 × 2 because the FY27 bill is already raised.</li></ol>
-    <p><b>Method 2</b> (BO accounts): bill of FY t+1 = average CDSL BO accounts over FY t × folios per account (last / 4-year mean / trend), × ₹ ${fmtNum(L.tariff, 0)} + the same residual. Projected month-ends are a Tusk assumption (industry accounts growing at the online-data rate, CDSL at its share), pending AB.</p></div>`;
+    <p><b>BO-accounts method</b> (the cross-check; the workbook's "method 1"): bill of FY t+1 = average CDSL BO accounts over FY t × folios per account (last / 4-year mean / trend), × ₹ ${fmtNum(L.tariff, 0)} + the same residual. Projected month-ends are a Tusk assumption (industry accounts growing at the online-data rate, CDSL at its share), pending AB. The market-holders method is the workbook's "Method 2".</p></div>`;
 }
 function cdslVM2Table() {
-  if (!CDSL_V.ok) return '<div class="rx-empty">Method 2 projections need the engine mirror, which differs from the published run.</div>';
+  if (!CDSL_V.ok) return '<div class="rx-empty">BO-accounts projections need the engine mirror, which differs from the published run.</div>';
   const fy = ['FY28', 'FY29', 'FY30'], tar = m => cdslVLev(m, 'tariff'), res = m => cdslVLev(m, 'residual');
   const rows = [
     { label: 'Average CDSL BO accounts, lakh', d: 0, get: (p, m) => cdslVM2(m)[p].avg_accounts },
@@ -498,30 +601,23 @@ function cdslVM2Table() {
     { label: '<b>AIC</b>', d: 1, get: (p, m) => cdslVM2(m)[p].aic }];
   return cdslVTable(fy.map(f => ({ p: f, label: f, tag: 'estimate' })), rows, { first: 'Bill year' });
 }
-function cdslVPlRow() {
-  const cols = cdslVFyCols(CDSL_V_FYS);
-  return cdslVTable(cols, [{ label: `AIC in the P&L (${{ m1: 'Method 1', m2: 'Method 2', avg: 'average' }[cdslVSwitch('aic_source')] || 'Method 1'})`, d: 1, get: (p, m) => cdslVG(m, 23, p) }]);
-}
 function cdslVBuildAic() {
-  const src = cdslVSwitch('aic_source'), srcSeg = CDSL_V.ok ? `<div class="cdsl-ctl"><div><div class="rx-lbl">AIC used in the P&L</div>${rxSeg('cdslSrc', CDSL_V_AIC_SOURCES, src, 'AIC used in the P&L')}</div></div>` : '';
-  const lead = rxAlert('Method names: the dashboard\'s <b>Method 1</b> is the market-holders method (the workbook calls it "Method 2"); <b>Method 2</b> is the BO-accounts method (the workbook\'s "method 1"). Method 1 feeds the P&L unless you pick otherwise.', 'info');
-  const fy = cdslVFyCols(CDSL_V_FYS);
-  const proj = `<h3 class="cdsl-h3">Method 1: market holders</h3>${cdslVAicKpis()}
-    ${rxPanel({ title: 'Which AIC the P&L uses', right: srcSeg, body: cdslVPlRow(), foot: cdslVFoot([23]), how: cdslVHow('The P&L line is the published row 23: a quarter of the year\'s AIC. Method 2 and the average replace Method 1 from the FY28 bill (the FY27 bill is already raised).') })}
-    <div class="cdsl-grid2">${rxPanel({ title: 'Quarterly chain: Nifty 500 → market holders', body: `${rxCanvas('cdsl-cv-aic-chainq')}${rxLegend([{ label: 'Nifty 500', color: RX.grey, kind: 'line' }, { label: 'Market holders, Cr', color: RX.model, kind: 'line' }].concat(CDSL_V.sc ? [{ label: 'Scenario', color: RX.rev, kind: 'line' }] : []))}<p class="rx-chart-note">Dashed from Q3 FY27 (view, not reported).</p>`, foot: cdslVFoot([11, 13]) })}
-    ${rxPanel({ title: 'Yearly chain: average holders → billed folios → AIC', body: `${rxCanvas('cdsl-cv-aic-chainfy')}${rxLegend([{ label: 'Average holders, previous FY', color: RX.light }, { label: 'Billed folios', color: RX.model }, { label: 'AIC', color: RX.rev, kind: 'line' }])}
-      <p class="rx-chart-note"><b>Lag:</b> a 12-month Nifty 500 return moves holders the next quarter; the average holders of FY t set the folios billed in April of FY t+1; that bill is booked evenly over FY t+1. Each bar group is the bill year.</p>`, foot: cdslVFoot([15, 17, 20]) })}</div>
-    ${rxPanel({ title: 'Method 1 by bill year', meta: 'FY27 bill is the actual bill; FY27 AIC = H1 × 2', body: cdslVTable(fy, cdslVAicRows(), { first: 'Bill year' }), foot: cdslVFoot([15, 17, 18, 19, 20, 21]), how: cdslVHow('Billed folios = average holders of the previous FY × CDSL share × k; AIC = billed folios × ₹ per folio + residual. Edit the Nifty view, a, b, share, k growth, residual or ₹ per folio in Inputs.') })}
-    <h3 class="cdsl-h3">Method 2: BO accounts</h3>
-    ${rxPanel({ title: 'Method 2 by bill year', meta: 'not in the published run: computed by the engine mirror', body: cdslVM2Table(), foot: 'Source: engine mirror (js/35-cdsl-model.js, tested against the engine) on the published inputs; projected month-ends are a Tusk assumption pending AB.', how: cdslVHow('Average CDSL BO accounts over the FY (monthly basis) × folios per account (last, 4-year mean or trend: Inputs) gives the folios billed the next April; AIC = folios × ₹ per folio + residual.') })}
-    ${rxPanel({ title: 'Method 1 vs Method 2 vs billed folios', body: `${rxCanvas('cdsl-cv-aic-cmp')}${rxLegend([{ label: 'Billed folios, actual', color: RX.light }, { label: 'Method 1', color: RX.model, kind: 'line' }, { label: 'Method 2', color: RX.rev, kind: 'line' }])}<p class="rx-chart-note">Up to the FY27 bill: back-test predictions (monthly basis, last k); from the FY28 bill: projections.</p>`, foot: cdslVFoot([17], ['m1_backtest', 'm2_backtest']) })}`;
-  return cdslVShell('aic', lead, proj, cdslVAicMethodology(), cdslVAicEvidence());
+  const S = CDSL_V, view = S.aicView || 'sum', n = cdslVChanges().length;
+  const seg = cdslWSeg('cdslAicView', CDSL_V_AIC_VIEWS, view, 'AIC views');
+  const intro = `<p class="cdsl-intro">Annual issuer charges: ₹ ${fmtNum(S.defLevers.tariff, 0)} a year on every folio CDSL holds, billed each April on the previous year's average.
+    Actuals: CDSL's disclosed bills. Estimates ${cdslWTag('Estimate', 'info')}: the published run of ${escHtml(rxDate(S.run.as_of))}; change them with Inputs.${n ? ` ${cdslWTag('Scenario', 'known')} Scenario active: ${n} input${n === 1 ? '' : 's'} changed (this browser tab only). <button type="button" class="cdsl-wlink" data-cdsl="reset">Reset to base</button>` : ''}</p>`;
+  const top = `<div class="cdsl-wrow">${seg}${intro}${cdslWCtl()}</div>${cdslWAlerts()}`;
+  const body = { sum: cdslVAicSummary, drv: cdslVAicDrivers, evd: cdslVAicEvidenceW, app: cdslVAicAppendix }[view]();
+  return `<div class="rx cdsl-w cdsl-aic">${top}${body}</div>`;
 }
 function cdslVDrawAic() {
-  cdslVAicChainQ(); cdslVAicChainFy(); cdslVAicRegression();
-  try { cdslVAicRegTime(); } catch (err) { console.error('CDSL model: holder-growth time chart failed', err); }
-  try { cdslVDrawAicMore(); } catch (err) { console.error('CDSL model: evidence charts failed', err); }
-  try { cdslVAicCompare(); } catch (err) { console.error('CDSL model: comparison chart failed', err); }
+  const view = CDSL_V.aicView || 'sum';
+  if (view === 'drv') cdslVAicChainQ();
+  if (view === 'evd') { cdslVAicRegression(); cdslVAicRegTime(); }
+  if (view === 'app') {
+    try { cdslVDrawAicMore(); } catch (err) { console.error('CDSL model: evidence charts failed', err); }
+    try { cdslVAicCompare(); } catch (err) { console.error('CDSL model: comparison chart failed', err); }
+  }
 }
 
 // ── tab 2: Transaction income ────────────────────────────────────────────────
@@ -608,7 +704,7 @@ function cdslVAicEvidenceMore() {
         [['Average of', true], ['Folios, Cr'], ['Folios basis', true], ['Months'], ['Min'], ['Mean of months'], ['Max'], ['k, monthly basis']])}
       <p class="rx-foot">${escHtml(im.note)}</p>`,
     foot: cdslVFoot([], ['m1_implied_folios_monthly']), how: cdslVHow('The folios billed in April after each financial year divided by the CDSL BO accounts at every month-end of that year. The yearly k the model uses is the average over the 12 intervals; a month far from it says how much the bill depends on when accounts are counted.') }));
-  if (bo) out.push(rxPanel({ title: 'CDSL BO accounts, monthly (Method 2 base)', meta: `${bo.rows[0].month} to ${bo.rows[bo.rows.length - 1].month}`,
+  if (bo) out.push(rxPanel({ title: 'CDSL BO accounts, monthly (BO-accounts method base)', meta: `${bo.rows[0].month} to ${bo.rows[bo.rows.length - 1].month}`,
     body: `${rxCanvas('cdsl-cv-aic-bo')}${rxLegend([{ label: 'CDSL BO accounts, lakh', color: RX.model, kind: 'line' }])}
       ${cdslVSmall(Object.keys(bo.fy_average_lakh).map(fy => [fy, cdslVNum(bo.fy_average_lakh[fy], 0)]), [['Average of FY', true], ['Average accounts, lakh']])}<p class="rx-foot">${escHtml(bo.note)}</p>`,
     foot: cdslVFoot([], ['m2_bo_monthly']) }));
@@ -1527,10 +1623,10 @@ function cdslVDrawerHtml() {
   const nifty = CDSL_V_EST_Q.map(q => `<label class="cdsl-nq">${cdslVLabel(q).replace(' ', '&nbsp;')}<input class="rx-in rx-num-in" type="number" step="0.1" inputmode="decimal" data-cdsl-nifty="${q}" aria-label="Nifty 500 QoQ, ${cdslVLabel(q)}"></label>`).join('');
   return `<p class="rx-drawer-note">Changes re-run the model in your browser and show as Scenario on every tab. Nothing is saved to the server.</p>
     <div class="cdsl-dacts"><button type="button" class="rx-btn" data-cdsl="reset">Reset to base</button></div>
-    <div class="rx-drawer-sec"><h3 class="cdsl-h3">AIC · Method 1</h3>
+    <div class="rx-drawer-sec"><h3 class="cdsl-h3">AIC · market-holders method</h3>
       <div class="rx-lbl">Nifty 500 QoQ per quarter, %</div><div class="cdsl-nifty">${nifty}</div>
       <div class="cdsl-presets">${CDSL_V_NIFTY_PRESETS.map(([k, l]) => `<button type="button" class="rx-btn" data-cdsl-preset="${k}">${l}</button>`).join('')}</div>${grp('m1')}</div>
-    <div class="rx-drawer-sec"><h3 class="cdsl-h3">AIC · Method 2 and the P&L</h3>
+    <div class="rx-drawer-sec"><h3 class="cdsl-h3">AIC · BO-accounts method and the P&L</h3>
       <div class="rx-lbl">AIC used in the P&L</div>${rxSeg('cdslDrSrc', CDSL_V_AIC_SOURCES, 'm1', 'AIC used in the P&L')}
       <div class="rx-lbl">Folios per account</div>${rxSeg('cdslDrK', CDSL_V_K_CHOICES, 'last', 'Folios per account choice')}${grp('m2')}</div>
     <div class="rx-drawer-sec"><h3 class="cdsl-h3">Transaction income</h3>${grp('txn')}</div>
@@ -1623,6 +1719,7 @@ function cdslVRenderTab(tab) {
   rxOnSeg(el, 'cdslCost', v => { cdslVSetSwitch('costs_mode', v); cdslVApply(); });
   if (tab === 'aic') rxOnSeg(el, 'cdslSrc', v => { cdslVSetSwitch('aic_source', v); cdslVApply(); });
   if (tab === 'val' && CDSL_V.val) cdslVWireVal(el);
+  if (tab === 'aic') rxOnSeg(el, 'cdslAicView', v => { CDSL_V.aicView = v; cdslVRenderTab('aic'); cdslVDraw('aic'); });
   if (tab === 'pl') rxOnSeg(el, 'cdslPlView', v => { CDSL_V.plView = v; cdslVRenderTab('pl'); cdslVDraw('pl'); });
 }
 function cdslVDraw(tab) {
