@@ -4,8 +4,8 @@
     python3 scripts/build_depository_site.py            # writes deploy/depository-tracking/
 
 A CDSL-only copy of dashboard/ (AB, 5 Dec 2026: "only needs to have the CDSL work"):
-  1. The CDSL model (js/35-cdsl*.js, /api/cdsl). Then the CDSL transaction tracker (the 'cdsl' view of js/30-brokers.js,
-     /api/brokers?broker=CDSL; DEPOSITORY_VIEWS). Exchanges, the other brokers and MTF are left out: their scripts are
+  1. The CDSL model (js/35-cdsl*.js, /api/cdsl), the only view (DEPOSITORY_VIEWS), with no pill. The CDSL transaction
+     tracker (js/30-brokers.js, /api/brokers?broker=CDSL) shows inside its Transaction income tab (AB, 6 Dec 2026). Exchanges, the other brokers and MTF are left out: their scripts are
      not copied or loaded, index.html loses their markup, and js/99-init.js gets the init() of
      scripts/depository/init.js, which drops the non-CDSL broker views and opens the CDSL model.
   2. No data/ folder and no /data proxy: neither CDSL view reads the exchange data files.
@@ -39,6 +39,7 @@ BRAND_HTML = ('<div class="sidebar-logo dep-brand" role="img" aria-label="Deposi
               '<span class="dep-name" aria-hidden="true">Depository<br>Analytics</span></div>')
 SITE_CSS = (
     '.nav-item--glance{display:none!important}'
+    '#brokerPill{display:none!important}'   # one view (the CDSL model): no pill
     '.sidebar-logo.dep-brand{gap:14px;padding:18px 18px;background:#0A0A0A;border-top:4px solid var(--color-primary);'
     'border-bottom:0;margin-bottom:var(--space-3)}'
     '.dep-mark{font-family:var(--font-display);font-weight:700;font-size:30px;line-height:1;color:#D7262E}'

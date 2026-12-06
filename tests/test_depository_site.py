@@ -25,6 +25,7 @@ class DepositorySiteTest(unittest.TestCase):
             self.assertNotIn(marker, self.html)
         self.assertIn('id="mainContent"', self.html)
         self.assertIn(f'<title>{site.TITLE}</title>', self.html)
+        self.assertIn('#brokerPill{display:none!important}', self.html)   # no P&L model / Transaction tracker pills
         self.assertNotIn('exchangesdash.vercel.app', self.html)   # no exchange share image
 
     def test_vercel_config(self):
@@ -38,6 +39,7 @@ class DepositorySiteTest(unittest.TestCase):
         js = out.read_text()
         self.assertEqual(js.count('async function init()'), 1)
         self.assertIn('DEPOSITORY_VIEWS', js)
+        self.assertIn("const DEPOSITORY_VIEWS = ['cdsl-model'];", js)   # the tracker sits inside Transaction income
         self.assertIn('function startDashboard()', js)   # the main site's load check, unchanged
         self.assertFalse((out.parent.parent / 'tusk-exchange-logo.png').exists())
 
