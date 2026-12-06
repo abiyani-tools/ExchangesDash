@@ -30,7 +30,7 @@ g.rxKpis = a => a.join(''); g.rxChip = t => `[${t}]`; g.rxSeg = () => '<seg>'; g
 g.rxHow = (s, h) => h; g.rxLegend = () => ''; g.rxCanvas = () => ''; g.rxSignedPct = v => (v >= 0 ? '+' : '-') + (Math.abs(v) * 100).toFixed(1);
 g.RX = new Proxy({}, { get: () => '#000' });
 const src = ['35-cdsl-model.js', '35-cdsl.js'].map(f => fs.readFileSync(DASH + '/js/' + f, 'utf8')).join('\\n');
-(0, eval)(src + '\\n;globalThis.T = { cdslVLoad, cdslVM1, cdslVG, cdslVChanges, cdslVSetLever, cdslVNiftyPreset, cdslVScenarioRun, cdslVBuildAic, cdslVBuildTxn, cdslVBuildIpo, cdslVBuildCas, cdslVBuildCosts, cdslVBuildPl, cdslVBuildVal, cdslVValWindow, cdslVPlCsv, cdslVLeverVal, cdslVCasFy, cdslVEpsFy, CDSL_V_FIELDS, cdslVSetBlock: cdslVSetLever, CDSL_V_FIELDS, cdslVReset, cdslVSetSwitch, cdslVWbRun, cdslVV2Bridge, cdslVEff, get S() { return CDSL_V; } };');
+(0, eval)(src + '\\n;globalThis.T = { cdslVLoad, cdslVM1, cdslVG, cdslVChanges, cdslVSetLever, cdslVNiftyPreset, cdslVScenarioRun, cdslVBuildAic, cdslVBuildTxn, cdslVBuildIpo, cdslVBuildCas, cdslVBuildCosts, cdslVBuildPl, cdslVBuildVal, cdslVValWindow, cdslVPlCsv, cdslVLeverVal, cdslWCagr, cdslWGrowth, cdslWFpe, cdslWBandValue, cdslWWeighted, cdslWSgn, cdslWCr, cdslWCell, cdslWQShift, cdslVBuildCas, cdslWShareHistory, cdslVCasFy, cdslVEpsFy, CDSL_V_FIELDS, cdslVSetBlock: cdslVSetLever, CDSL_V_FIELDS, cdslVReset, cdslVSetSwitch, cdslVWbRun, cdslVV2Bridge, cdslVEff, get S() { return CDSL_V; } };');
 global.fetch = async url => ({ ok: true, json: async () => { const v = /view=(\\w+)/.exec(url)[1]; return v === 'valuation' && g.VAL_EMPTY ? {} : rd({ lines: 'model_lines.json', evidence: 'evidence.json', inputs: 'inputs.json', run: 'run.json', valuation: 'valuation.json' }[v]); } });
 %s
 """
@@ -166,7 +166,7 @@ const o = {}, fys = ['FY27', 'FY28', 'FY29', 'FY30'];
 o.ok = T.S.ok;
 o.kpi = { ipo: fys.map(f => T.cdslVG('b', 25, f)), pat: fys.map(f => T.cdslVG('b', 47, f)), cost: fys.map(f => T.cdslVG('b', 40, f)) };
 o.html = { ipo: T.cdslVBuildIpo(), cas: T.cdslVBuildCas(), costs: T.cdslVBuildCosts(), pl: T.cdslVBuildPl(), val: T.cdslVBuildVal() };
-o.csvQ = T.cdslVPlCsv('q'); T.S.plView = 'a'; o.csvA = T.cdslVPlCsv('a'); o.plA = T.cdslVBuildPl(); T.S.plView = 'q';
+o.csvQ = T.cdslVPlCsv('q'); o.csvA = T.cdslVPlCsv('a'); T.S.plView = 'q'; o.plQ = T.cdslVBuildPl(); T.S.plView = 'a';
 T.cdslVSetBlock('employee_growth.H2FY27', 0.30); T.cdslVSetBlock('ipo_appetite.FY28', 1.5); T.cdslVScenarioRun();
 o.changes = T.cdslVChanges().map(c => c.id); o.scErr = T.S.scErr;
 o.scCost = [T.cdslVG('b', 40, 'FY28'), T.cdslVG('s', 40, 'FY28')]; o.scIpo = [T.cdslVG('b', 25, 'FY28'), T.cdslVG('s', 25, 'FY28')];
@@ -185,7 +185,7 @@ process.stdout.write(JSON.stringify(o));
         self.assertIn(f"{fy('r25', 'FY27'):,.1f}", h["ipo"])
         self.assertIn(f"{fy('r40', 'FY30'):,.1f}", h["costs"])
         self.assertIn("Download CSV", h["pl"])
-        self.assertIn("cdsl-pl", h["pl"])
+        self.assertIn("cdsl-wt", h["pl"])
         self.assertNotIn("undefined", "".join(h.values()))
         self.assertNotIn("Coming in the next batch", "".join(h.values()))
         # valuation: the empty state, no price, no band numbers
@@ -209,8 +209,12 @@ process.stdout.write(JSON.stringify(o));
         eps = next(r for r in csv.reader(q) if r[0] == "EPS, ₹")
         self.assertEqual(len(eps), 25)
         self.assertEqual(eps[-1], f"{lines[('Q4 FY 2030', 'r50')]:.2f}")
-        self.assertNotIn("Annual columns", out["html"]["pl"])
-        self.assertIn("Annual columns", out["plA"])
+        # P&L in the wealth format: Annual is the default view; the quarterly view is the alternative
+        self.assertIn("5-year CAGR", out["html"]["pl"])
+        self.assertIn("Consolidated P&L · quarterly", out["plQ"])
+        self.assertNotIn("5-year CAGR", out["plQ"])
+        self.assertIn("Online data and investment income", h["cas"])          # moved from the P&L tab
+        self.assertNotIn("Online data: fitted vs actual", h["pl"])
         # scenario: block levers count one each, costs and IPO rise, the CSV gains Scenario and Delta rows
         self.assertEqual(out["scErr"], "")
         self.assertEqual(sorted(out["changes"]), ["employee_growth.H2FY27", "ipo_appetite.FY28"])
@@ -219,6 +223,7 @@ process.stdout.write(JSON.stringify(o));
         self.assertIn("[Scenario]", out["csvS"])
         self.assertIn("[Delta]", out["csvS"])
         self.assertIn("Scenario active: 2 inputs changed", out["htmlS"])
+        self.assertIn("the open scenario (2 inputs changed", out["htmlS"])        # the P&L intro carries the SCENARIO tag
 
     def test_spec_evidence_panels_render_and_placeholders_only_when_absent(self):
         out = node("""
@@ -290,8 +295,9 @@ for (const [k, w] of [['6M', '6M'], ['1Y', '1Y'], ['2Y', '2Y'], ['3Y', '3Y'], ['
 o.custom = T.cdslVValWindow(V.daily, 'custom', '2025-04-01', '2026-12-04').band;
 o.html = T.cdslVBuildVal();
 o.fwd = [T.cdslVEpsFy('b', 'FY27'), T.cdslVEpsFy('b', 'FY28')];
-T.S.valWin = 'custom'; T.S.valFrom = '2025-04-01'; T.S.valTo = '2026-12-04'; o.htmlCustom = T.cdslVBuildVal();
-T.S.valWin = '3Y';
+o.ps3 = T.cdslVValWindow(V.daily, '3Y', '', '', 'mcap_sales');
+o.ps3py = V.daily.filter(r => r.mcap_sales != null && r.date >= o.ps3.from).map(r => r.mcap_sales);
+T.S.valWin = '1Y'; o.html1y = T.cdslVBuildVal(); T.S.valWin = '3Y';
 T.S.scen = { levers: {}, switches: {} }; T.cdslVSetLever('tax_rate', 0.30); T.cdslVScenarioRun(); o.htmlSc = T.cdslVBuildVal();
 process.stdout.write(JSON.stringify(o));
 """)
@@ -309,18 +315,25 @@ process.stdout.write(JSON.stringify(o));
         self.assertAlmostEqual(out["fwd"][0], f["fy27_eps"], delta=1e-6)
         self.assertAlmostEqual(out["fwd"][1], f["fy28_eps"], delta=1e-6)
         h = out["html"]
-        for needle in ("Latest close", "TTM P/E", "Forward P/E FY27E", "Forward P/E FY28E", "3Y mean P/E", "Implied price", "TTM PAT",
-                       "No historical forward-P/E bands: there is no non-sell-side record of past forward EPS.",
-                       "NSE CM bhavcopy closes; P/E = close × shares in force ÷ TTM consolidated PAT attributable to owners; bands = mean ± 1/2 sample SD.",
-                       "Q2 FY 2027"):
+        for needle in ("PAT and EPS growth", "Forward P/E · FY28E", "Mcap / TTM total income (x)", "Trailing P/E (x)", "Target price", "Weighted average",
+                       "Inputs", "Sources · quarterly PAT, total income and share-count history", "PAT check · Workbook vs driver model v2",
+                       "No historical forward-P/E bands: there is no non-sell-side record of past forward EPS.", "Reset inputs to default", "Q2 FY 2027"):
             self.assertIn(needle, h)
+        for gone in ("Latest close", "Implied price", "Forward P/E FY27E"):          # the old KPI strip and implied-price table
+            self.assertNotIn(gone, h)
+        # Mcap / TTM total income band over the daily mcap_sales of the window (sample SD)
+        import statistics
+        xs = out["ps3py"]
+        self.assertEqual(out["ps3"]["band"]["n"], len(xs))
+        self.assertAlmostEqual(out["ps3"]["band"]["mean"], statistics.mean(xs), delta=1e-9)
+        self.assertAlmostEqual(out["ps3"]["band"]["sd"], statistics.stdev(xs), delta=1e-9)
+        self.assertIn(f"{out['ps3']['band']['mean']:.2f}x", h)
+        self.assertNotEqual(out["html1y"], h)
         self.assertNotIn("[SOURCE NEEDED", h)
         self.assertNotIn("undefined", h)
         self.assertIn(f"{f['close_latest']:,.2f}", h)
-        self.assertIn("data-cdsl-vfrom", out["htmlCustom"])
-        self.assertNotIn("data-cdsl-vfrom", h)
-        self.assertIn("scenario", out["htmlSc"])
-        for t in (h, out["htmlCustom"], out["htmlSc"]):
+        self.assertIn("the open scenario", out["htmlSc"])
+        for t in (h, out["html1y"], out["htmlSc"]):
             self.assertNotIn("percentile", t.lower())
 
     def test_empty_valuation_keeps_source_needed(self):
@@ -332,6 +345,60 @@ process.stdout.write(JSON.stringify({ val: T.S.val, html: T.cdslVBuildVal() }));
         self.assertIsNone(out["val"])
         self.assertIn("[SOURCE NEEDED: CDSL daily share price series]", out["html"])
         self.assertNotIn("percentile", out["html"].lower())
+
+    def test_wealth_format_logic(self):
+        out = node("""
+await T.cdslVLoad();
+const o = {};
+o.cagr = [T.cdslWCagr(100, 121, 2), T.cdslWCagr(0, 10, 1), T.cdslWCagr(-5, 10, 1), T.cdslWCagr(10, null, 1), T.cdslWCagr(100, 50, 1)];
+const vals = { FY21: 100, FY23: 125, FY25: 150, FY26: 180, FY30: 360 };
+const gr = T.cdslWGrowth(y => vals[y] == null ? null : vals[y], 'FY26', 'FY30');
+o.g = { yoy: gr.yoy.v, c3: gr.c3.v, c5: gr.c5.v, cE: gr.cE.v, srcE: gr.cE.src, srcNull: T.cdslWGrowth(() => null, 'FY26', 'FY30').yoy.src };
+o.sgn = [T.cdslWSgn(0.1749), T.cdslWSgn(-0.192), T.cdslWSgn(null), T.cdslWCr(-0.2), T.cdslWCr(474159), T.cdslWCr(137.214, 2)];
+o.fpe = T.cdslWFpe(600, [50, 60, 70], 20, 0.12, 1500);
+o.band = [T.cdslWBandValue({ mean: 20, sd: 2, denom: 1000, shares: 20 }, -1), T.cdslWBandValue({ mean: 1, sd: 2, denom: 1000, shares: 20 }, -1)];
+o.w = [T.cdslWWeighted([{ w: 40, v: 100 }, { w: 40, v: 200 }, { w: 20, v: 300 }]), T.cdslWWeighted([{ w: 50, v: 100 }, { w: 0, v: null }]), T.cdslWWeighted([{ w: 50, v: 100 }, { w: 10, v: null }])];
+o.q = [T.cdslWQShift('Q1FY26', -4), T.cdslWQShift('Q1FY26', -1), T.cdslWQShift('Q4FY30', 1)];
+o.cell = { fy23: T.cdslWCell(47, 'FY23'), fy21aic: T.cdslWCell(23, 'FY21'), q1fy24: T.cdslWCell(30, 'Q1FY24'), fy26: T.cdslWCell(47, 'FY26'), fy28: T.cdslWCell(47, 'FY28') };
+o.sh = T.cdslWShareHistory(T.S.val.daily);
+process.stdout.write(JSON.stringify(o));
+""")
+        self.assertAlmostEqual(out["cagr"][0], 0.1, places=12)
+        self.assertEqual(out["cagr"][1:4], [None, None, None])
+        self.assertAlmostEqual(out["cagr"][4], -0.5, places=12)
+        g = out["g"]
+        self.assertAlmostEqual(g["yoy"], 0.2, places=12)
+        self.assertAlmostEqual(g["c3"], (180 / 125) ** (1 / 3) - 1, places=12)    # FY23 -> FY26
+        self.assertAlmostEqual(g["c5"], (180 / 100) ** (1 / 5) - 1, places=12)    # FY21 -> FY26
+        self.assertAlmostEqual(g["cE"], 2 ** (1 / 4) - 1, places=12)              # FY26 -> FY30E
+        self.assertIn("(FY30 ÷ FY26)^(1/4) − 1", g["srcE"])
+        self.assertIn("blank", g["srcNull"])
+        self.assertEqual(out["sgn"], ["+17.5%", "\u221219.2%", "—", "0", "4,74,159", "137.21"])
+        f = out["fpe"]
+        self.assertEqual(f["equity"], [30000, 36000, 42000])
+        self.assertEqual(f["perShare"], [1500, 1800, 2100])
+        self.assertAlmostEqual(f["upside"][1], 0.2, places=12)
+        self.assertEqual(f["impliedPe"], [50, 60, 70])
+        self.assertAlmostEqual(f["disc"][1], 1800 / 1.12, places=9)
+        self.assertAlmostEqual(f["discUpside"][2], 2100 / 1.12 / 1500 - 1, places=12)
+        self.assertAlmostEqual(out["band"][0], 18 * 1000 / 20, places=9)
+        self.assertIsNone(out["band"][1])                                         # a non-positive multiple has no value
+        self.assertAlmostEqual(out["w"][0], 180, places=9)
+        self.assertEqual(out["w"][1], 100)                                        # a 0-weight method without a value is ignored
+        self.assertIsNone(out["w"][2])                                            # a weighted method without a value blanks the average
+        self.assertEqual(out["q"], ["Q1FY25", "Q4FY25", "Q1FY31"])
+        ev = {e["chart_key"]: e["payload"] for e in json.loads((RUN / "evidence.json").read_text())}["pl_history"]
+        c = out["cell"]
+        self.assertEqual(c["fy23"]["v"], ev["annual"]["r47"]["FY23"]["v"])
+        self.assertIn(ev["annual"]["r47"]["FY23"]["src"], c["fy23"]["src"])
+        self.assertIsNone(c["fy21aic"]["v"])                                      # FY19-FY22: totals only
+        self.assertEqual(c["q1fy24"]["v"], ev["quarterly"]["r30"]["Q1 FY24"]["v"])
+        pub = lines_of(RUN)
+        self.assertEqual(c["fy26"]["v"], pub[("FY 2026", "r47")]); self.assertFalse(c["fy26"]["est"])
+        self.assertAlmostEqual(c["fy28"]["v"], pub[("FY 2028", "r47")], delta=1e-9); self.assertTrue(c["fy28"]["est"])
+        self.assertIn("9_PL_Model!", c["fy28"]["src"])
+        self.assertEqual([x["shares"] for x in out["sh"]], [10.45, 20.9])
+        self.assertEqual(out["sh"][1]["from"], "2024-08-23")
 
     def test_no_percentile_in_the_view(self):
         src = (DASHBOARD / "js" / "35-cdsl.js").read_text()
