@@ -406,6 +406,20 @@ function cdslVAicRegression() {
     scales: { x: { type: 'linear', title: { display: true, text: e.x_label }, ticks: { callback: pct } }, y: { title: { display: true, text: 'Holder growth QoQ' }, ticks: { callback: pct } } },
     plugins: { tooltip: { callbacks: { label: c => `${c.dataset.label}: x ${(c.parsed.x * 100).toFixed(1)}%, y ${(c.parsed.y * 100).toFixed(2)}%` } } } } });
 }
+function cdslVAicRegTime() {   // the same 19 regression quarters over time: holder growth (bars) vs the lagged Nifty 500 return (line)
+  const e = CDSL_V.ev.m1_regression;
+  if (!e) return;
+  const mon = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const lab = d => `${mon[+d.slice(5, 7) - 1]}-${d.slice(2, 4)}`, pct = v => `${(v * 100).toFixed(0)}%`;
+  const ds = [{ type: 'bar', label: 'Holder growth QoQ', data: e.points.map(p => p.y_holder_growth_qoq), backgroundColor: RX.model, borderWidth: 0, yAxisID: 'y', order: 2 },
+    cdslVLine('Nifty 500, 12 months to prior quarter-end (right)', e.points.map(p => p.x_nifty500_trailing_return_to_prior_qe), RX.rev, { yAxisID: 'y1', pointRadius: 3, order: 1 })];
+  rxChart('brk-cdsl-aic-regts', 'cdsl-cv-aic-regts', 300, { data: { labels: e.points.map(p => lab(p.date)), datasets: ds },
+    options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, scales: {
+      y: { position: 'left', title: { display: true, text: 'Holder growth QoQ' }, ticks: { callback: pct } },
+      y1: { position: 'right', title: { display: true, text: 'Nifty 500 12m return' }, ticks: { callback: pct }, grid: { drawOnChartArea: false } },
+      x: { grid: { display: false } } },
+    plugins: { tooltip: { callbacks: { label: c => `${c.dataset.label}: ${(c.parsed.y * 100).toFixed(1)}%` } } } } });
+}
 function cdslVAicCompare() {
   const yrs = cdslVAicBillYears(), ev = CDSL_V.ev, sc = CDSL_V.sc;
   const m1bt = {}, m2bt = {};
@@ -434,6 +448,15 @@ function cdslVAicEvidence() {
   if (reg) panels.push(rxPanel({ title: 'Nifty 500 return vs next-quarter holder growth', meta: `a ${cdslVPct(reg.a, 2)} · b ${fmtNum(reg.b, 3)} · R² ${fmtNum(reg.r2, 2)} · n ${reg.n}`,
     body: `${rxCanvas('cdsl-cv-aic-reg')}${rxLegend([{ label: 'Quarter', color: RX.model, kind: 'dot' }, { label: 'Fit: a + b × return', color: RX.ink, kind: 'line' }])}`,
     foot: cdslVFoot([], ['m1_regression']), how: cdslVHow('Each dot is a quarter: the Nifty 500 return over the four quarters to the <b>prior</b> quarter-end (x) and market-wide holder growth in the quarter (y). The line is the least-squares fit the engine publishes; the projection grows holders by a + b × that return.') }));
+  if (reg) panels.push(rxPanel({ title: 'Holder growth follows the trailing Nifty 500 return', meta: `same ${reg.n} quarters, over time`,
+    body: `${rxCanvas('cdsl-cv-aic-regts')}${rxLegend([{ label: 'Holder growth QoQ', color: RX.model }, { label: 'Nifty 500, 12 months to prior quarter-end', color: RX.rev, kind: 'line' }])}
+      <p class="rx-chart-note">The same points as the scatter above, in time order: holder growth follows the 12-month return with a one-quarter lag.</p>`,
+    foot: cdslVFoot([], ['m1_regression']) }));
+  const ic = ev.m1_index_choice;
+  if (ic) panels.push(rxPanel({ title: 'Why the Nifty 500, 12 months to the prior quarter-end', meta: escHtml(ic.y_label), body: `<div class="rx-scroll"><table class="rx-table"><thead><tr><th class="rx-l">Driver of holder growth QoQ</th><th>Correlation</th><th>R²</th><th>Quarters</th><th>Cells</th></tr></thead><tbody>
+    ${ic.rows.map(r => `<tr><td class="rx-l cdsl-wrap-cell">${r.used ? '<b>' : ''}${escHtml(r.label)}${r.used ? '</b>' : ''}</td><td>${fmtNum(r.correlation, 2)}</td><td>${fmtNum(r.r2, 2)}</td><td>${r.n}</td><td>${escHtml(r.cells)}</td></tr>`).join('')}
+    ${(ic.annual || []).map(r => `<tr><td class="rx-l cdsl-wrap-cell">Annual check (FY organic growth): ${escHtml(r.label)}</td><td>${fmtNum(r.correlation, 2)}</td><td>${fmtNum(r.correlation * r.correlation, 2)}</td><td>9</td><td>${escHtml(r.cells)}</td></tr>`).join('')}</tbody></table></div>
+    <p class="rx-foot">${escHtml(ic.note || '')}</p>`, foot: cdslVFoot([], ['m1_index_choice']) }));
   if (cor) panels.push(rxPanel({ title: 'Correlations', meta: 'cached workbook values, evidence only', body: `<div class="rx-scroll"><table class="rx-table"><thead><tr><th class="rx-l">Pair</th><th>Correlation</th><th>Cell</th></tr></thead><tbody>
     ${cor.rows.map(r => `<tr><td class="rx-l cdsl-wrap-cell">${escHtml(r.label)}</td><td>${fmtNum(r.value, 2)}</td><td>${escHtml(r.cell)}</td></tr>`).join('')}</tbody></table></div>`, foot: cdslVFoot([], ['m1_correlations']) }));
   if (kby) panels.push(rxPanel({ title: 'm and k by year', meta: `k grew ${cdslVPct(kby.k_growth_last, 2)} in the last year`, body: `<div class="rx-scroll"><table class="rx-table"><thead><tr><th class="rx-l">Average of</th><th>Avg holders, Cr</th><th>Billed folios, Cr</th><th>m (folios ÷ holders)</th><th>CDSL share</th><th>k (m ÷ share)</th></tr></thead><tbody>
@@ -449,7 +472,7 @@ function cdslVAicEvidence() {
   if (m2b) panels.push(rxPanel({ title: 'Back-test, Method 2 (BO accounts)', meta: 'monthly basis, then quarter-end basis', body: `<div class="rx-table-cap">Monthly basis (default): average of the 12 monthly intervals</div>${m2t('monthly')}<div class="rx-table-cap">Quarter-end basis: mean of Jun, Sep, Dec, Mar</div>${m2t('quarter_end')}<p class="rx-foot">${escHtml(m2b.note || '')} Rules: a = last k, b = 4-year mean, c = trend.</p>`, foot: cdslVFoot([], ['m2_backtest']) }));
   if (m2k) panels.push(rxPanel({ title: 'Folios per BO account by year', body: `<div class="rx-scroll"><table class="rx-table"><thead><tr><th class="rx-l">Average of</th><th>Monthly basis</th><th>Quarter-end basis</th></tr></thead><tbody>
     ${m2k.rows.map(r => `<tr><td class="rx-l">${r.avg_fy}</td><td>${fmtNum(r.k_monthly, 3)}</td><td>${fmtNum(r.k_quarter_end, 3)}</td></tr>`).join('')}</tbody></table></div>`, foot: cdslVFoot([], ['m2_k_by_year']) }));
-  return `<div class="cdsl-stack">${panels.concat(cdslVAicEvidenceMore()).join('')}</div>${cdslVMissingNote([['m1_up_down', 'up vs down quarters'], ['m1_organic_vs_new', 'organic vs new-listing growth'], ['m1_implied_folios_monthly', 'the monthly implied-folios cross-check'], ['m2_bo_monthly', 'the monthly BO-accounts chart'], ['m2_active_accounts', 'the active-accounts note']])}`;
+  return `<div class="cdsl-stack">${panels.concat(cdslVAicEvidenceMore()).join('')}</div>${cdslVMissingNote([['m1_index_choice', 'the Nifty 500 vs other-driver correlations'], ['m1_up_down', 'up vs down quarters'], ['m1_organic_vs_new', 'organic vs new-listing growth'], ['m1_implied_folios_monthly', 'the monthly implied-folios cross-check'], ['m2_bo_monthly', 'the monthly BO-accounts chart'], ['m2_active_accounts', 'the active-accounts note']])}`;
 }
 function cdslVAicMethodology() {
   const L = CDSL_V.defLevers, v = CDSL_V.doc.levers.nifty_view, q = Object.keys(v);
@@ -496,6 +519,7 @@ function cdslVBuildAic() {
 }
 function cdslVDrawAic() {
   cdslVAicChainQ(); cdslVAicChainFy(); cdslVAicRegression();
+  try { cdslVAicRegTime(); } catch (err) { console.error('CDSL model: holder-growth time chart failed', err); }
   try { cdslVDrawAicMore(); } catch (err) { console.error('CDSL model: evidence charts failed', err); }
   try { cdslVAicCompare(); } catch (err) { console.error('CDSL model: comparison chart failed', err); }
 }
