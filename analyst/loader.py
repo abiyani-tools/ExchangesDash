@@ -345,6 +345,40 @@ def _results_calendar(d):
     return out
 
 
+def _nse_forecast(d):
+    """pnl_predicted_quarters, one row per quarter; the current one carries its sessions."""
+    pred, model = d.get("pnl_predictor") or {}, d.get("pnl_forecast_model") or {}
+
+    def key(q):
+        parts = str(q).split()
+        return (int(parts[2]), int(parts[0][1:])) if len(parts) == 3 else (0, 0)
+    out = []
+    for q in sorted(d.get("pnl_predicted_quarters") or {}, key=key):
+        f = d["pnl_predicted_quarters"][q]
+        cur = q == pred.get("quarter")
+        out.append({"quarter": q, "current": cur,
+                    "trading_days_so_far": pred.get("trading_days_so_far") if cur else None,
+                    "expected_trading_days": pred.get("expected_trading_days") if cur else None,
+                    "base_quarters": ", ".join(model.get("base_quarters") or []) or None,
+                    **{k: v for k, v in f.items() if k != "one_offs"}})
+    return out
+
+
+def _nse_pnl_caveats(rows, raw):
+    model = [r.get("quarter") for r in rows if r.get("forecast") == "model"]
+    manual = [r.get("quarter") for r in rows if r.get("is_predicted") and r.get("forecast") != "model"]
+    out = ["Rows with is_predicted true are forecasts, not reported figures. forecast 'model' is the "
+           "pipeline's default forecast (the same figures as nse_forecast, with lines it does not split "
+           "lumped); 'manual', or no forecast key, is Supabase nse_pnl's hand-kept row, which is not "
+           "refreshed from the trading data. Files before Dec 2026 publish only hand-kept forecasts; "
+           "the model's are in nse_forecast."]
+    if model:
+        out.append("Model forecast: " + ", ".join(model) + ".")
+    if manual:
+        out.append("Hand-kept forecast: " + ", ".join(manual) + ".")
+    return out
+
+
 def _none(_d):
     return []
 
@@ -470,11 +504,22 @@ for _ex, _label in (("nse", "NSE"), ("bse", "BSE"), ("mcx", "MCX")):
              "₹ Cr", date_key=None, caveats=_exchange_caveats(_ex, True))
 
 _reg("nse_pnl", f"{D}nse_dashboard_data.json", _key("pnl"),
-     "NSE quarterly P&L: reported quarters (scripts/nse_reported_pnl.py) and the forecast (is_predicted)",
-     "₹ Cr", date_key=None,
-     caveats=_static("Rows with is_predicted true are the model's forecast, not reported figures."))
+     "NSE quarterly P&L: reported quarters (scripts/nse_reported_pnl.py) and forecasts (is_predicted)",
+     "₹ Cr", date_key=None, caveats=_nse_pnl_caveats)
 _reg("nse_pnl_fy", f"{D}nse_dashboard_data.json", _key("pnl_fy"), "NSE P&L by financial year", "₹ Cr",
-     date_key=None)
+     date_key=None,
+     caveats=_static("A year with is_predicted true is the sum of its four quarters, the ones in "
+                     "predicted_quarters forecasts (`forecast` says whose); other years are Supabase "
+                     "nse_pnl_fy's hand-kept rows. Files before Dec 2026 have no is_predicted here: their "
+                     "FY 2027 row summed hand-kept forecasts for Q3 and Q4."))
+_reg("nse_forecast", f"{D}nse_enriched_data.json", _nse_forecast,
+     "NSE P&L forecast: the pipeline's default forecast (ratio model) for the quarter trading and the next",
+     "₹ Cr", date_key=None,
+     caveats=_static("Re-made every run from the trading data to date (a date ref gives the forecast as it "
+                     "stood then), at today's fee rates. transaction_rev is on NSE's reported basis: "
+                     "segments_rev (daily files) + special_rev (Muhurat, DR tests) + other_txn_rev (MF, "
+                     "currency, NSEIX charges). The next quarter grows the current one's segments_rev at its "
+                     "year-on-year per-session rate. Forecasts carry no one-offs."))
 
 _reg("nse_commodity_daily", f"{D}nse_commodity_daily.json", _commodity_long("daily"),
      "NSE vs MCX commodity derivatives per day and underlying", "contracts / ₹ Cr",

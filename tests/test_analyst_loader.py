@@ -186,6 +186,29 @@ class Fixture(unittest.TestCase):
             self.snap().load("nope")
 
 
+class NseForecast(unittest.TestCase):
+    """nse_forecast flattens pnl_predicted_quarters; nse_pnl's caveats name each forecast's kind."""
+
+    def test_rows_in_quarter_order_with_the_current_quarters_sessions(self):
+        d = {"pnl_predictor": {"quarter": "Q4 FY 2027", "trading_days_so_far": 5, "expected_trading_days": 59},
+             "pnl_forecast_model": {"base_quarters": ["Q2 FY 2027", "Q3 FY 2027"]},
+             "pnl_predicted_quarters": {"Q1 FY 2028": {"pat": 2.0, "one_offs": {}},
+                                        "Q4 FY 2027": {"pat": 1.0, "one_offs": {}}}}
+        self.assertEqual(L._nse_forecast(d), [
+            {"quarter": "Q4 FY 2027", "current": True, "trading_days_so_far": 5, "expected_trading_days": 59,
+             "base_quarters": "Q2 FY 2027, Q3 FY 2027", "pat": 1.0},
+            {"quarter": "Q1 FY 2028", "current": False, "trading_days_so_far": None, "expected_trading_days": None,
+             "base_quarters": "Q2 FY 2027, Q3 FY 2027", "pat": 2.0}])
+        self.assertEqual(L._nse_forecast({}), [])
+
+    def test_pnl_caveats_list_model_and_hand_kept_quarters(self):
+        rows = [{"quarter": "Q2 FY 2027", "is_predicted": False}, {"quarter": "Q3 FY 2027", "is_predicted": True},
+                {"quarter": "Q4 FY 2027", "is_predicted": True, "forecast": "model"}]
+        got = L._nse_pnl_caveats(rows, {})
+        self.assertIn("Model forecast: Q4 FY 2027.", got)
+        self.assertIn("Hand-kept forecast: Q3 FY 2027.", got)
+
+
 class RegistryMatchesRepo(unittest.TestCase):
     def test_every_required_path_is_committed(self):
         missing = [s["path"] for s in L.REGISTRY.values()
