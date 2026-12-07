@@ -170,14 +170,23 @@ class OtherTransactionCharges(unittest.TestCase):
         self.assertEqual(p["expected_trading_days"], 64)
         self.assertAlmostEqual(p["transaction_rev_extrapolated"], 60 * 64 + 19.33 + p["other_txn_rev"], places=2)
 
-    def test_next_quarter_grows_only_the_daily_part(self):
+    def test_next_quarter_runs_the_current_pace_over_its_own_sessions(self):
+        """Not grown at the current quarter's year-on-year rate: that put a year's
+        growth into one quarter (business-rules.md has the backtest)."""
         pnl = [self._pnl("Q1 FY 2026", 3000), self._pnl("Q2 FY 2026", 3100)]
         quarterly = [{"quarter": q, "days": 60, "total_rev": r} for q, r in
                      (("Q4 FY 2025", 2900), ("Q1 FY 2026", 3000), ("Q2 FY 2026", 3100), ("Q3 FY 2026", 3200), ("Q4 FY 2026", 3300))]
-        pred = {"transaction_rev_extrapolated": 3345.0, "other_txn_rev": 45.0}
+        # 62 sessions at 55 a session, 0.75 a session of other charges, and a Muhurat
+        pred = {"transaction_rev_extrapolated": 3475.83, "daily_avg_rev": 55.0, "expected_trading_days": 62,
+                "other_txn_per_day": 0.75, "other_txn_rev": 46.5, "special_rev": 19.33}
         got = nse.compute_predicted_quarters(pred, pnl, quarterly)
         cur, nxt = got["Q4 FY 2026"], got["Q1 FY 2027"]
-        self.assertEqual((cur["transaction_rev"], cur["segments_rev"], cur["other_txn_rev"]), (3345.0, 3300.0, 45.0))
-        yoy = 3300 / 2900 - 1   # Q4 FY 2026 vs Q4 FY 2025, per day
-        self.assertAlmostEqual(nxt["transaction_rev"], round(3300 * (1 + yoy) + 45, 2), places=2)
-        self.assertEqual(nxt["other_txn_rev"], 45.0)
+        self.assertEqual((cur["transaction_rev"], cur["segments_rev"], cur["other_txn_rev"], cur["special_rev"],
+                          cur["trading_days"]), (3475.83, 3410.0, 46.5, 19.33, 62))
+        days = nse._quarter_sessions_ahead("Q1 FY 2027")
+        self.assertEqual(nxt["trading_days"], days)
+        self.assertEqual(days, 60)          # Apr–Jun 2026 on NSE's holiday list, not the current 62
+        self.assertAlmostEqual(nxt["segments_rev"], 55.0 * days, places=2)
+        self.assertAlmostEqual(nxt["other_txn_rev"], 0.75 * days, places=2)
+        self.assertEqual(nxt["special_rev"], 0)
+        self.assertAlmostEqual(nxt["transaction_rev"], 55.75 * days, places=2)

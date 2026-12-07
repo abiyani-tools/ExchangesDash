@@ -80,7 +80,8 @@ class PredictorMirrorsPipeline(unittest.TestCase):
         if not model:
             self.skipTest("committed nse_pnl has no two actual quarters with a revenue split")
         txn = 3500.0
-        py = nse.compute_predicted_quarters({"transaction_rev_extrapolated": txn}, hist,
+        py = nse.compute_predicted_quarters({"transaction_rev_extrapolated": txn, "daily_avg_rev": txn / 62,
+                                             "expected_trading_days": 62}, hist,
                                             [{"quarter": "Q3 FY 2027", "days": 11, "total_rev": 620.0}])["Q3 FY 2027"]
         # 11 sessions banked (₹620 Cr), 51 left at a daily rate that lands the quarter on `txn`
         rest_adr = (txn - 620.0) / 51
@@ -106,7 +107,9 @@ class PredictorMirrorsPipeline(unittest.TestCase):
         if not model:
             self.skipTest("committed nse_pnl has no two actual quarters with a revenue split")
         seg_txn, otx = 3500.0, 0.74
-        py = nse.compute_predicted_quarters({"transaction_rev_extrapolated": seg_txn + otx * 62, "other_txn_rev": otx * 62},
+        py = nse.compute_predicted_quarters({"transaction_rev_extrapolated": seg_txn + otx * 62, "other_txn_rev": otx * 62,
+                                             "daily_avg_rev": seg_txn / 62, "other_txn_per_day": otx,
+                                             "expected_trading_days": 62},
                                             hist, [{"quarter": "Q3 FY 2027", "days": 11, "total_rev": 620.0}])["Q3 FY 2027"]
         rest_adr = (seg_txn - 620.0) / 51
         ctx = {"segs": ["opt", "fut", "cash"], "n": 11, "banked": {"opt": 500.0, "fut": 40.0, "cash": 80.0}}
@@ -124,17 +127,20 @@ class PredictorMirrorsPipeline(unittest.TestCase):
                 self.assertAlmostEqual(js[k], py[pk], delta=0.011)
 
     def test_nse_special_sessions_mirror(self):
-        # A Muhurat in the current quarter: banked in the forecast, not grown into the next
+        # A Muhurat in the current quarter: banked in the forecast, not carried into the next
         hist = _nse_pnl()
         model = nse.nse_ratio_model(hist)
         if not model:
             self.skipTest("committed nse_pnl has no two actual quarters with a revenue split")
         seg_txn, otx, spc = 3500.0, 0.74, 19.33
-        pred = {"transaction_rev_extrapolated": seg_txn + spc + otx * 62, "other_txn_rev": otx * 62, "special_rev": spc}
+        pred = {"transaction_rev_extrapolated": seg_txn + spc + otx * 62, "other_txn_rev": otx * 62, "special_rev": spc,
+                "daily_avg_rev": seg_txn / 62, "other_txn_per_day": otx, "expected_trading_days": 62}
         got = nse.compute_predicted_quarters(pred, hist, [{"quarter": "Q3 FY 2027", "days": 11, "total_rev": 620.0}])
         py = got["Q3 FY 2027"]
         self.assertEqual((py["segments_rev"], py["special_rev"]), (seg_txn, spc))
-        self.assertAlmostEqual(got["Q4 FY 2027"]["transaction_rev"], seg_txn * 1.10 + otx * 62, delta=0.011)  # 10 % default growth
+        # the same pace per session over Q4's own sessions
+        self.assertAlmostEqual(got["Q4 FY 2027"]["transaction_rev"],
+                               (seg_txn / 62 + otx) * nse._quarter_sessions_ahead("Q4 FY 2027"), delta=0.011)
         self.assertEqual(got["Q4 FY 2027"]["special_rev"], 0)
         rest_adr = (seg_txn - 620.0) / 51
         ctx = {"segs": ["opt", "fut", "cash"], "n": 11, "banked": {"opt": 500.0, "fut": 40.0, "cash": 80.0}, "special": spc}

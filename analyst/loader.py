@@ -518,8 +518,9 @@ _reg("nse_forecast", f"{D}nse_enriched_data.json", _nse_forecast,
      caveats=_static("Re-made every run from the trading data to date (a date ref gives the forecast as it "
                      "stood then), at today's fee rates. transaction_rev is on NSE's reported basis: "
                      "segments_rev (daily files) + special_rev (Muhurat, DR tests) + other_txn_rev (MF, "
-                     "currency, NSEIX charges). The next quarter grows the current one's segments_rev at its "
-                     "year-on-year per-session rate. Forecasts carry no one-offs."))
+                     "currency, NSEIX charges). The next quarter runs the current one's pace per session "
+                     "over its own trading_days (from Dec 2026; before, it grew the current quarter at its "
+                     "year-on-year rate). Forecasts carry no one-offs."))
 
 _reg("nse_commodity_daily", f"{D}nse_commodity_daily.json", _commodity_long("daily"),
      "NSE vs MCX commodity derivatives per day and underlying", "contracts / ₹ Cr",
