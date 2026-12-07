@@ -1,5 +1,5 @@
 {
- "updated_at": "2026-12-07T00:32:18Z",
+ "updated_at": "2026-12-07T12:32:25Z",
  "source": {
   "key": "bse_fo_cat",
   "name": "BSE Derivatives - Investor Categorywise Turnover",
@@ -794,7 +794,8 @@
   {"date": "2026-12-01", "tables": {"Investor categorywise turnover, equity derivatives": {"fields": ["Buy (₹ Cr)", "Sell (₹ Cr)"], "rows": {"Proprietary": [2602028.58, 2596670.23], "Mutual Funds": [84.2, 83.37], "Others": [1971173.71, 1974158.13], "FII / FPI": [371447.69, 373822.45]}}}, "fetched_at": "2026-12-01T15:32:22Z", "parser": 1},
   {"date": "2026-12-02", "tables": {"Investor categorywise turnover, equity derivatives": {"fields": ["Buy (₹ Cr)", "Sell (₹ Cr)"], "rows": {"Proprietary": [12241503.85, 12230383.72], "Mutual Funds": [871.86, 872.92], "Others": [10289337.07, 10287765.2], "FII / FPI": [1363732.87, 1376423.81]}}}, "fetched_at": "2026-12-02T15:32:14Z", "parser": 1},
   {"date": "2026-12-03", "tables": {"Investor categorywise turnover, equity derivatives": {"fields": ["Buy (₹ Cr)", "Sell (₹ Cr)"], "rows": {"Proprietary": [50803411.57, 50750995.52], "Mutual Funds": [552.86, 552.73], "Others": [31296865.18, 31351167.07], "FII / FPI": [4964598.59, 4962712.88]}}}, "fetched_at": "2026-12-07T00:32:18Z", "parser": 1},
-  {"date": "2026-12-04", "tables": {"Investor categorywise turnover, equity derivatives": {"fields": ["Buy (₹ Cr)", "Sell (₹ Cr)"], "rows": {"Proprietary": [1822495.46, 1835271.08], "Mutual Funds": [null, null], "Others": [1300677.98, 1279982.09], "FII / FPI": [221605.46, 229525.73]}}}, "fetched_at": "2026-12-04T12:32:30Z", "parser": 1}
+  {"date": "2026-12-04", "tables": {"Investor categorywise turnover, equity derivatives": {"fields": ["Buy (₹ Cr)", "Sell (₹ Cr)"], "rows": {"Proprietary": [1822495.46, 1835271.08], "Mutual Funds": [null, null], "Others": [1300677.98, 1279982.09], "FII / FPI": [221605.46, 229525.73]}}}, "fetched_at": "2026-12-04T12:32:30Z", "parser": 1},
+  {"date": "2026-12-07", "tables": {"Investor categorywise turnover, equity derivatives": {"fields": ["Buy (₹ Cr)", "Sell (₹ Cr)"], "rows": {"Proprietary": [1803730.99, 1807920.17], "Mutual Funds": [null, null], "Others": [1349398.14, 1346994.1], "FII / FPI": [231160.52, 229375.38]}}}, "fetched_at": "2026-12-07T12:32:25Z", "parser": 1}
  ],
  "months_read": {
   "2023-10": 20,
