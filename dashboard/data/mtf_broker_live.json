@@ -1,5 +1,5 @@
 {
- "updated_at": "2026-12-07T00:32:29Z",
+ "updated_at": "2026-12-07T06:45:26Z",
  "note": "Readings of figures brokers keep updating on their web pages (scripts/broker_mtf_register.py LIVE_FEEDS), one per weekday page date (a later run that day replaces it), written by scripts/mtf_pipeline.py on each MTF run; mtf_brokers.json lists them under basis 'live'.",
  "readings": {
   "groww": [
@@ -23,7 +23,7 @@
    {"date": "2026-12-02", "book_cr": 4130.0, "quote": "Our Metrics as of 02 Dec 2026 … MTF Net Book ₹41.30 Bn … MTF Net Book, MF Assets and Stock Assets are platform-level figures based on the latest available data.", "url": "https://groww.in/investor-relations", "fetched_at": "2026-12-02T12:32:37Z"},
    {"date": "2026-12-03", "book_cr": 4150.0, "quote": "Our Metrics as of 03 Dec 2026 … MTF Net Book ₹41.50 Bn … MTF Net Book, MF Assets and Stock Assets are platform-level figures based on the latest available data.", "url": "https://groww.in/investor-relations", "fetched_at": "2026-12-03T12:32:45Z"},
    {"date": "2026-12-04", "book_cr": 4172.0, "quote": "Our Metrics as of 04 Dec 2026 … MTF Net Book ₹41.72 Bn … MTF Net Book, MF Assets and Stock Assets are platform-level figures based on the latest available data.", "url": "https://groww.in/investor-relations", "fetched_at": "2026-12-04T12:32:26Z"},
-   {"date": "2026-12-07", "book_cr": 4101.0, "quote": "Our Metrics as of 07 Dec 2026 … MTF Net Book ₹41.01 Bn … MTF Net Book, MF Assets and Stock Assets are platform-level figures based on the latest available data.", "url": "https://groww.in/investor-relations", "fetched_at": "2026-12-07T00:32:29Z"}
+   {"date": "2026-12-07", "book_cr": 4076.0, "quote": "Our Metrics as of 07 Dec 2026 … MTF Net Book ₹40.76 Bn … MTF Net Book, MF Assets and Stock Assets are platform-level figures based on the latest available data.", "url": "https://groww.in/investor-relations", "fetched_at": "2026-12-07T06:45:26Z"}
   ]
  }
 }
