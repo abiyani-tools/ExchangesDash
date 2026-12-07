@@ -1072,10 +1072,16 @@ def compute_predicted_quarters(pnl_predictor, pnl_history, quarterly):
 
       - the current quarter (label "CURRENT" in the dashboard), from the
         transaction revenue extrapolated by pnl_predictor
-      - the next quarter, the daily-file part of that transaction revenue
-        grown at the current quarter's YoY per-day rate, plus the same other
-        transaction charges (nse_other_txn_charges); the current quarter's
-        special sessions are not carried over
+      - the next quarter, at the current quarter's pace per session (the
+        daily files' revenue and the other transaction charges,
+        nse_other_txn_charges) over its own expected sessions
+        (trading_calendar.quarter_sessions); the current quarter's special
+        sessions are not carried over. Until Dec 2026 it grew the current
+        quarter at its year-on-year per-session rate, which put a year's
+        growth into one quarter: on the nine complete quarters Q2 FY 2025 to
+        Q2 FY 2027, seen at the current quarter's 43rd session, that missed
+        by 35 % on average (worst +47 %) against 17 % (worst +33 %) for the
+        flat pace (business-rules.md)
 
     EBITDA is operating EBITDA (EBITDA_DEFINITION); forecasts carry no one-offs.
     transaction_rev is on NSE's reported basis (daily files + the quarter's
@@ -1091,7 +1097,7 @@ def compute_predicted_quarters(pnl_predictor, pnl_history, quarterly):
     other_txn = float(pnl_predictor.get("other_txn_rev") or 0)
     special = float(pnl_predictor.get("special_rev") or 0)
 
-    def build_entry(txn_rev, special_rev=0.0):
+    def build_entry(txn_rev, trading_days, special_rev=0.0, other_txn_rev=other_txn):
         op_rev  = txn_rev * (1 + m["other_operating_revenue_ratio"])
         non_op  = txn_rev * m["non_operating_income_ratio"]
         total   = op_rev + non_op
@@ -1104,9 +1110,10 @@ def compute_predicted_quarters(pnl_predictor, pnl_history, quarterly):
         margin  = round(ebitda / op_rev, 4) if op_rev else 0
         return {
             "transaction_rev":         round(txn_rev, 2),
-            "segments_rev":            round(txn_rev - other_txn - special_rev, 2),
+            "trading_days":            trading_days,
+            "segments_rev":            round(txn_rev - other_txn_rev - special_rev, 2),
             "special_rev":             round(special_rev, 2),
-            "other_txn_rev":           round(other_txn, 2),
+            "other_txn_rev":           round(other_txn_rev, 2),
             "operating_revenue":       round(op_rev, 2),
             "non_operating_income":    round(non_op, 2),
             "total_revenue":           round(total, 2),
@@ -1132,31 +1139,17 @@ def compute_predicted_quarters(pnl_predictor, pnl_history, quarterly):
     # Current quarter: from live trading data via pnl_predictor. Named from the
     # data (latest quarter with trading days), not the wall clock.
     cq_name = quarterly[-1]["quarter"] if quarterly else date_to_fy_quarter(datetime.now())
-    result[cq_name] = build_entry(pnl_predictor["transaction_rev_extrapolated"], special)
+    result[cq_name] = build_entry(pnl_predictor["transaction_rev_extrapolated"],
+                                  pnl_predictor.get("expected_trading_days"), special)
 
-    # Next quarter: YoY-growth projection
+    # Next quarter: this quarter's pace per session over the next quarter's
+    # sessions. A Muhurat or DR test is a one-off and is not carried.
     nq_name = _next_quarter(cq_name)
-    if len(quarterly) >= 5:
-        same_q_prev = f"{cq_name.split()[0]} FY {int(cq_name.split()[2]) - 1}"
-        prev_q = next((q for q in quarterly if q["quarter"] == same_q_prev), None)
-        curr_q = quarterly[-1]
-
-        def daily_avg(q):
-            days = int(q.get("days") or 0)
-            return float(q.get("total_rev") or 0) / days if days else 0.0
-
-        # Compare per-day averages: the current quarter is only partly through,
-        # so its running total against a full year-ago quarter is meaningless.
-        if prev_q and daily_avg(prev_q) and daily_avg(curr_q):
-            yoy_growth = daily_avg(curr_q) / daily_avg(prev_q) - 1
-        else:
-            yoy_growth = 0.10
-    else:
-        yoy_growth = 0.10
-
-    # A Muhurat or DR test is a one-off: only the regular sessions grow
-    segments = pnl_predictor["transaction_rev_extrapolated"] - other_txn - special
-    result[nq_name] = build_entry(segments * (1 + yoy_growth) + other_txn)
+    nq_days = _quarter_sessions_ahead(nq_name)
+    other_per_day = float(pnl_predictor.get("other_txn_per_day") or 0)
+    seg_per_day = float(pnl_predictor["daily_avg_rev"])
+    result[nq_name] = build_entry((seg_per_day + other_per_day) * nq_days, nq_days,
+                                  other_txn_rev=other_per_day * nq_days)
 
     return result
 
@@ -1324,8 +1317,9 @@ def with_model_forecast(pnl, predicted, predictor, model, as_of):
     for q, f in predicted.items():
         if q in reported:
             continue
-        days = (predictor.get("expected_trading_days") if (predictor or {}).get("quarter") == q
-                else _quarter_sessions_ahead(q))
+        days = f.get("trading_days") or (
+            predictor.get("expected_trading_days") if (predictor or {}).get("quarter") == q
+            else _quarter_sessions_ahead(q))
         out.append(model_forecast_row(q, f, days, model, as_of))
     return sorted(out, key=lambda r: quarter_sort_key(r.get("quarter")))
 
