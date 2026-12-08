@@ -560,7 +560,8 @@ async function buildBrokersCalibration() {
     return ['Q', 'M'].map(type => {
       const tRows = segRows.filter(r => r.period_type === type);
       if (!tRows.length) return '';
-      const periods = [...new Set(tRows.map(r => r.period_key))].sort((a, b) => brkPeriodOrder(b) - brkPeriodOrder(a)).slice(0, 8);
+      // the latest 8, oldest on the left and the latest on the right (AB, 8 Dec 2026)
+      const periods = [...new Set(tRows.map(r => r.period_key))].sort((a, b) => brkPeriodOrder(b) - brkPeriodOrder(a)).slice(0, 8).reverse();
       const params = [...new Set(tRows.map(r => r.param))];
       const at = (p, k) => tRows.find(r => r.param === p && r.period_key === k);
       return `<div class="chart-panel brk-calib-seg brk-table-scroll">
