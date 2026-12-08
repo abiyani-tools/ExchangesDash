@@ -131,7 +131,13 @@ class EngineVectors(unittest.TestCase):
                 self.assertAlmostEqual(out["FY 2029|other|"], out["FY 2028|other|"], places=9)
                 if broker == "GROWW":
                     self.assertGreaterEqual(out["FY 2029|finance|"], 4 * inp["k_finance_base"] - 1e-9)
-                self.assertFalse([k for k in out if k.startswith("FY 2029|") and not k.endswith("|")])
+                # FY29's valuation (8 Dec 2026): the same P/E, ÷ (1 + d)² to FY27, then ÷ (1 + today)
+                d, t = case["disc"], case["today"]
+                for i, s in enumerate(("bear", "base", "bull")):
+                    eps = out["FY 2029|pat|"] / inp["k_shares"] if "k_shares" in inp else out[f"FY 2029|eps|{s}"]
+                    self.assertAlmostEqual(out[f"FY 2029|eps|{s}"] * out["FY 2028|pat|"], out["FY 2028|eps|base"] * out["FY 2029|pat|"], places=6)
+                    self.assertAlmostEqual(out[f"FY 2029|price_disc|{s}"], case["pe"][i] * eps / (1 + d) ** 2, places=6)
+                    self.assertAlmostEqual(out[f"FY 2029|target_today|{s}"], out[f"FY 2029|price_disc|{s}"] / (1 + t), places=6)
 
     def test_fy29_rates_move_only_fy29(self):
         # FY29's own QoQ rates (8 Dec 2026): nothing up to Q4 FY28 moves, FY29 does
@@ -226,7 +232,7 @@ class OlderRuns(unittest.TestCase):
         out = js_eval(PAT, "(({ kit }) => [kit.broker, kit.fy1, kit.fy2, kit.fy0, kit.proj, kit.defaults])(brkPatKit(DATA.rows))",
                       vectors("ANGELONE"))
         self.assertEqual(out[:5], ["ANGELONE", "FY 2027", "FY 2028", "FY 2026", ["Q3 FY 2027", "Q4 FY 2027"]])
-        self.assertEqual(out[5], {"g": 0.03, "gm": 0.03, "g29": 0.03, "gm29": 0.03, "pe": [22, 27, 32], "disc": 0.2, "today": 0.1})
+        self.assertEqual(out[5], {"g": 0.03, "gm": 0.03, "g29": 0.03, "gm29": 0.03, "pe": [22, 27, 32], "disc": 0.2, "today": 0.05})
 
     def test_run_without_mtf_growth_row_grows_mtf_at_the_broking_rate(self):
         doc = vectors("GROWW")

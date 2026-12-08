@@ -78,7 +78,9 @@ The shell lives in `dashboard/js/00-core.js` ("BROKERS MODE"). It handles the re
   `sb_daily_revenue`, `sb_calibration`). It never re-computes ADR. One exception: when the reader
   edits the PAT Predictor's inputs (QoQ growth of broking ADR and of MTF ADR, two inputs since 13 Nov 2026, and
   FY29's own pair since 8 Dec 2026, which compound from Q4 FY28 and move only the FY29 column; P/E;
-  discount rates), `patRecompute` in
+  discount rates; from 8 Dec 2026 FY29 is valued beside FY28 at FY28's P/E, its price discounted two years to
+  FY27, ÷ (1 + discount)², then to today, and the Valuation tab's ADR method takes FY29's target when the run
+  publishes it, FY28's before), `patRecompute` in
   `33-brokers-pat.js` re-runs the engine's PAT recompute (a port of its `src/engine/pat_kit.py`)
   from the kit rows the engine publishes in `sb_pat_lines`, and the Valuation Model tab re-weights its ADR
   method with it; at the defaults it must reproduce the published lines (checked on load), and
