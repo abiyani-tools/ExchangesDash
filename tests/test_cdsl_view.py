@@ -30,7 +30,7 @@ g.rxKpis = a => a.join(''); g.rxChip = t => `[${t}]`; g.rxSeg = () => '<seg>'; g
 g.rxHow = (s, h) => h; g.rxLegend = () => ''; g.rxCanvas = () => ''; g.rxSignedPct = v => (v >= 0 ? '+' : '-') + (Math.abs(v) * 100).toFixed(1);
 g.RX = new Proxy({}, { get: () => '#000' });
 const src = ['35-cdsl-model.js', '35-cdsl.js'].map(f => fs.readFileSync(DASH + '/js/' + f, 'utf8')).join('\\n');
-(0, eval)(src + '\\n;globalThis.T = { cdslVLoad, cdslVM1, cdslVG, cdslVChanges, cdslVSetLever, cdslVNiftyPreset, cdslVScenarioRun, cdslVBuildAic, cdslVBuildTxn, cdslVBuildIpo, cdslVBuildCas, cdslVBuildCosts, cdslVBuildPl, cdslVBuildVal, cdslVValWindow, cdslVPlCsv, cdslVLeverVal, cdslWCagr, cdslWGrowth, cdslWBandValue, cdslWWeighted, cdslWSgn, cdslWCr, cdslWCell, cdslWQShift, cdslVBuildCas, cdslWShareHistory, cdslVCasFy, CDSL_V_FIELDS, cdslVSetBlock: cdslVSetLever, CDSL_V_FIELDS, cdslVReset, cdslVSetSwitch, cdslVWbRun, cdslVV2Bridge, cdslVEff, get S() { return CDSL_V; } };');
+(0, eval)(src + '\\n;globalThis.T = { cdslVLoad, cdslVM1, cdslVG, cdslVChanges, cdslVSetLever, cdslVNiftyPreset, cdslVScenarioRun, cdslVBuildAic, cdslVBuildTxn, cdslVBuildIpo, cdslVBuildCas, cdslVBuildCosts, cdslVBuildPl, cdslVBuildVal, cdslVValWindow, cdslVPlCsv, cdslVLeverVal, cdslWCagr, cdslWGrowth, cdslWBandValue, cdslWWeighted, cdslWSgn, cdslWCr, cdslWCell, cdslWQShift, cdslVBuildCas, cdslWShareHistory, cdslVCasFy, cdslVRegHistory, cdslVRegWindow, cdslVAicRegCtl, CDSL_V_REG_WINS, CDSL_V_FIELDS, cdslVSetBlock: cdslVSetLever, CDSL_V_FIELDS, cdslVReset, cdslVSetSwitch, cdslVWbRun, cdslVV2Bridge, cdslVEff, get S() { return CDSL_V; } };');
 global.fetch = async url => ({ ok: true, json: async () => { const v = /view=(\\w+)/.exec(url)[1]; return v === 'valuation' && g.VAL_EMPTY ? {} : rd({ lines: 'model_lines.json', evidence: 'evidence.json', inputs: 'inputs.json', run: 'run.json', valuation: 'valuation.json' }[v]); } });
 %s
 """
@@ -400,6 +400,26 @@ process.stdout.write(JSON.stringify(o));
         self.assertIn("9_PL_Model!", c["fy28"]["src"])
         self.assertEqual([x["shares"] for x in out["sh"]], [10.45, 20.9])
         self.assertEqual(out["sh"][1]["from"], "2024-08-23")
+
+    def test_holder_chart_periods(self):
+        out = node("""
+await T.cdslVLoad();
+const h = T.cdslVRegHistory(), W = (w, f, t) => T.cdslVRegWindow(h, w, f, t).map(p => p.date);
+process.stdout.write(JSON.stringify({ n: h.length, first: h[0].date, last: h[h.length - 1].date, inReg: h.filter(p => p.in_regression).length,
+  w: { ALL: W('ALL'), '5Y': W('5Y'), '2Y': W('2Y'), c: W('custom', '2020-03-31', '2021-03-31'), open: W('custom', '', '2017-06-30') },
+  html: T.cdslVAicRegCtl(), wins: T.CDSL_V_REG_WINS.map(w => w[1]) }));
+""")
+        ev = {e["chart_key"]: e["payload"] for e in json.loads((RUN / "evidence.json").read_text())}["m1_regression"]
+        self.assertEqual(out["n"], len(ev["history"]))
+        self.assertEqual(out["first"], "2016-12-31")                             # 8a row 11: the 10-year view starts Dec-2016
+        self.assertEqual(out["inReg"], ev["n"])                                   # the fit's quarters are flagged, the rest is context
+        self.assertEqual(out["w"]["ALL"][0], out["first"])
+        self.assertEqual(len(out["w"]["5Y"]), 20); self.assertEqual(len(out["w"]["2Y"]), 8)
+        self.assertEqual(out["w"]["5Y"][-1], out["last"])
+        self.assertEqual(out["w"]["c"], ["2020-03-31", "2020-06-30", "2020-09-30", "2020-12-31", "2021-03-31"])
+        self.assertEqual(out["w"]["open"], ["2016-12-31", "2017-03-31", "2017-06-30"])
+        self.assertEqual(out["wins"], ["5Y", "4Y", "3Y", "2Y", "Custom", "ALL"])
+        self.assertIn("40 quarters on file, Dec-16 to Sep-26", out["html"])
 
     def test_no_percentile_in_the_view(self):
         src = (DASHBOARD / "js" / "35-cdsl.js").read_text()
