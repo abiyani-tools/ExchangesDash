@@ -83,7 +83,7 @@ const CDSL_V_NIFTY_PRESETS = [['ab', 'AB view'], ['flat', 'Flat (0 %)'], ['up5',
 let CDSL_V = null;
 function cdslVFresh() {
   return { lines: [], ev: {}, doc: null, run: null, model: null, base: {}, baseRun: null, baseSwitches: {}, defLevers: {}, ok: false, reason: '',
-    val: null, valWin: '3Y', valFrom: '', valTo: '', scen: { levers: {}, switches: {} }, sc: null, scErr: '', m2cache: {}, open: {}, draw: {}, plView: 'a', aicView: 'sum', txnView: 'model', regWin: 'ALL', regFrom: '', regTo: '', aicSens: null, v2ev: null, pubV2: false, wbCache: {} };
+    val: null, valWin: '3Y', valFrom: '', valTo: '', scen: { levers: {}, switches: {} }, sc: null, scErr: '', m2cache: {}, open: {}, draw: {}, plView: 'a', aicView: 'sum', txnView: 'model', regWin: 'ALL', regFrom: '', regTo: '', regLines: { holder: true, nifty: true, aic: false }, aicSens: null, v2ev: null, pubV2: false, wbCache: {} };
 }
 
 // ── data ─────────────────────────────────────────────────────────────────────
@@ -392,22 +392,42 @@ function cdslVAicRegCtl() {
   const opt = sel => hist.map(p => `<option value="${p.date}"${p.date === sel ? ' selected' : ''}>${cdslVQLab(p.date)}</option>`).join('');
   const custom = S.regWin === 'custom' ? ` <label class="cdsl-wlbl">From <select data-cdsl-reg="from">${opt(S.regFrom || hist[0].date)}</select></label>
     <label class="cdsl-wlbl">To <select data-cdsl-reg="to">${opt(S.regTo || hist[hist.length - 1].date)}</select></label>` : '';
+  const chk = CDSL_V_REG_LINES.map(l => `<label class="cdsl-wchk"><input type="checkbox" data-cdsl-regline="${l.key}" style="accent-color:${RX[l.color]}"${S.regLines[l.key] ? ' checked' : ''}> ${l.label}</label>`).join('');
   return `<div class="cdsl-wrow">${cdslWSeg('cdslRegWin', CDSL_V_REG_WINS, S.regWin, 'Period', true)}${custom}
-    <span class="cdsl-wlbl">${hist.length} quarters on file, ${cdslVQLab(hist[0].date)} to ${cdslVQLab(hist[hist.length - 1].date)}</span></div>`;
+    <span class="cdsl-wlbl">${hist.length} quarters on file, ${cdslVQLab(hist[0].date)} to ${cdslVQLab(hist[hist.length - 1].date)}</span></div>
+    <div class="cdsl-wrow cdsl-wchks" role="group" aria-label="Lines shown"><span class="cdsl-wlbl">Show</span>${chk}</div>`;
+}
+// The lines AB can switch on and off (8 Dec 2026): holder growth and the Nifty 500 return by default, AIC income on request
+const CDSL_V_REG_LINES = [{ key: 'holder', label: 'Holder growth QoQ', color: 'model' }, { key: 'nifty', label: 'Nifty 500, 12m to prior quarter-end', color: 'rev' },
+  { key: 'aic', label: 'AIC income, annual (₹ Cr)', color: 'ink' }];
+// Pure: AIC income of each FY (P&L row 23, filed or published) at that FY's March quarter-end; other quarters null
+function cdslVRegAic(pts) {
+  return pts.map(p => {
+    if (p.date.slice(5, 7) !== '03') return null;
+    const c = cdslWCell(23, `FY${p.date.slice(2, 4)}`);
+    return c.v != null && !c.est ? { v: c.v, src: c.src } : null;
+  });
 }
 function cdslVAicRegTime() {
-  const S = CDSL_V, pts = cdslVRegWindow(cdslVRegHistory(), S.regWin, S.regFrom, S.regTo);
+  const S = CDSL_V, pts = cdslVRegWindow(cdslVRegHistory(), S.regWin, S.regFrom, S.regTo), on = S.regLines;
   if (!pts.length) return;
-  const pct = v => `${(v * 100).toFixed(0)}%`;
-  const ds = [cdslVLine('Holder growth QoQ (left)', pts.map(p => p.holder_growth_qoq), RX.model, { yAxisID: 'y', pointRadius: 2 }),
-    cdslVLine('Nifty 500, 12 months to prior quarter-end (right)', pts.map(p => p.nifty500_12m_to_prior_qe), RX.rev, { yAxisID: 'y1', pointRadius: 2 })];
+  const pct = v => `${(v * 100).toFixed(0)}%`, aic = cdslVRegAic(pts);
+  const ds = [];
+  if (on.holder) ds.push(cdslVLine('Holder growth QoQ (left)', pts.map(p => p.holder_growth_qoq), RX.model, { yAxisID: 'y', pointRadius: 2, _fmt: 'pct' }));
+  if (on.nifty) ds.push(cdslVLine('Nifty 500, 12 months to prior quarter-end (right)', pts.map(p => p.nifty500_12m_to_prior_qe), RX.rev, { yAxisID: 'y1', pointRadius: 2, _fmt: 'pct' }));
+  if (on.aic) ds.push(cdslVLine('AIC income, FY ending that March (₹ Cr, right)', aic.map(a => a && a.v), RX.ink, { yAxisID: 'y2', pointRadius: 3, spanGaps: true, borderDash: [5, 3], _fmt: 'cr' }));
   rxChart('brk-cdsl-aic-regts', 'cdsl-cv-aic-regts', 320, { data: { labels: pts.map(p => cdslVQLab(p.date)), datasets: ds },
     options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, scales: {
-      y: { position: 'left', title: { display: true, text: 'Holder growth QoQ' }, ticks: { callback: pct } },
-      y1: { position: 'right', title: { display: true, text: 'Nifty 500 12m return' }, ticks: { callback: pct }, grid: { drawOnChartArea: false } },
+      y: { display: !!on.holder, position: 'left', title: { display: true, text: 'Holder growth QoQ' }, ticks: { callback: pct } },
+      y1: { display: !!on.nifty, position: 'right', title: { display: true, text: 'Nifty 500 12m return' }, ticks: { callback: pct }, grid: { drawOnChartArea: false } },
+      y2: { display: !!on.aic, position: 'right', title: { display: true, text: 'AIC income, ₹ Cr' }, beginAtZero: true, grid: { drawOnChartArea: false } },
       x: { grid: { display: false }, ticks: { autoSkip: true, maxTicksLimit: 14 } } },
-    plugins: { tooltip: { callbacks: { label: c => `${c.dataset.label}: ${(c.parsed.y * 100).toFixed(1)}%`,
-      footer: items => items.length && !pts[items[0].dataIndex].in_regression ? 'Before the regression window: context only' : '' } } } } });
+    plugins: { tooltip: { callbacks: {
+      label: c => c.dataset._fmt === 'cr' ? `${c.dataset.label}: ₹ ${c.parsed.y.toFixed(0)} Cr` : `${c.dataset.label}: ${(c.parsed.y * 100).toFixed(1)}%`,
+      footer: items => { if (!items.length) return ''; const i = items[0].dataIndex, f = [];
+        if (aic[i] && on.aic) f.push(aic[i].src);
+        if (!pts[i].in_regression) f.push('Before the regression window: context only');
+        return f.join('\n'); } } } } } });
 }
 function cdslVAicCompare() {
   const yrs = cdslVAicBillYears(), ev = CDSL_V.ev, sc = CDSL_V.sc;
@@ -604,9 +624,9 @@ function cdslVAicBacktestTable() {
 function cdslVAicEvidenceW() {
   const reg = CDSL_V.ev.m1_regression;
   const s1 = reg ? cdslWSection('1 · Holders follow the Nifty 500 with a lag', `holder growth = a + b × Nifty 500 return over the 12 months to the prior quarter-end · a ${cdslWPct(reg.a, 2)}, b ${fmtNum(reg.b, 3)}, R² ${fmtNum(reg.r2, 2)}, ${reg.n} quarters`,
-    `<div class="pad">${cdslVAicRegCtl()}${rxCanvas('cdsl-cv-aic-regts')}${rxLegend([{ label: 'Holder growth QoQ (left)', color: RX.model, kind: 'line' }, { label: 'Nifty 500, 12 months to prior quarter-end (right)', color: RX.rev, kind: 'line' }])}</div>
+    `<div class="pad">${cdslVAicRegCtl()}${rxCanvas('cdsl-cv-aic-regts')}</div>
     <div class="cdsl-grid2 cdsl-scroll pad"><div>${rxCanvas('cdsl-cv-aic-reg')}${rxLegend([{ label: 'Quarter', color: RX.model, kind: 'dot' }, { label: 'Fit: a + b × return', color: RX.ink, kind: 'line' }])}</div><div></div></div>`
-    + cdslWFoot(`Top: holder growth and the Nifty 500 return over the 12 months to the prior quarter-end, quarter by quarter, as in the workbook (8a columns L and S, from Dec-2016). Bottom: the ${reg.n} quarters the fit uses (from ${cdslVQLab(((reg.points || [])[0] || { date: '2022-03-31' }).date)}) as a scatter, with the fitted line the projection uses; earlier quarters are context only. ${cdslVFoot([], ['m1_regression'])}`)) : cdslVMissingNote([['m1_regression', 'the holder-growth regression']]);
+    + cdslWFoot(`Top: holder growth and the Nifty 500 return over the 12 months to the prior quarter-end, quarter by quarter, as in the workbook (8a columns L and S, from Dec-2016). AIC income, if ticked: P&L row 23 for each FY, plotted at that FY's March quarter-end; the tooltip gives each year's source. Bottom: the ${reg.n} quarters the fit uses (from ${cdslVQLab(((reg.points || [])[0] || { date: '2022-03-31' }).date)}) as a scatter, with the fitted line the projection uses; earlier quarters are context only. ${cdslVFoot([], ['m1_regression'])}`)) : cdslVMissingNote([['m1_regression', 'the holder-growth regression']]);
   return s1 + cdslWSection('2 · Why the Nifty 500, and why 12 months lagged', 'correlation with holder growth, by driver', cdslVAicWhyTable())
     + cdslWSection('3 · Has it worked? Back-test of past bills', 'market-holders method', cdslVAicBacktestTable());
 }
@@ -1778,6 +1798,7 @@ function cdslVRenderTab(tab) {
   if (tab === 'aic') {
     const redraw = () => { cdslVRenderTab('aic'); cdslVDraw('aic'); };
     rxOnSeg(el, 'cdslRegWin', v => { CDSL_V.regWin = v; redraw(); });
+    el.querySelectorAll('[data-cdsl-regline]').forEach(cb => { cb.onchange = () => { CDSL_V.regLines[cb.dataset.cdslRegline] = cb.checked; cdslVAicRegTime(); }; });
     el.querySelectorAll('[data-cdsl-reg]').forEach(sel => { sel.onchange = () => { CDSL_V[sel.dataset.cdslReg === 'from' ? 'regFrom' : 'regTo'] = sel.value; redraw(); }; });
   }
   if (tab === 'aic') rxOnSeg(el, 'cdslAicView', v => { CDSL_V.aicView = v; cdslVRenderTab('aic'); cdslVDraw('aic'); });

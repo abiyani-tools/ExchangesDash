@@ -30,7 +30,7 @@ g.rxKpis = a => a.join(''); g.rxChip = t => `[${t}]`; g.rxSeg = () => '<seg>'; g
 g.rxHow = (s, h) => h; g.rxLegend = () => ''; g.rxCanvas = () => ''; g.rxSignedPct = v => (v >= 0 ? '+' : '-') + (Math.abs(v) * 100).toFixed(1);
 g.RX = new Proxy({}, { get: () => '#000' });
 const src = ['35-cdsl-model.js', '35-cdsl.js'].map(f => fs.readFileSync(DASH + '/js/' + f, 'utf8')).join('\\n');
-(0, eval)(src + '\\n;globalThis.T = { cdslVLoad, cdslVM1, cdslVG, cdslVChanges, cdslVSetLever, cdslVNiftyPreset, cdslVScenarioRun, cdslVBuildAic, cdslVBuildTxn, cdslVBuildIpo, cdslVBuildCas, cdslVBuildCosts, cdslVBuildPl, cdslVBuildVal, cdslVValWindow, cdslVPlCsv, cdslVLeverVal, cdslWCagr, cdslWGrowth, cdslWBandValue, cdslWWeighted, cdslWSgn, cdslWCr, cdslWCell, cdslWQShift, cdslVBuildCas, cdslWShareHistory, cdslVCasFy, cdslVRegHistory, cdslVRegWindow, cdslVAicRegCtl, CDSL_V_REG_WINS, CDSL_V_FIELDS, cdslVSetBlock: cdslVSetLever, CDSL_V_FIELDS, cdslVReset, cdslVSetSwitch, cdslVWbRun, cdslVV2Bridge, cdslVEff, get S() { return CDSL_V; } };');
+(0, eval)(src + '\\n;globalThis.T = { cdslVLoad, cdslVM1, cdslVG, cdslVChanges, cdslVSetLever, cdslVNiftyPreset, cdslVScenarioRun, cdslVBuildAic, cdslVBuildTxn, cdslVBuildIpo, cdslVBuildCas, cdslVBuildCosts, cdslVBuildPl, cdslVBuildVal, cdslVValWindow, cdslVPlCsv, cdslVLeverVal, cdslWCagr, cdslWGrowth, cdslWBandValue, cdslWWeighted, cdslWSgn, cdslWCr, cdslWCell, cdslWQShift, cdslVBuildCas, cdslWShareHistory, cdslVCasFy, cdslVRegHistory, cdslVRegWindow, cdslVAicRegCtl, CDSL_V_REG_WINS, cdslVRegAic, CDSL_V_FIELDS, cdslVSetBlock: cdslVSetLever, CDSL_V_FIELDS, cdslVReset, cdslVSetSwitch, cdslVWbRun, cdslVV2Bridge, cdslVEff, get S() { return CDSL_V; } };');
 global.fetch = async url => ({ ok: true, json: async () => { const v = /view=(\\w+)/.exec(url)[1]; return v === 'valuation' && g.VAL_EMPTY ? {} : rd({ lines: 'model_lines.json', evidence: 'evidence.json', inputs: 'inputs.json', run: 'run.json', valuation: 'valuation.json' }[v]); } });
 %s
 """
@@ -392,7 +392,7 @@ process.stdout.write(JSON.stringify(o));
         c = out["cell"]
         self.assertEqual(c["fy23"]["v"], ev["annual"]["r47"]["FY23"]["v"])
         self.assertIn(ev["annual"]["r47"]["FY23"]["src"], c["fy23"]["src"])
-        self.assertIsNone(c["fy21aic"]["v"])                                      # FY19-FY22: totals only
+        self.assertEqual(c["fy21aic"]["v"], 86.12); self.assertIn("p.194", c["fy21aic"]["src"])   # FY20-FY22 AIC: annual reports
         self.assertEqual(c["q1fy24"]["v"], ev["quarterly"]["r30"]["Q1 FY24"]["v"])
         pub = lines_of(RUN)
         self.assertEqual(c["fy26"]["v"], pub[("FY 2026", "r47")]); self.assertFalse(c["fy26"]["est"])
@@ -407,7 +407,8 @@ await T.cdslVLoad();
 const h = T.cdslVRegHistory(), W = (w, f, t) => T.cdslVRegWindow(h, w, f, t).map(p => p.date);
 process.stdout.write(JSON.stringify({ n: h.length, first: h[0].date, last: h[h.length - 1].date, inReg: h.filter(p => p.in_regression).length,
   w: { ALL: W('ALL'), '5Y': W('5Y'), '2Y': W('2Y'), c: W('custom', '2020-03-31', '2021-03-31'), open: W('custom', '', '2017-06-30') },
-  html: T.cdslVAicRegCtl(), wins: T.CDSL_V_REG_WINS.map(w => w[1]) }));
+  html: T.cdslVAicRegCtl(), wins: T.CDSL_V_REG_WINS.map(w => w[1]),
+  aic: Object.fromEntries(h.map((p, i) => [p.date, T.cdslVRegAic(h)[i]]).filter(x => x[1]).map(([d, a]) => [d, a.v])) }));
 """)
         ev = {e["chart_key"]: e["payload"] for e in json.loads((RUN / "evidence.json").read_text())}["m1_regression"]
         self.assertEqual(out["n"], len(ev["history"]))
@@ -419,6 +420,9 @@ process.stdout.write(JSON.stringify({ n: h.length, first: h[0].date, last: h[h.l
         self.assertEqual(out["w"]["c"], ["2020-03-31", "2020-06-30", "2020-09-30", "2020-12-31", "2021-03-31"])
         self.assertEqual(out["w"]["open"], ["2016-12-31", "2017-03-31", "2017-06-30"])
         self.assertEqual(out["wins"], ["5Y", "4Y", "3Y", "2Y", "Custom", "ALL"])
+        self.assertEqual(out["aic"], {"2020-03-31": 77.48, "2021-03-31": 86.12, "2022-03-31": 115.4, "2023-03-31": 183.22,
+                                      "2024-03-31": 254.6, "2025-03-31": 326, "2026-03-31": 456})   # FY17-FY19: no report on file
+        self.assertIn('data-cdsl-regline="aic"', out["html"])
         self.assertIn("40 quarters on file, Dec-16 to Sep-26", out["html"])
 
     def test_no_percentile_in_the_view(self):
