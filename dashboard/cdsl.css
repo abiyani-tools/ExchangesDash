@@ -74,6 +74,8 @@
 .cdsl-w .cdsl-intro { font-size: 12px; line-height: 1.5; color: var(--w-muted); margin: 0; flex: 1 1 420px; max-width: 64rem; }
 .cdsl-w .cdsl-ties { font-size: 12px; line-height: 1.6; color: var(--w-muted); margin: 0; max-width: 64rem; }
 .cdsl-w .cdsl-wctl { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
+.cdsl-w .cdsl-wchks { margin-top: 8px; }
+.cdsl-w .cdsl-wchk { display: inline-flex; align-items: center; gap: 5px; font: 500 12px var(--font-body, inherit); color: var(--w-ink, inherit); cursor: pointer; }
 .cdsl-w .cdsl-wlbl { font: 500 10px var(--font-display); text-transform: uppercase; letter-spacing: .05em; color: var(--w-muted); }
 .cdsl-w .cdsl-winfo { background: var(--w-info-bg); color: var(--w-info-fg); font-size: 12px; padding: 8px 12px; margin: 0; }
 .cdsl-w .cdsl-winfo.warn { background: var(--w-unfav-bg); color: var(--w-unfav-fg); }
