@@ -420,8 +420,10 @@ process.stdout.write(JSON.stringify({ n: h.length, first: h[0].date, last: h[h.l
         self.assertEqual(out["w"]["c"], ["2020-03-31", "2020-06-30", "2020-09-30", "2020-12-31", "2021-03-31"])
         self.assertEqual(out["w"]["open"], ["2016-12-31", "2017-03-31", "2017-06-30"])
         self.assertEqual(out["wins"], ["5Y", "4Y", "3Y", "2Y", "Custom", "ALL"])
-        self.assertEqual(out["aic"], {"2020-03-31": 77.48, "2021-03-31": 86.12, "2022-03-31": 115.4, "2023-03-31": 183.22,
-                                      "2024-03-31": 254.6, "2025-03-31": 326, "2026-03-31": 456})   # FY17-FY19: no report on file
+        lv = {20: 77.48, 21: 86.12, 22: 115.4, 23: 183.22, 24: 254.6, 25: 326, 26: 456}    # FY17-FY19: no report on file
+        self.assertEqual(sorted(out["aic"]), [f"20{y}-03-31" for y in range(21, 27)])     # growth from FY21
+        for y in range(21, 27):
+            self.assertAlmostEqual(out["aic"][f"20{y}-03-31"], lv[y] / lv[y - 1] - 1, places=12)
         self.assertIn('data-cdsl-regline="aic"', out["html"])
         self.assertIn("40 quarters on file, Dec-16 to Sep-26", out["html"])
 
