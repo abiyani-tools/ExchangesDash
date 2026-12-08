@@ -11,7 +11,10 @@
 // The engine publishes the inputs' defaults and the constants behind them (`inputs` rows,
 // k_* / in_*); when the reader edits an input, patRecompute() re-runs the engine's
 // recompute (the contract's algorithm, src/engine/pat_kit.py there) in the browser. Edits
-// are kept in memory only (BRK_PAT_LIVE, which the Valuation Model tab reads), never saved.
+// are kept in memory (BRK_PAT_LIVE, which the Valuation Model tab reads) until the reader
+// presses "Save as default" (AB, 8 Dec 2026): that saves them for every reader through
+// /api/brokers-inputs (sb_input_defaults in the brokers project), the page starts from them,
+// and the engine publishes at them on its next run.
 
 // Section headers in the P&L tables, before the first line of each block
 const BRK_PAT_SECTIONS = {
@@ -311,8 +314,66 @@ function brkPatIndex(rows, scenario = '') {
   return out;
 }
 
+// ── Save as default (AB, 8 Dec 2026: no gate, for every reader, and the engine's next run) ──
+// The broker's saved defaults as /api/brokers-inputs answers them, per broker id:
+// { saved: { key: { value, value_text, saved_at } } | null, can_save }. Read once per broker and page load.
+const BRK_SAVED = {};
+
+function brkSavedLoad(broker) {
+  if (BRK_SAVED[broker]) return Promise.resolve(BRK_SAVED[broker]);
+  return fetch(`/api/brokers-inputs?broker=${encodeURIComponent(broker)}`, { cache: 'no-store' })
+    .then(r => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+    .then(b => (BRK_SAVED[broker] = { saved: b.saved || null, can_save: !!b.can_save }))
+    .catch(() => ({ saved: null, can_save: false, failed: true }));   // not kept: the next visit asks again
+}
+
+// POST one tab's inputs ({ key: value }); resolves to the broker's saved defaults, rejects with the server's reason
+async function brkSaveDefaults(broker, section, inputs) {
+  const r = await fetch('/api/brokers-inputs', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ broker, section, inputs }) });
+  let b = null;
+  try { b = await r.json(); } catch { b = null; }
+  if (!r.ok || !b || !b.ok) throw new Error((b && b.error) || `HTTP ${r.status}`);
+  BRK_SAVED[broker] = { saved: b.saved || {}, can_save: true };
+  return BRK_SAVED[broker].saved;
+}
+
+// The latest Save of these keys, in IST ('8 Dec, 13:05 IST'), or ''
+function brkSavedWhen(saved, keys) {
+  const t = keys.map(k => saved?.[k]?.saved_at).filter(Boolean).sort().pop();
+  if (!t) return '';
+  const d = new Date(t);
+  return isNaN(d) ? '' : `${d.toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false })} IST`;
+}
+
+// The PAT Predictor's inputs keyed as the engine's sb_assumptions rows
+const BRK_PAT_SAVE_KEYS = { g: 'pat_adr_qoq_growth', gm: 'pat_mtf_qoq_growth', g29: 'pat_adr_qoq_growth_fy29',
+  gm29: 'pat_mtf_qoq_growth_fy29', disc: 'pat_discount_fwd', today: 'pat_discount_today' };
+
+// The published defaults D with the saved ones over them, or null when nothing is saved
+function brkPatSavedInputs(D, saved) {
+  if (!saved) return null;
+  const out = { ...D, pe: [...D.pe] };
+  let any = false;
+  Object.entries(BRK_PAT_SAVE_KEYS).forEach(([k, key]) => {
+    const x = saved[key]?.value;
+    if (x != null && isFinite(x)) { out[k] = +x; any = true; }
+  });
+  const pe = String(saved.pat_pe?.value_text || '').split(',').map(Number);
+  if (pe.length === 3 && pe.every(x => isFinite(x) && x > 0)) { out.pe = pe; any = true; }
+  return any ? out : null;
+}
+
+// What the Save sends: { key: value }
+function brkPatSaveBody(st) {
+  const out = { pat_pe: [...st.pe] };
+  Object.entries(BRK_PAT_SAVE_KEYS).forEach(([k, key]) => { out[key] = st[k]; });
+  return out;
+}
+
 async function buildBrokersPat() {
   const el = brkSection('pat'), summary = BRK.summary;
+  const savedReq = brkSavedLoad(BRK_BROKER.id);   // in parallel with the PAT rows
   if (!BRK.pat || BRK.patFor !== summary) {
     el.innerHTML = '<div class="brk-wrap"><div class="brk-empty">Loading the PAT model…</div></div>';
     let pat;
@@ -337,7 +398,9 @@ async function buildBrokersPat() {
     brkPatLegacy(el, pat, summary, missing);
     return;
   }
-  brkPatPredictor(el, pat, summary, kit);
+  const saved = await savedReq;
+  if (BRK.summary !== summary || BRK.pat !== pat) return;
+  brkPatPredictor(el, pat, summary, kit, saved);
 }
 
 // The run note at the top of the tab
@@ -347,7 +410,8 @@ function brkPatRunNote(pat, summary, extra) {
 }
 
 // ── The predictor layout: build-up, PAT predictor, quarterly and yearly P&L ──
-function brkPatPredictor(el, pat, summary, kit) {
+// saved: brkSavedLoad's answer ({ saved, can_save }), or undefined (no Save: the published defaults only)
+function brkPatPredictor(el, pat, summary, kit, saved) {
   const rows = pat.rows, name = escHtml(BRK_BROKER.name), broker = BRK_BROKER.id, runId = pat.run.run_id;
   const pubRow = {};
   rows.forEach(r => { pubRow[`${r.period_key}|${r.line}|${r.scenario}`] = r; });
@@ -357,7 +421,11 @@ function brkPatPredictor(el, pat, summary, kit) {
   let live = BRK_PAT_LIVE[broker];
   if (!live || live.run !== runId || locked) live = null;
   const copy = x => ({ g: x.g, gm: x.gm ?? x.g, g29: x.g29 ?? x.g, gm29: x.gm29 ?? x.gm ?? x.g, pe: [...x.pe], disc: x.disc, today: x.today });
-  const st = live ? copy(live.inp) : copy(D);
+  // the default: the saved inputs (everyone's, until the engine publishes at them), else the published ones
+  let Sd = (!locked && brkPatSavedInputs(D, saved?.saved)) || D;   // locked: the published figures, as before
+  const canSave = !!saved?.can_save;
+  let savedNote = '';                                  // the last Save from this page, for the status line
+  const st = live ? copy(live.inp) : copy(Sd);
   const fy1 = kit.fy1, fy2 = kit.fy2, fy3 = kit.fy3, s1 = brkPatShort(fy1), s2 = brkPatShort(fy2), s3 = fy3 && brkPatShort(fy3);
   const pl = brkPatIndex(rows.filter(r => !brkPatHidden(r.line)));
   const regimeOf = col => brkPatRegime(pl, col);
@@ -431,7 +499,8 @@ function brkPatPredictor(el, pat, summary, kit) {
         <div class="rx-field"><label for="brkPatToday-${BRK_BROKER.view}">Discount ${escHtml(s1)} → today</label>
           <input id="brkPatToday-${BRK_BROKER.view}" class="rx-in rx-xl-in" type="number" step="0.5" inputmode="decimal" data-pin="today"><div class="rx-tags"><span class="rx-foot">%</span></div></div>
         <p class="rx-foot">Broking and MTF QoQ growth: in the build-up · P/E: in the PE row. EPS = PAT ÷ <span data-pv="${escHtml(fy2)}|shares|" data-f="rs2"></span> Cr shares = ₹<span data-pv="${escHtml(fy2)}|eps|base" data-f="rs2"></span>; close ₹<span data-pv="${escHtml(fy2)}|close|" data-f="rs2"></span>.</p>
-        <button type="button" class="rx-btn" data-pat-reset>Reset to published</button>
+        <div class="brk-pat-btns"><button type="button" class="rx-btn" data-pat-reset>Reset to default</button>
+          <button type="button" class="rx-btn rx-btn-save" data-pat-save>Save as default</button></div>
         <p class="rx-foot brk-pat-state" data-pat-state role="status" aria-live="polite"></p>
       </aside></div>`,
     foot: `Operating revenue = ${escHtml(s2)} Avg ADR × trading days, the same figure as broking + MTF in the yearly P&L. Total costs follow the P&L's cost build-up (finance cost on the MTF book${BRK_BROKER.id === 'GROWW' ? ', not below the latest filed quarter' : ''}, fees or other expenses as a share of broking). Upside is the target today vs the close.`,
@@ -473,7 +542,7 @@ function brkPatPredictor(el, pat, summary, kit) {
 
   const checkNote = locked ? rxAlert(`<strong>The inputs are switched off: recomputing at the published defaults does not give the published figures.</strong> ${bad.slice(0, 4).map(x => `${escHtml(x.key.replace(/\|$/, '').replace(/\|/g, ' · '))}: published ${fmtNum(x.published, 4)}, recomputed ${fmtNum(x.recomputed, 4)}`).join('; ')}${bad.length > 4 ? `; and ${bad.length - 4} more` : ''}. The figures below are the engine's as published.`) : '';
   el.innerHTML = `<div class="brk-wrap">${summary.run ? brkRunBar({ legend: false, tags: 'fp' }) : ''}<div class="rx brk-pat">
-    ${rxAlert(`<strong>PAT model, as the engine published it</strong> (${brkPatRunNote(pat, summary)}). ${kit.proj.length ? `${escHtml(kit.fy1q.filter(q => !kit.proj.includes(q)).join(' and ') || 'No quarter')} ${kit.fy1q.length - kit.proj.length === 1 ? 'is' : 'are'} ${name}'s filed results; the rest is projected from the engine's ADR. ` : ''}${locked ? '' : 'Change the broking or MTF QoQ growth, a P/E or a discount rate and the page recomputes the build-up, the predictor, both P&Ls and the Valuation Model tab\'s ADR method with the engine\'s own rules. Your edits stay on this page and are not saved.'}`, 'info')}
+    ${rxAlert(`<strong>PAT model, as the engine published it</strong> (${brkPatRunNote(pat, summary)}). ${kit.proj.length ? `${escHtml(kit.fy1q.filter(q => !kit.proj.includes(q)).join(' and ') || 'No quarter')} ${kit.fy1q.length - kit.proj.length === 1 ? 'is' : 'are'} ${name}'s filed results; the rest is projected from the engine's ADR. ` : ''}${locked ? '' : 'Change the broking or MTF QoQ growth, a P/E or a discount rate and the page recomputes the build-up, the predictor, both P&Ls and the Valuation Model tab\'s ADR method with the engine\'s own rules. Your edits stay on this page until you press Save as default, which makes them the default for everyone and the inputs of the engine\'s next daily run.'}`, 'info')}
     ${checkNote}
     ${buildup}
     ${predictor}
@@ -493,6 +562,7 @@ function brkPatPredictor(el, pat, summary, kit) {
   const FY28_KEYS = ['g', 'gm', 'disc', 'today', 'pe0', 'pe1', 'pe2'];
   const sameInp = (a, b, keys = [...FY28_KEYS, 'g29', 'gm29']) => keys.every(k => near(get(a, k), get(b, k)));
   const isEdited = () => !sameInp(st, D);
+  const pending = () => !sameInp(Sd, D);   // a saved default the engine has not published at yet
   const pct1 = x => `${fmtNum(x * 100, 1)} %`;
   const growthText = o => `broking ${pct1(o.g)} and MTF ${pct1(o.gm)} QoQ${fy3 ? ` (${s3}: ${pct1(o.g29)} and ${pct1(o.gm29)})` : ''}`;
   const inputsText = o => `${growthText(o)}, P/E ${o.pe.map(x => fmtNum(x, 1)).join(' / ')}×, discounts ${pct1(o.disc)} and ${pct1(o.today)}`;
@@ -558,10 +628,18 @@ function brkPatPredictor(el, pat, summary, kit) {
       i.disabled = locked;
       if (locked) i.title = 'Switched off: the published figures could not be reproduced (see the note above)';
     });
-    root.querySelector('[data-pat-reset]').disabled = locked || !edited;
+    const atDefault = sameInp(st, Sd);
+    root.querySelector('[data-pat-reset]').disabled = locked || atDefault;
+    const save = root.querySelector('[data-pat-save]');
+    save.disabled = locked || atDefault || !canSave;
+    save.title = locked ? '' : !canSave ? (saved ? 'Saving is not set up yet' : "Couldn't read the saved defaults: reload to save") : atDefault ? 'These are the default' : 'Make these inputs the default for everyone; the engine publishes at them on its next daily run';
+    const when = brkSavedWhen(saved?.saved, [...Object.values(BRK_PAT_SAVE_KEYS), 'pat_pe']);
+    const valTxt = sameInp(st, D, FY28_KEYS) ? `${s3}'s rates don't move ${s2}'s target, so the Valuation Model tab is unchanged.` : "The Valuation Model tab's ADR method uses them too.";
     root.querySelector('[data-pat-state]').textContent = locked ? 'Inputs switched off.'
-      : edited ? `Showing your inputs (${growthText(st)}); recalculated lines are tinted. ${sameInp(st, D, FY28_KEYS) ? `${s3}'s rates don't move ${s2}'s target, so the Valuation Model tab is unchanged.` : "The Valuation Model tab's ADR method uses them too."}`
-        : 'Showing the published figures.';
+      : atDefault && pending() ? `${savedNote || `Showing the default saved ${when ? `on ${when}` : 'on the dashboard'}`} (${growthText(st)}): the engine publishes at it on its next daily run; until then this page recalculates (tinted lines). ${valTxt}`
+        : edited && !atDefault ? `Showing your inputs (${growthText(st)}); recalculated lines are tinted. ${valTxt}${canSave ? ' Save as default to make them everyone\'s.' : ''}`
+          : atDefault && !edited ? `Showing the published figures${when ? ` (inputs saved on ${when})` : ''}.`
+            : `Showing your inputs (${growthText(st)}); recalculated lines are tinted. ${valTxt}`;
     // the Valuation Model tab's ADR method reads this (FY28's targets: FY29's rates alone don't move them)
     if (edited) BRK_PAT_LIVE[broker] = { run: runId, inp: { ...st, pe: [...st.pe] }, edited: !sameInp(st, D, FY28_KEYS),
       targets: Object.fromEntries(BRK_PAT_SCENARIOS.map(([s]) => [s, re[`${fy2}|target_today|${s}`]])),
@@ -582,9 +660,27 @@ function brkPatPredictor(el, pat, summary, kit) {
     paint();
   });
   root.querySelector('[data-pat-reset]').addEventListener('click', () => {
-    Object.assign(st, copy(D));
+    Object.assign(st, copy(Sd));
     setInputs();
     paint();
+  });
+  root.querySelector('[data-pat-save]').addEventListener('click', async e => {
+    const btn = e.currentTarget, state = root.querySelector('[data-pat-state]');
+    if (!window.confirm(`Save these inputs as the default for everyone?\n\n${inputsText(st)}\n\nEvery reader's PAT Predictor starts from them, and the engine publishes at them on its next daily run.`)) return;
+    btn.disabled = true;
+    state.textContent = 'Saving…';
+    try {
+      const s = await brkSaveDefaults(broker, 'pat', brkPatSaveBody(st));
+      saved = { saved: s, can_save: true };
+      Sd = brkPatSavedInputs(D, s) || D;
+      savedNote = `Saved as everyone's default on ${brkSavedWhen(s, [...Object.values(BRK_PAT_SAVE_KEYS), 'pat_pe']) || 'the dashboard'}`;
+      Object.assign(st, copy(Sd));   // the stored values (rounded as the database keeps them)
+      setInputs();
+      paint();
+    } catch (err) {
+      paint();
+      state.textContent = `Not saved: ${err.message}.`;
+    }
   });
 }
 
