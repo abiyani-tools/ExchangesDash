@@ -399,13 +399,15 @@ function cdslVAicRegCtl() {
 }
 // The lines AB can switch on and off (8 Dec 2026): holder growth and the Nifty 500 return by default, AIC income on request
 const CDSL_V_REG_LINES = [{ key: 'holder', label: 'Holder growth QoQ', color: 'model' }, { key: 'nifty', label: 'Nifty 500, 12m to prior quarter-end', color: 'rev' },
-  { key: 'aic', label: 'AIC income, annual (₹ Cr)', color: 'ink' }];
-// Pure: AIC income of each FY (P&L row 23, filed or published) at that FY's March quarter-end; other quarters null
+  { key: 'aic', label: 'AIC income growth, YoY', color: 'ink' }];
+// Pure: AIC income growth of each FY over the FY before (P&L row 23, filed actuals both years) at that FY's March
+// quarter-end; other quarters null (AB, 8 Dec 2026: growth, not the level)
 function cdslVRegAic(pts) {
   return pts.map(p => {
     if (p.date.slice(5, 7) !== '03') return null;
-    const c = cdslWCell(23, `FY${p.date.slice(2, 4)}`);
-    return c.v != null && !c.est ? { v: c.v, src: c.src } : null;
+    const y = +p.date.slice(2, 4), c = cdslWCell(23, `FY${y}`), b = cdslWCell(23, `FY${String(y - 1).padStart(2, '0')}`);
+    if (c.v == null || c.est || b.v == null || b.est || !(b.v > 0)) return null;
+    return { v: c.v / b.v - 1, src: `AIC FY${y} ₹ ${c.v} Cr ÷ FY${y - 1} ₹ ${b.v} Cr − 1. FY${y}: ${c.src}. FY${y - 1}: ${b.src}` };
   });
 }
 function cdslVAicRegTime() {
@@ -415,15 +417,14 @@ function cdslVAicRegTime() {
   const ds = [];
   if (on.holder) ds.push(cdslVLine('Holder growth QoQ (left)', pts.map(p => p.holder_growth_qoq), RX.model, { yAxisID: 'y', pointRadius: 2, _fmt: 'pct' }));
   if (on.nifty) ds.push(cdslVLine('Nifty 500, 12 months to prior quarter-end (right)', pts.map(p => p.nifty500_12m_to_prior_qe), RX.rev, { yAxisID: 'y1', pointRadius: 2, _fmt: 'pct' }));
-  if (on.aic) ds.push(cdslVLine('AIC income, FY ending that March (₹ Cr, right)', aic.map(a => a && a.v), RX.ink, { yAxisID: 'y2', pointRadius: 3, spanGaps: true, borderDash: [5, 3], _fmt: 'cr' }));
+  if (on.aic) ds.push(cdslVLine('AIC income growth YoY, FY ending that March (right)', aic.map(a => a && a.v), RX.ink, { yAxisID: 'y1', pointRadius: 3, spanGaps: true, borderDash: [5, 3] }));
   rxChart('brk-cdsl-aic-regts', 'cdsl-cv-aic-regts', 320, { data: { labels: pts.map(p => cdslVQLab(p.date)), datasets: ds },
     options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false }, scales: {
       y: { display: !!on.holder, position: 'left', title: { display: true, text: 'Holder growth QoQ' }, ticks: { callback: pct } },
-      y1: { display: !!on.nifty, position: 'right', title: { display: true, text: 'Nifty 500 12m return' }, ticks: { callback: pct }, grid: { drawOnChartArea: false } },
-      y2: { display: !!on.aic, position: 'right', title: { display: true, text: 'AIC income, ₹ Cr' }, beginAtZero: true, grid: { drawOnChartArea: false } },
+      y1: { display: !!(on.nifty || on.aic), position: 'right', title: { display: true, text: [on.nifty && 'Nifty 500 12m return', on.aic && 'AIC growth YoY'].filter(Boolean).join(' · ') }, ticks: { callback: pct }, grid: { drawOnChartArea: false } },
       x: { grid: { display: false }, ticks: { autoSkip: true, maxTicksLimit: 14 } } },
     plugins: { tooltip: { callbacks: {
-      label: c => c.dataset._fmt === 'cr' ? `${c.dataset.label}: ₹ ${c.parsed.y.toFixed(0)} Cr` : `${c.dataset.label}: ${(c.parsed.y * 100).toFixed(1)}%`,
+      label: c => `${c.dataset.label}: ${(c.parsed.y * 100).toFixed(1)}%`,
       footer: items => { if (!items.length) return ''; const i = items[0].dataIndex, f = [];
         if (aic[i] && on.aic) f.push(aic[i].src);
         if (!pts[i].in_regression) f.push('Before the regression window: context only');
@@ -626,7 +627,7 @@ function cdslVAicEvidenceW() {
   const s1 = reg ? cdslWSection('1 · Holders follow the Nifty 500 with a lag', `holder growth = a + b × Nifty 500 return over the 12 months to the prior quarter-end · a ${cdslWPct(reg.a, 2)}, b ${fmtNum(reg.b, 3)}, R² ${fmtNum(reg.r2, 2)}, ${reg.n} quarters`,
     `<div class="pad">${cdslVAicRegCtl()}${rxCanvas('cdsl-cv-aic-regts')}</div>
     <div class="cdsl-grid2 cdsl-scroll pad"><div>${rxCanvas('cdsl-cv-aic-reg')}${rxLegend([{ label: 'Quarter', color: RX.model, kind: 'dot' }, { label: 'Fit: a + b × return', color: RX.ink, kind: 'line' }])}</div><div></div></div>`
-    + cdslWFoot(`Top: holder growth and the Nifty 500 return over the 12 months to the prior quarter-end, quarter by quarter, as in the workbook (8a columns L and S, from Dec-2016). AIC income, if ticked: P&L row 23 for each FY, plotted at that FY's March quarter-end; the tooltip gives each year's source. Bottom: the ${reg.n} quarters the fit uses (from ${cdslVQLab(((reg.points || [])[0] || { date: '2022-03-31' }).date)}) as a scatter, with the fitted line the projection uses; earlier quarters are context only. ${cdslVFoot([], ['m1_regression'])}`)) : cdslVMissingNote([['m1_regression', 'the holder-growth regression']]);
+    + cdslWFoot(`Top: holder growth and the Nifty 500 return over the 12 months to the prior quarter-end, quarter by quarter, as in the workbook (8a columns L and S, from Dec-2016). AIC income growth, if ticked: P&L row 23 of each FY over the FY before, plotted at that FY's March quarter-end, on the right-hand axis. The bill is raised each April on the previous FY's holders, so a year's AIC growth follows the holder growth of the year before. The tooltip gives each year's source. Bottom: the ${reg.n} quarters the fit uses (from ${cdslVQLab(((reg.points || [])[0] || { date: '2022-03-31' }).date)}) as a scatter, with the fitted line the projection uses; earlier quarters are context only. ${cdslVFoot([], ['m1_regression'])}`)) : cdslVMissingNote([['m1_regression', 'the holder-growth regression']]);
   return s1 + cdslWSection('2 · Why the Nifty 500, and why 12 months lagged', 'correlation with holder growth, by driver', cdslVAicWhyTable())
     + cdslWSection('3 · Has it worked? Back-test of past bills', 'market-holders method', cdslVAicBacktestTable());
 }
