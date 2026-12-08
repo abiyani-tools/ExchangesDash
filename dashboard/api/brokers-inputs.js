@@ -13,7 +13,8 @@
  *        → { ok: true, saved } or { ok: false, error } (400, 403, 429 or 503)
  *
  * The save goes through the database's sb_save_input_defaults with the publishable key (BROKERS_SUPABASE_KEY, as
- * /api/brokers reads) and a token only this server holds (BROKERS_SAVE_TOKEN; its SHA-256 is in the database), so
+ * /api/brokers reads) and a token only this server holds (BROKERS_SAVE_TOKEN, set in Vercel by this repo's owner, who
+ * gives the brokers project only its SHA-256, for private.sb_set_save_token_hash), so
  * the publishable key alone cannot save. A POST must be JSON from the dashboard's own origin: a form or a text/plain
  * request from another site is refused before anything is called. Keys, ranges, the per-broker limit of 20 Saves in
  * 10 minutes and the log of every Save (with the values it replaced) are in the database.

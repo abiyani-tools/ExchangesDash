@@ -95,8 +95,9 @@ The shell lives in `dashboard/js/00-core.js` ("BROKERS MODE"). It handles the re
   reader, for everyone, and the engine's next run): the PAT inputs, the method weights and the ADR basis (not a typed
   ADR) can be saved through `dashboard/api/brokers-inputs.js` into the brokers project's `sb_input_defaults`
   (migration `20261208_sb_input_defaults.sql` there). GET reads the table with the publishable key; POST calls
-  `sb_save_input_defaults` with a token only the server holds (`BROKERS_SAVE_TOKEN`, Vercel env; its SHA-256 is in the
-  database), only as JSON from the dashboard's own origin. The tabs start from the saved values (recalculated on the
+  `sb_save_input_defaults` with a token only the server holds (`BROKERS_SAVE_TOKEN`, Vercel env, set by this repo's
+  owner, who sends the brokers side only its SHA-256 for `private.sb_set_save_token_hash`), only as JSON from the
+  dashboard's own origin. The tabs start from the saved values (recalculated on the
   page, tinted, until the engine publishes at them: `run_pat.py` reads a saved value over the `sb_assumptions` row of
   the same key and names it in the rule; `valuation.py` publishes `adr_qtd` and `adr_basis_dma` beside `adr_now`).
   Every Save is logged with the values it replaced (`sb_input_saves`); tests in `tests/test_brokers_inputs_api.py`.
