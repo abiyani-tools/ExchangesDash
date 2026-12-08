@@ -213,12 +213,13 @@ function patRecompute(kit, g, pe, disc, today, gm, g29, gm29) {
     out[`${per}|treasury_rev|`] = L[tr];
     out[`${per}|other_inc|`] = L.total_income - op - L[tr];
   });
-  // valuation per scenario: FY28 discounted to FY27, then to today; FY27 (the engine's
-  // valuation lines for that year, not on the predictor) carries the first discount only; FY29 has none
-  [[kit.fy2, F2, true], [kit.fy1, F1, false]].forEach(([per, L, toToday]) => {
+  // valuation per scenario: FY28 discounted to FY27, then to today; FY29 (AB, 8 Dec 2026) two years to FY27
+  // (÷ (1 + disc)²), then to today; FY27 (the engine's valuation lines for that year, not on the predictor)
+  // carries the first discount only
+  [[kit.fy2, F2, true, 1], [kit.fy1, F1, false, 1], ...(F3 ? [[kit.fy3, F3, true, 2]] : [])].forEach(([per, L, toToday, n]) => {
     const eps = L.pat / kit.shares;
     BRK_PAT_SCENARIOS.forEach(([s], i) => {
-      const price = pe[i] * eps, disc1 = price / (1 + disc), target = toToday ? disc1 / (1 + today) : disc1;
+      const price = pe[i] * eps, disc1 = price / (1 + disc) ** n, target = toToday ? disc1 / (1 + today) : disc1;
       Object.entries({ eps, pe: pe[i], price_fwd: price, price_disc: disc1, target_today: target, upside: target / kit.close - 1 })
         .forEach(([k, v]) => { out[`${per}|${k}|${s}`] = v; });
     });
@@ -238,7 +239,7 @@ function brkPatTol(unit) { return unit === 'fraction' || unit === 'x' || unit ==
 // Recompute at the published defaults and compare with every published row it covers.
 // Returns the lines that differ: [{ key, label, unit, published, recomputed }].
 function brkPatCheck(kit, rows) {
-  const d = kit.defaults, re = patRecompute(kit, d.g, d.pe, d.disc, d.today, d.gm), bad = [];
+  const d = kit.defaults, re = patRecompute(kit, d.g, d.pe, d.disc, d.today, d.gm, d.g29, d.gm29), bad = [];
   rows.forEach(r => {
     const key = `${r.period_key}|${r.line}|${r.scenario}`;
     if (!(key in re) || r.value == null) return;
@@ -276,6 +277,7 @@ function brkPatCell(v, f) {
     case 'x': return `${fmtNum(v, 1)}×`;
     case 'rs0': return '₹' + fmtNum(v, 0);
     case 'rs2': return fmtNum(v, 2);
+    case 'pe': return fmtNum(v, Number.isInteger(+v.toFixed(6)) ? 0 : 1);
     default: return fmtNum(v, 1);
   }
 }
@@ -359,6 +361,8 @@ function brkPatPredictor(el, pat, summary, kit) {
   const copy = x => ({ g: x.g, gm: x.gm ?? x.g, g29: x.g29 ?? x.g, gm29: x.gm29 ?? x.gm ?? x.g, pe: [...x.pe], disc: x.disc, today: x.today });
   const st = live ? copy(live.inp) : copy(D);
   const fy1 = kit.fy1, fy2 = kit.fy2, fy3 = kit.fy3, s1 = brkPatShort(fy1), s2 = brkPatShort(fy2), s3 = fy3 && brkPatShort(fy3);
+  // v3: the run values FY29 too (AB, 8 Dec 2026); its target is the one the Valuation Model's ADR leg reads
+  const v3 = !!fy3 && BRK_PAT_SCENARIOS.every(([s]) => pubRow[`${fy3}|target_today|${s}`]), fyT = v3 ? fy3 : fy2;
   const pl = brkPatIndex(rows.filter(r => !brkPatHidden(r.line)));
   const regimeOf = col => brkPatRegime(pl, col);
 
@@ -396,45 +400,47 @@ function brkPatPredictor(el, pat, summary, kit) {
     foot: `${escHtml(brkPatShort(cur))} (estimate) is the quarter's ADR so far: broking ${fmtNum(I0.k_adr_broking0, 2)} and MTF gross ${fmtNum(I0.k_adr_mtf0, 2)} a day${curRule ? ` (${escHtml(curRule)})` : ''}. Each later quarter's broking ADR = that × (1 + broking growth) a quarter, its MTF ADR = that × (1 + MTF growth)${fy3 ? `, at ${escHtml(s3)}'s own growth rates from Q4 ${escHtml(s2)} on` : ''}; consolidated = the two together. ${escHtml(s2)} Avg${fy3 ? ` (and ${escHtml(s3)} Avg)` : ''} = the average of its four quarters, which sets ${escHtml(s2)}'s operating revenue below${fy3 ? ` (${escHtml(s3)}'s in the P&L)` : ''}. MTF book = MTF ADR × ${fmtNum(bookDays, 0)} days ÷ ${fmtNum(y * 100, 2)} % yield (the P&L's MTF book is MTF income ÷ yield per period, so it differs slightly). The 45 DMA (${escHtml(pubRow['inputs|adr_45dma|']?.rule || 'mean of the last 45 engine days of broking + MTF')}) is for reference only.`,
   });
 
-  // ── (b) PAT predictor ──
-  const heads = BRK_PAT_SCENARIOS.map(([s, l], i) => `<th scope="col" class="rx-xl-h rx-xl-${s} rx-xl-t${i === 2 ? ' rx-xl-r' : ''}">${l}</th>`).join('');
-  const same = (key, f) => BRK_PAT_SCENARIOS.map((_, i) => pv(key, f, i === 2 ? 'rx-xl-r' : '')).join('');
-  const per = (line, f) => BRK_PAT_SCENARIOS.map(([s], i) => pv(`${fy2}|${line}|${s}`, f, i === 2 ? 'rx-xl-r' : '')).join('');
+  // ── (b) PAT predictor: FY28, and FY29 beside it when the run values FY29 (AB, 8 Dec 2026) ──
+  const vys = v3 ? [fy2, fy3] : [fy2];
+  const heads = vys.map(() => BRK_PAT_SCENARIOS.map(([s, l], i) => `<th scope="col" class="rx-xl-h rx-xl-${s} rx-xl-t${i === 2 ? ' rx-xl-r' : ''}">${l}</th>`).join('')).join('');
+  const same = (line, f) => vys.map(y => BRK_PAT_SCENARIOS.map((_, i) => pv(`${y}|${line}|`, f, i === 2 ? 'rx-xl-r' : '')).join('')).join('');
+  const per = (line, f, cls = '') => vys.map(y => BRK_PAT_SCENARIOS.map(([s], i) => pv(`${y}|${line}|${s}`, f, `${cls}${i === 2 ? ' rx-xl-r' : ''}`.trim())).join('')).join('');
   const prow = (label, cells, cls = '', note = '') => `<tr${cls ? ` class="${cls}"` : ''}><td class="rx-xl-lab"${note ? ` title="${escHtml(note)}"` : ''}>${label}</td>${cells}</tr>`;
   const peIn = i => `<td class="rx-xl-key${i === 2 ? ' rx-xl-r' : ''}"><input class="rx-in rx-num-in rx-xl-in" type="number" step="1" min="0" inputmode="decimal" data-pin="pe${i}" aria-label="P/E, ${BRK_PAT_SCENARIOS[i][1]}"></td>`;
   const tre = BRK_BROKER.id === 'GROWW' ? 'float income' : 'other interest income (treasury)';
   const predictor = rxPanel({
-    title: `PAT predictor ${escHtml(fy2)}`, meta: '₹ Cr · per-share figures in ₹ · the scenarios differ only in P/E',
+    title: `PAT predictor ${vys.map(escHtml).join(' · ')}`, meta: `₹ Cr · per-share figures in ₹ · the scenarios differ only in P/E${v3 ? ` · ${escHtml(s3)}'s P/E is ${escHtml(s2)}'s` : ''}`,
     body: `<div class="brk-pat-pred">
-      <div class="rx-scroll brk-pat-pred-t"><table class="rx-table rx-xl brk-pat-xl" aria-label="PAT predictor ${escHtml(fy2)}, Bear / Base / Bull">
-        <thead><tr><th scope="col" class="rx-xl-lab rx-xl-t">${escHtml(s2.replace('FY', 'FY20'))}</th>${heads}</tr></thead>
+      <div class="rx-scroll brk-pat-pred-t"><table class="rx-table rx-xl brk-pat-xl${v3 ? ' brk-pat-xl2' : ''}" aria-label="PAT predictor ${vys.map(escHtml).join(' and ')}, Bear / Base / Bull">
+        <thead>${v3 ? `<tr><th scope="col" class="rx-xl-lab rx-xl-t"></th>${vys.map(y => `<th scope="colgroup" colspan="3" class="rx-xl-h rx-xl-t rx-xl-r brk-pat-yr">${escHtml(y.replace('FY ', 'FY'))}</th>`).join('')}</tr>` : ''}
+          <tr><th scope="col" class="rx-xl-lab rx-xl-t">${v3 ? '' : escHtml(s2.replace('FY', 'FY20'))}</th>${heads}</tr></thead>
         <tbody>
-          ${prow('Operating ADR', same(`${fy2}|adr_consol|`, 'adr'), '', `${s2} Avg in the build-up above`)}
-          ${prow('Trading days', same(`${fy2}|trading_days|`, 'days0'))}
-          ${prow('Operating Revenue', same(`${fy2}|op_revenue|`, 'cr0'), '', 'Operating ADR × trading days = broking + MTF in the P&L')}
-          ${prow('Treasury Revenue', same(`${fy2}|treasury_rev|`, 'cr0'), '', `The P&L's ${tre}`)}
-          ${prow('Other Income', same(`${fy2}|other_inc|`, 'cr0'), '', 'Total income − operating − treasury')}
-          ${prow('Total Income', same(`${fy2}|total_income|`, 'cr0'), 'rx-xl-bold brk-pat-shade')}
-          ${prow(`Total costs (${escHtml(s2)} cost structure)`, same(`${fy2}|total_costs|`, 'cr0'))}
-          ${prow('PAT', same(`${fy2}|pat|`, 'cr0'), 'rx-xl-bold rx-xl-green')}
-          ${prow('PAT Margin (on net revenue)', same(`${fy2}|pat_margin|`, 'pct0'), '', 'PAT ÷ total income')}
-          <tr><td class="rx-xl-lab">PE</td>${[0, 1, 2].map(peIn).join('')}</tr>
-          ${prow(`${escHtml(s2)} Price`, per('price_fwd', 'rs0'), '', 'P/E × EPS')}
-          ${prow('Discounted', per('price_disc', 'rs0'), '', `÷ (1 + discount ${s2} → ${s1})`)}
+          ${prow('Operating ADR', same('adr_consol', 'adr'), '', `${s2}${v3 ? ` / ${s3}` : ''} Avg in the build-up above`)}
+          ${prow('Trading days', same('trading_days', 'days0'))}
+          ${prow('Operating Revenue', same('op_revenue', 'cr0'), '', 'Operating ADR × trading days = broking + MTF in the P&L')}
+          ${prow('Treasury Revenue', same('treasury_rev', 'cr0'), '', `The P&L's ${tre}`)}
+          ${prow('Other Income', same('other_inc', 'cr0'), '', 'Total income − operating − treasury')}
+          ${prow('Total Income', same('total_income', 'cr0'), 'rx-xl-bold brk-pat-shade')}
+          ${prow(v3 ? 'Total costs' : `Total costs (${escHtml(s2)} cost structure)`, same('total_costs', 'cr0'))}
+          ${prow('PAT', same('pat', 'cr0'), 'rx-xl-bold rx-xl-green')}
+          ${prow('PAT Margin (on net revenue)', same('pat_margin', 'pct0'), '', 'PAT ÷ total income')}
+          <tr><td class="rx-xl-lab">PE</td>${[0, 1, 2].map(peIn).join('')}${v3 ? BRK_PAT_SCENARIOS.map(([s], i) => pv(`${fy3}|pe|${s}`, 'pe', `brk-pat-pe29${i === 2 ? ' rx-xl-r' : ''}`)).join('') : ''}</tr>
+          ${prow(v3 ? 'Price (P/E × EPS)' : `${escHtml(s2)} Price`, per('price_fwd', 'rs0'), '', 'P/E × EPS')}
+          ${prow(v3 ? `Discounted to ${escHtml(s1)}` : 'Discounted', per('price_disc', 'rs0'), '', v3 ? `${s2}: ÷ (1 + discount); ${s3}: ÷ (1 + discount)², two years to ${s1}` : `÷ (1 + discount ${s2} → ${s1})`)}
           ${prow('Target price today', per('target_today', 'rs0'), 'rx-xl-bold rx-xl-peach', `÷ (1 + discount ${s1} → today)`)}
-          <tr class="brk-pat-up"><td class="rx-xl-lab rx-xl-b">Upside</td>${BRK_PAT_SCENARIOS.map(([s], i) => pv(`${fy2}|upside|${s}`, 'up', `rx-xl-b${i === 2 ? ' rx-xl-r' : ''}`)).join('')}</tr>
+          <tr class="brk-pat-up"><td class="rx-xl-lab rx-xl-b">Upside</td>${per('upside', 'up', 'rx-xl-b')}</tr>
         </tbody></table></div>
       <aside class="brk-pat-inputs" aria-label="Inputs">
         <div class="rx-lbl">Inputs</div>
-        <div class="rx-field"><label for="brkPatDisc-${BRK_BROKER.view}">Discount ${escHtml(s2)} → ${escHtml(s1)}</label>
+        <div class="rx-field"><label for="brkPatDisc-${BRK_BROKER.view}">Discount ${escHtml(s2)} → ${escHtml(s1)}${v3 ? ` (${escHtml(s3)}: twice)` : ''}</label>
           <input id="brkPatDisc-${BRK_BROKER.view}" class="rx-in rx-xl-in" type="number" step="0.5" inputmode="decimal" data-pin="disc"><div class="rx-tags"><span class="rx-foot">% a year</span></div></div>
         <div class="rx-field"><label for="brkPatToday-${BRK_BROKER.view}">Discount ${escHtml(s1)} → today</label>
           <input id="brkPatToday-${BRK_BROKER.view}" class="rx-in rx-xl-in" type="number" step="0.5" inputmode="decimal" data-pin="today"><div class="rx-tags"><span class="rx-foot">%</span></div></div>
-        <p class="rx-foot">Broking and MTF QoQ growth: in the build-up · P/E: in the PE row. EPS = PAT ÷ <span data-pv="${escHtml(fy2)}|shares|" data-f="rs2"></span> Cr shares = ₹<span data-pv="${escHtml(fy2)}|eps|base" data-f="rs2"></span>; close ₹<span data-pv="${escHtml(fy2)}|close|" data-f="rs2"></span>.</p>
+        <p class="rx-foot">Broking and MTF QoQ growth: in the build-up · P/E: in the PE row. EPS = PAT ÷ <span data-pv="${escHtml(fy2)}|shares|" data-f="rs2"></span> Cr shares = ₹<span data-pv="${escHtml(fy2)}|eps|base" data-f="rs2"></span>; close ₹<span data-pv="${escHtml(fy2)}|close|" data-f="rs2"></span>.${v3 ? ` ${escHtml(s3)} EPS = ₹<span data-pv="${escHtml(fy3)}|eps|base" data-f="rs2"></span>, at ${escHtml(s2)}'s P/E.` : ''}</p>
         <button type="button" class="rx-btn" data-pat-reset>Reset to published</button>
         <p class="rx-foot brk-pat-state" data-pat-state role="status" aria-live="polite"></p>
       </aside></div>`,
-    foot: `Operating revenue = ${escHtml(s2)} Avg ADR × trading days, the same figure as broking + MTF in the yearly P&L. Total costs follow the P&L's cost build-up (finance cost on the MTF book${BRK_BROKER.id === 'GROWW' ? ', not below the latest filed quarter' : ''}, fees or other expenses as a share of broking). Upside is the target today vs the close.`,
+    foot: `Operating revenue = ${escHtml(s2)} Avg ADR × trading days, the same figure as broking + MTF in the yearly P&L. Total costs follow the P&L's cost build-up (finance cost on the MTF book${BRK_BROKER.id === 'GROWW' ? ', not below the latest filed quarter' : ''}, fees or other expenses as a share of broking). Upside is the target today vs the close.${v3 ? ` ${escHtml(s3)} uses ${escHtml(s2)}'s P/E; its price is discounted two years to ${escHtml(s1)} (÷ (1 + discount)²), then to today. The Valuation Model tab's ADR method uses ${escHtml(s3)}'s target price today.` : ''}`,
   });
 
   // ── (c), (d) P&L tables ──
@@ -468,7 +474,7 @@ function brkPatPredictor(el, pat, summary, kit) {
     <p class="rx-foot">Shares: ${escHtml(pl.shares?.[fy2]?.rule || pubRow[`${fy2}|shares|`]?.rule || '—')}. Share price: ${escHtml(pubRow[`${fy2}|close|`]?.rule || '—')}. The assumptions (growth rates, cost rules, P/E, discount rates) are rows of <code>sb_assumptions</code> in the brokers-dashboard project, each naming its workbook cell.</p>`);
   const quarterly = rxPanel({ title: `Quarterly P&L ${escHtml(fy1)}`, meta: '₹ Cr unless marked', body: plTable(kit.fy1q, null), foot: tagFoot });
   const threeYear = rxPanel({ title: `${years.length}-year P&L`, meta: `${escHtml(years.join(' · '))} · ₹ Cr unless marked`, body: plTable(years, fy1),
-    foot: `${tagFoot} ${kit.fy0 ? `${escHtml(kit.fy0)} is the sum of its four filed quarters (MTF book: their average). ` : ''}The ${escHtml(s1)} column's ADR is the one the projection starts from (the current quarter's so far), the ${escHtml(s2)}${fy3 ? ` and ${escHtml(s3)} columns' their averages for those years. ${escHtml(s3)} follows ${escHtml(s2)} by the same rules and growth rates (ADR growth, cost and income growth); it has no valuation, which stays on ${escHtml(s2)}` : ` column's its average for that year`}.`,
+    foot: `${tagFoot} ${kit.fy0 ? `${escHtml(kit.fy0)} is the sum of its four filed quarters (MTF book: their average). ` : ''}The ${escHtml(s1)} column's ADR is the one the projection starts from (the current quarter's so far), the ${escHtml(s2)}${fy3 ? ` and ${escHtml(s3)} columns' their averages for those years. ${escHtml(s3)} follows ${escHtml(s2)} by the same rules and growth rates (ADR growth, cost and income growth)${v3 ? `; its valuation is in the PAT predictor beside ${escHtml(s2)}'s` : `; it has no valuation in this run, which stays on ${escHtml(s2)}`}` : ` column's its average for that year`}.`,
     how: rules });
 
   const checkNote = locked ? rxAlert(`<strong>The inputs are switched off: recomputing at the published defaults does not give the published figures.</strong> ${bad.slice(0, 4).map(x => `${escHtml(x.key.replace(/\|$/, '').replace(/\|/g, ' · '))}: published ${fmtNum(x.published, 4)}, recomputed ${fmtNum(x.recomputed, 4)}`).join('; ')}${bad.length > 4 ? `; and ${bad.length - 4} more` : ''}. The figures below are the engine's as published.`) : '';
@@ -560,11 +566,12 @@ function brkPatPredictor(el, pat, summary, kit) {
     });
     root.querySelector('[data-pat-reset]').disabled = locked || !edited;
     root.querySelector('[data-pat-state]').textContent = locked ? 'Inputs switched off.'
-      : edited ? `Showing your inputs (${growthText(st)}); recalculated lines are tinted. ${sameInp(st, D, FY28_KEYS) ? `${s3}'s rates don't move ${s2}'s target, so the Valuation Model tab is unchanged.` : "The Valuation Model tab's ADR method uses them too."}`
+      : edited ? `Showing your inputs (${growthText(st)}); recalculated lines are tinted. ${!v3 && sameInp(st, D, FY28_KEYS) ? `${s3}'s rates don't move ${s2}'s target, so the Valuation Model tab is unchanged.` : "The Valuation Model tab's ADR method uses them too."}`
         : 'Showing the published figures.';
-    // the Valuation Model tab's ADR method reads this (FY28's targets: FY29's rates alone don't move them)
-    if (edited) BRK_PAT_LIVE[broker] = { run: runId, inp: { ...st, pe: [...st.pe] }, edited: !sameInp(st, D, FY28_KEYS),
-      targets: Object.fromEntries(BRK_PAT_SCENARIOS.map(([s]) => [s, re[`${fy2}|target_today|${s}`]])),
+    // the Valuation Model tab's ADR method reads this: FY29's targets when the run values FY29 (every input moves them),
+    // else FY28's (FY29's rates alone don't move them)
+    if (edited) BRK_PAT_LIVE[broker] = { run: runId, inp: { ...st, pe: [...st.pe] }, edited: v3 || !sameInp(st, D, FY28_KEYS), fy: fyT,
+      targets: Object.fromEntries(BRK_PAT_SCENARIOS.map(([s]) => [s, re[`${fyT}|target_today|${s}`]])),
       desc: inputsText(st) };
     else delete BRK_PAT_LIVE[broker];
   };

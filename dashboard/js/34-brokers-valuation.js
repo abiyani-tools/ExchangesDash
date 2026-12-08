@@ -5,7 +5,7 @@
 //   Regression  price = intercept + slope × 45-day ADR (plain least squares)
 //   Ratio       mean ± 1 SD of price ÷ 45-day ADR, × the current quarter's ADR
 // (both fitted over the Timeline window the reader picks; 'All' is the workbook's)
-//   ADR         the PAT model's FY 2028 target price today (PAT Predictor tab)
+//   ADR         the PAT model's target price today (PAT Predictor tab): FY 2029's when the run values FY 2029, else FY 2028's
 // and the charts of AB's workbook ADR model sheets. This file lays the published
 // lines out and computes nothing but chart lines from published parameters: the
 // mean ± SD bands, and a window's fit line and implied price (slope × ADR + intercept);
@@ -415,6 +415,8 @@ async function buildBrokersValuation() {
   const vals = complete ? Object.fromEntries(BRK_VAL_METHODS.map(([m]) => [m, Object.fromEntries(BRK_VAL_SCEN.map(([s]) =>
     [s, m === 'adr' && patOn ? patLive.targets[s] : S[m][s].value]))])) : null;
   const ovr = patOn ? brkValReweight(vals, W, vals.adr, close) : null;   // at the published weights
+  // the PAT year the ADR leg values: the published rule names it (FY 2029 from 8 Dec 2026), else FY 2028
+  const adrFy = (patOn && patLive.fy) || (/(FY \d{4}) target/.exec(S.adr?.base?.rule || '') || [])[1] || 'FY 2028';
   // the weights as inputs (only with every method's figures published): the reader's, else the published
   const wSaved = BRK_VAL_W[BRK_BROKER.id];
   const wst = complete ? (wSaved && wSaved.run === val.run.run_id ? { ...wSaved.w } : { ...W }) : null;
@@ -496,7 +498,7 @@ async function buildBrokersValuation() {
         <p class="rx-foot" data-val-state role="status" aria-live="polite"></p></div>` : ''}`,
     foot: `Regression: ${escHtml(I.slope ? `price = ${fmtNum(inp('slope'), 3)} × 45-day ADR + ${fmtNum(inp('intercept'), 2)}` : '—')}; bear / bull move the slope term by ∓ ${pct(inp('band') || 0)}.
       Ratio: price ÷ 45-day ADR, mean ${fmtNum(inp('ratio_mean'), 2)} ± 1 SD ${fmtNum(inp('ratio_sd'), 2)}, × ${ast ? 'the ADR above' : 'the current quarter\'s ADR'}; the regression too is valued at ${ast ? 'that ADR' : 'it'}.
-      ADR: the PAT Predictor tab's FY 2028 target price today (P/E × EPS, discounted)${ovr ? `, here at the inputs you set on that tab (${escHtml(patLive.desc)}), so the ADR row, the net value and the upside are recalculated on this page with the weights in the table; reset them there to see the published figures` : ''}.
+      ADR: the PAT Predictor tab's ${escHtml(adrFy)} target price today (P/E × EPS, discounted${adrFy === 'FY 2029' ? ' two years to FY 2027, then to today' : ''})${ovr ? `, here at the inputs you set on that tab (${escHtml(patLive.desc)}), so the ADR row, the net value and the upside are recalculated on this page with the weights in the table; reset them there to see the published figures` : ''}.
       ${wst ? 'Weights: type your own and the net value and upside are recalculated on this page (Σ weight × price; weights that do not add up to 100 % are scaled to it); edits are not saved.' : ''}
       ${ast ? `The regression and ratio rows value the ADR in the panel above (published: ${escHtml(adrQ || 'the current quarter')}'s average so far, ${fmtNum(adr0, 2)}); pick the 45-DMA or type your own and they are recalculated with this window's fit, then the net value and upside. Not saved.` : ''}`,
     how: rxHow('Inputs and their source', `<div class="rx-scroll"><table class="rx-table">
