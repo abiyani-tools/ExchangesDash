@@ -106,7 +106,8 @@ class CdslModelVectors(unittest.TestCase):
 
     def test_costs_v2_cases_match_python(self):
         cases = self.doc["costs_v2"]["cases"]
-        self.assertEqual([c["name"] for c in cases], ["costs_v2_base", "costs_v2_overrides"])
+        self.assertEqual([c["name"] for c in cases], ["costs_v2_base", "costs_v2_overrides", "costs_v2_ipo_runrate",
+                                                      "costs_v2_ipo_runrate_overrides"])
         bad, n = [], 0
         for want, got in zip(cases, self.out["costs_v2"]):
             for row, cells in want["rows"].items():
@@ -117,7 +118,7 @@ class CdslModelVectors(unittest.TestCase):
             self.assertEqual(want["tag"], got["tag"])
             for key in ("v2_levers", "components", "lines", "treasury"):
                 walk(want[key], got[key], f"{want['name']}/{key}", 0.0, bad)
-        self.assertGreater(n, 2 * 40 * 20)
+        self.assertGreater(n, 4 * 40 * 20)
         self.assertEqual(bad[:20], [])
 
     def test_costs_v2_needs_evidence_and_rejects_orphan_levers(self):
