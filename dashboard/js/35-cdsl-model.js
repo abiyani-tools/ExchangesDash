@@ -4,7 +4,7 @@
 // { row: { period: value } } for the 9_PL_Model rows 10..62, periods 'Q1FY25'..'Q4FY30' and 'FY25'..'FY30'.
 // inputs = inputs.json -> .inputs (cdslModelInputs restores the integer row keys of pl_actual); levers = overrides by lever
 // name (names as in levers.py), or null for the workbook defaults; switches = { aic_source: 'm1'|'m2'|'avg',
-// m2_k_choice: 'last'|'mean4'|'trend', m2_basis, costs_mode, txn_nowcast_source }.
+// m2_k_choice: 'last'|'mean4'|'trend', m2_basis, costs_mode, txn_nowcast_source, ipo_mode: 'workbook'|'runrate' }.
 // Names follow the Python (snake_case kept after the cdslM prefix is camelCased); every parity quirk is kept.
 
 const CDSLM_QUARTERS = [];
@@ -12,7 +12,8 @@ for (let fy = 25; fy <= 30; fy++) for (let q = 1; q <= 4; q++) CDSLM_QUARTERS.pu
 const CDSLM_FYS = ['FY25', 'FY26', 'FY27', 'FY28', 'FY29', 'FY30'];
 const CDSLM_N_ACTUAL = 10; // Q1FY25..Q2FY27 are reported; Q3FY27 is the first estimate
 const CDSLM_DEFAULT_SWITCHES = { aic_source: 'm1', m2_k_choice: 'last', m2_basis: 'monthly', costs_mode: 'workbook',
-  txn_nowcast_source: 'typed' };
+  txn_nowcast_source: 'typed', ipo_mode: 'workbook' };
+const CDSLM_IPO_RUNRATE_GROWTH_AFTER = 0.10; // ipo_ca.RUNRATE_GROWTH_AFTER (AB, 9 Dec 2026)
 const CDSLM_SUM_ROWS = [23, 24, 25, 26, 27, 30, 31, 36, 37, 38, 39, 40, 45, 46, 47, 50];
 const CDSLM_SUM_ROWS_EST_ONLY = [28, 29]; // FY27..FY30 only
 const CDSLM_POINT_ROWS = [11, 13, 17, 20];
@@ -497,6 +498,9 @@ function cdslMLeversIpo(inputs, share, ov) {
   L.ipo_h1_actual = cdslMGet(ov, 'ipo_h1_actual', cdslMMainBoardCount(inputs, 'Q1FY27') + cdslMMainBoardCount(inputs, 'Q2FY27'));
   L.ipo_fy26_count = cdslMGet(ov, 'ipo_fy26_count', ann.FY26);
   L.ipo_appetite = cdslMGet(ov, 'ipo_appetite', cdslMCopy(inputs.ipo.appetite_factor));
+  // ipo_mode 'runrate' only (no effect on the workbook run); null when inputs.json predates the listings file
+  L.ipo_q3fy27_count = cdslMGet(ov, 'ipo_q3fy27_count', inputs.ipo.q3fy27_listings ? inputs.ipo.q3fy27_listings.count : null);
+  L.ipo_runrate_growth_after = cdslMGet(ov, 'ipo_runrate_growth_after', CDSLM_IPO_RUNRATE_GROWTH_AFTER);
   return L;
 }
 // ipo_ca.annual_counts: C24:F24
@@ -506,13 +510,27 @@ function cdslMAnnualCounts(L) {
   for (const fy of ['FY28', 'FY29', 'FY30']) { c = c * (1 + L.ipo_growth_after); out[fy] = c; }
   return out;
 }
-// ipo_ca.project: rows 34-41 for the 14 estimate quarters
-function cdslMIpoProject(inputs, L, accountsLakh, share) {
-  const s = L.ipo_seasonality, ann = cdslMAnnualCounts(L), out = {};
+// ipo_ca.annual_counts_runrate: FY27 = H1 actual + Q3 known listings + Q4 from the Q3 run-rate; then ipo_runrate_growth_after
+function cdslMAnnualCountsRunrate(L) {
+  const s = L.ipo_seasonality, q3 = L.ipo_q3fy27_count, q4 = q3 * s[3] / s[2];
+  let c = L.ipo_h1_actual + q3 + q4;
+  const out = { FY27: c };
+  for (const fy of ['FY28', 'FY29', 'FY30']) { c = c * (1 + L.ipo_runrate_growth_after); out[fy] = c; }
+  return [out, { Q3FY27: q3, Q4FY27: q4 }];
+}
+// ipo_ca.project: rows 34-41 for the 14 estimate quarters; mode 'workbook' | 'runrate'
+function cdslMIpoProject(inputs, L, accountsLakh, share, mode) {
+  mode = mode || 'workbook';
+  if (mode !== 'workbook' && mode !== 'runrate') throw new Error("ipo_mode '" + mode + "' (known: workbook, runrate)");
+  if (mode === 'runrate' && L.ipo_q3fy27_count == null) throw new Error('ipo_mode runrate needs inputs.ipo.q3fy27_listings');
+  const s = L.ipo_seasonality, out = {};
+  let ann, fy27q = null;
+  if (mode === 'runrate') [ann, fy27q] = cdslMAnnualCountsRunrate(L); else ann = cdslMAnnualCounts(L);
   for (let r = 34; r <= 41; r++) out[r] = {};
   for (const q of CDSLM_QUARTERS.slice(CDSLM_N_ACTUAL)) {
     const fy = cdslMFyOf(q), qn = Number(q[1]);
-    if (fy === 'FY27') out[34][q] = (ann.FY27 - L.ipo_h1_actual) * s[qn - 1] / (s[2] + s[3]); // QUIRK_IPO_H1_ACTUAL
+    if (fy27q && cdslMHas(fy27q, q)) out[34][q] = fy27q[q];
+    else if (fy === 'FY27') out[34][q] = (ann.FY27 - L.ipo_h1_actual) * s[qn - 1] / (s[2] + s[3]); // QUIRK_IPO_H1_ACTUAL
     else out[34][q] = ann[fy] * s[qn - 1];
     out[35][q] = accountsLakh[q];
     out[36][q] = L.ipo_slope * out[35][q] / 1000;
@@ -901,7 +919,7 @@ function cdslModelRun(inputs, levers, switches, v2Evidence) {
   // sheets 12, 10, 13 (non-sequential parts)
   const accountsEst = {};
   for (const q of est) accountsEst[q] = rows[62][q];
-  const tx = cdslMTxnProject(inputs, L, accountsEst), ip = cdslMIpoProject(inputs, L, accountsEst, L.share), cas = cdslMCasProject(inputs, L);
+  const tx = cdslMTxnProject(inputs, L, accountsEst), ip = cdslMIpoProject(inputs, L, accountsEst, L.share, sw.ipo_mode), cas = cdslMCasProject(inputs, L);
   for (const q of est) { rows[24][q] = tx[19][q]; rows[25][q] = ip[41][q]; rows[29][q] = cas[29][q]; }
 
   // AIC source switch (FY28+ only; FY27 bill is already raised)

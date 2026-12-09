@@ -51,9 +51,18 @@ def lines_of(run):
     return {(r["period_key"], r["line"]): r["value"] for r in json.loads((run / "model_lines.json").read_text())}
 
 
+def wb_ref():
+    """'Cost mode: Workbook' on the published base = workbook costs + the ipo_runrate switch (AB, 9 Dec 2026): the engine's
+    run of it, from the vectors fixture (ipo_runrate.rows), keyed like lines_of."""
+    from pathlib import Path as _P
+    rows = json.loads((_P(__file__).parent / "fixtures" / "cdsl_model_vectors.json").read_text())["ipo_runrate"]["rows"]
+    return {(f"FY 20{f[2:]}", "r" + r): v[f] for r, v in rows.items() for f in FYS if f in v}
+
+
 @unittest.skipUnless((RUN / "model_lines.json").is_file() and (RUN_PARITY / "model_lines.json").is_file(), "published and parity CDSL runs not on this machine")
 class CdslCostMode(unittest.TestCase):
-    """The published run is the driver model v2 (AB, 4 Dec 2026); Workbook is a scenario, checked against the parity run."""
+    """The published run is the driver model v2 (AB, 4 Dec 2026) + ipo_runrate (AB, 9 Dec 2026); Workbook costs is a scenario
+    that keeps the IPO switch, checked against the engine's workbook-costs + ipo_runrate run (vectors fixture)."""
 
     def test_base_is_v2_and_workbook_is_a_scenario(self):
         out = node("""
@@ -75,7 +84,7 @@ process.stdout.write(JSON.stringify(o));
 """)
         self.assertTrue(out["ok"], out["reason"])
         self.assertTrue(out["pubV2"] and out["hasEv"] and out["sw"] == "v2")
-        pub, par = lines_of(RUN), lines_of(RUN_PARITY)
+        pub = lines_of(RUN)
         for key, row in (("pat", "r47"), ("cost", "r40"), ("eps", "r50")):      # no scenario: the base IS the published run
             for got, f in zip(out["base"][key], FYS):
                 self.assertAlmostEqual(got, pub[(f"FY 20{f[2:]}", row)], delta=0.01, msg=f"{key} {f}")
@@ -88,12 +97,13 @@ process.stdout.write(JSON.stringify(o));
         for needle in ("Bridge: Workbook", "Mapping to the four deck rows", "Driver model v2: cost components"):
             self.assertIn(needle, out["baseHtml"])
         self.assertNotIn("pending AB", out["baseHtml"])
-        # choosing Workbook re-runs as a scenario and equals the parity run
+        # choosing Workbook re-runs as a scenario and equals the engine's workbook-costs run (IPO switch kept)
         self.assertEqual(out["err"], "")
         self.assertEqual(out["changes1"], ["Cost mode: Workbook"])
+        wb = wb_ref()
         for key, row in (("wbPat", "r47"), ("wbCost", "r40"), ("wbEps", "r50")):
             for got, f in zip(out[key], FYS):
-                self.assertAlmostEqual(got, par[(f"FY 20{f[2:]}", row)], delta=0.01, msg=f"{key} {f}")
+                self.assertAlmostEqual(got, wb[(f"FY 20{f[2:]}", row)], delta=0.01, msg=f"{key} {f}")
         self.assertIn("Workbook mode (scenario)", out["wbHtml"])
         self.assertNotIn("Bridge: Workbook", out["wbHtml"])
         self.assertIn("Scenario active: 1 input changed", out["wbTop"])
@@ -112,19 +122,20 @@ const wb = T.cdslVWbRun().rows, v2 = T.cdslVEff().rows, rows = [36, 37, 38, 39, 
 process.stdout.write(JSON.stringify({ wb: rows.map(r => ['FY27', 'FY28', 'FY29', 'FY30'].map(f => wb[r][f])),
   v2: rows.map(r => ['FY27', 'FY28', 'FY29', 'FY30'].map(f => v2[r][f])) }));
 """)
-        pub, par = lines_of(RUN), lines_of(RUN_PARITY)
+        pub, wbr = lines_of(RUN), wb_ref()
         for i, row in enumerate(("r36", "r37", "r38", "r39", "r40", "r28", "r45", "r47", "r50")):
             for k, f in enumerate(FYS):
                 k_ = (f"FY 20{f[2:]}", row)
-                self.assertAlmostEqual(out["wb"][i][k], par[k_], delta=0.01, msg=f"wb {row} {f}")
+                self.assertAlmostEqual(out["wb"][i][k], wbr[k_], delta=0.01, msg=f"wb {row} {f}")
                 self.assertAlmostEqual(out["v2"][i][k], pub[k_], delta=0.01, msg=f"v2 {row} {f}")
         r1 = lambda xs: [round(x, 1) for x in xs]
-        self.assertEqual(r1(out["wb"][4]), [756.5, 887.7, 1027.9, 1171.0])      # total costs, Workbook (bridge md)
-        self.assertEqual(r1(out["v2"][4]), [746.7, 888.5, 1044.9, 1222.1])      # published v2, KYC 17.5%
-        self.assertEqual(r1(out["wb"][7]), [560.4, 612.2, 725.2, 928.7])        # PAT
-        self.assertEqual(r1(out["v2"][7]), [567.8, 612.3, 714.0, 892.5])
-        self.assertEqual([round(x, 2) for x in out["wb"][8]], [26.81, 29.29, 34.70, 44.44])   # EPS
-        self.assertEqual([round(x, 2) for x in out["v2"][8]], [27.17, 29.29, 34.16, 42.70])
+        # with ipo_runrate (AB, 9 Dec 2026); before it: wb costs 756.5/887.7/1027.9/1171.0, v2 PAT 567.8/612.3/714.0/892.5
+        self.assertEqual(r1(out["wb"][4]), [754.8, 884.0, 1020.9, 1158.9])      # total costs, Workbook
+        self.assertEqual(r1(out["v2"][4]), [744.8, 884.4, 1036.8, 1207.8])      # published v2, KYC 17.5%
+        self.assertEqual(r1(out["wb"][7]), [538.0, 562.5, 631.1, 764.8])        # PAT
+        self.assertEqual(r1(out["v2"][7]), [545.6, 563.0, 620.7, 730.4])
+        self.assertEqual([round(x, 2) for x in out["wb"][8]], [25.74, 26.92, 30.20, 36.60])   # EPS
+        self.assertEqual([round(x, 2) for x in out["v2"][8]], [26.10, 26.94, 29.70, 34.95])
 
 
 @unittest.skipUnless((RUN / "model_lines.json").is_file(), "published CDSL run not on this machine")
