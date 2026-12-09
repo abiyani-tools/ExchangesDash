@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-09T11:47:33Z",
+  "updated_at": "2026-12-09T12:32:33Z",
   "ticker": "BSE.NS",
   "ma_window": 45,
   "regression_start": "2025-03-01",
@@ -69,7 +69,7 @@
   },
   "latest": {
     "date": "2026-12-09",
-    "revenue_cr": 0.7404,
+    "revenue_cr": 30.8755,
     "rev_ma": 23.2516,
     "price_actual": 4114.5,
     "price_pred": 4054.02,
@@ -6112,7 +6112,7 @@
     },
     {
       "date": "2026-12-09",
-      "revenue_cr": 0.7404,
+      "revenue_cr": 30.8755,
       "rev_ma": 23.2516,
       "price": 4114.5,
       "price_pred": 4054.02
@@ -9749,7 +9749,7 @@
     },
     {
       "date": "2026-12-09",
-      "revenue_cr": 0.7404
+      "revenue_cr": 30.8755
     }
   ]
 }
