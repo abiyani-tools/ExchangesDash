@@ -1,5 +1,7 @@
 // dashboard/js/31-brokers-price.js — Brokers → Regression (price vs ADR): each broker's share
 // price against a moving average (DMA) of its published daily ADR.
+// - Actual ÷ regression price (A/B): each close ÷ the regression's fitted price, with the mean
+//   and ±1σ / ±2σ of the in-fit days (the exchanges' Regression tab's A/B, js/13-regression.js).
 // - Price ÷ ADR-DMA over the chosen period, with its mean and ±1σ / ±2σ bands.
 // - The regression of price on ADR-DMA by ExchangesDash's own method
 //   (computeShareModel in js/13-regression.js: one-session lag, Newey-West t,
@@ -81,6 +83,20 @@ function brkPriceModel(adr, prices, dma, months) {
   return { status: 'ok', model, start: first, view: model.series, partial: { from: first, cover, months: span(first, end) / 30.44 } };
 }
 
+// Actual ÷ regression (A/B) for the period's rows, as the exchanges' Regression tab draws it
+// (shareAbSeries / shareAbStats in js/13-regression.js): each close ÷ the regression's fitted
+// price that day, with the mean and population σ of A/B over the in-fit days (a day whose
+// ADR-DMA includes a projected day is drawn but left out). { ab: per row, null where there is
+// no fitted price; st: { mean, sd, n }; last: the latest A/B row }, or null when the fair value
+// is withheld (the gate failed, so no fitted prices) or fewer than 2 days are in the fit.
+function brkAbView(rows, start) {
+  const all = shareAbSeries(rows);
+  const st = shareAbStats(all, start);
+  if (!all.length || !st) return null;
+  const byDate = new Map(all.map(r => [r.date, r.ab]));
+  return { ab: rows.map(r => (byDate.has(r.date) ? byDate.get(r.date) : null)), st, last: all[all.length - 1] };
+}
+
 async function buildBrokersPrice() {
   const el = brkSection('price'), summary = BRK.summary, st = BRK.priceView;
   if (!summary.run) { el.innerHTML = `<div class="brk-wrap">${brkRunBar({ legend: false })}${brkNoRunHTML()}</div>`; return; }
@@ -148,6 +164,7 @@ async function buildBrokersPrice() {
   const ratioNow = last.price / last.rev_ma;
   const z = rs && rs.sd ? (ratioNow - rs.mean) / rs.sd : null;
   const fv = d.meth.fair_value_supported ? d.reg.slope * last.rev_ma + d.reg.intercept : null;
+  const abv = brkAbView(rows, start);
   // The ratio chart's tooltip shows a second, proportional value (mean ratio × ADR-DMA). The two
   // agree near the period's average ADR-DMA and part as ADR moves from it, so say so with the figures.
   const fitMa = rows.filter(r => r.in_fit && r.rev_ma > 0 && r.price > 0).map(r => r.rev_ma);
@@ -168,6 +185,10 @@ async function buildBrokersPrice() {
       ${rxKpi('R²', fmtNum(d.reg.r_squared, 2), `${fmtNum(d.n, 0)} sessions in the fit`)}
     </section>
     ${twoValues}
+    ${rxPanel({ title: 'Actual ÷ regression price (A/B)', meta: `${periodLabel} · close ÷ the regression's fitted price · mean and ±1σ / ±2σ of the in-fit days`,
+      body: abv ? `<div class="rx-pb">${rxCanvas(id('ab'))}<div data-brk-leg="ab"></div></div>`
+        : `<div class="rx-pb">${rxAlert(`No regression price for ${periodLabel}, so no A/B: ${escHtml(d.meth.gate_reasons.join('; ') || 'the fit does not pass the significance checks')}. Try another period or DMA.`, 'info')}</div>`,
+      foot: abv ? `Above 1.00× the close is above the regression's price (slope × ADR-DMA${dma} + intercept); below, under it. A least-squares fit's errors average zero in ₹, so the mean is near 1.00× but not exactly.${d.meth.holdout ? ` Out of sample the regression's typical miss is ${d.meth.holdout.mape_pct.toFixed(1)} %${d.meth.holdout.beats_naive ? '' : ', worse than "price unchanged"'}.` : ''}` : '' })}
     ${rxPanel({ title: 'Price ÷ ADR-DMA', meta: `${periodLabel} · mean and ±1σ / ±2σ of the in-fit days`, body: `<div class="rx-pb">${rxCanvas(id('ratio'))}<div data-brk-leg="ratio"></div></div>` })}
     <div class="rx-row">
       ${rxPanel({ cls: 'rx-col-wide', title: 'Price vs ADR-DMA', meta: escHtml(d.reg.equation.replace('Rev_MA', 'ADR_DMA')), body: `<div class="rx-pb">${rxCanvas(id('scatter'))}<div data-brk-leg="scatter"></div></div>` })}
@@ -213,6 +234,47 @@ async function buildBrokersPrice() {
       { label: `± 1σ (${fmtNum(rs.mean - rs.sd, 1)}–${fmtNum(rs.mean + rs.sd, 1)})`, color: 'rgba(43, 92, 200, 0.19)' },
       { label: `± 2σ (${fmtNum(rs.mean - 2 * rs.sd, 1)}–${fmtNum(rs.mean + 2 * rs.sd, 1)})`, color: 'rgba(43, 92, 200, 0.07)', style: 'box-shadow:inset 0 0 0 1px #DCE5F7' },
       { label: `Mean ${fmtNum(rs.mean, 1)}`, color: RX.muted, kind: 'dash' },
+    ]);
+  }
+
+  if (abv) {
+    const { st } = abv;
+    const x = v => `${fmtNum(v, 2)}×`;
+    const zOf = v => (st.sd > 0 ? (v - st.mean) / st.sd : 0);
+    const flat = v => rows.map(() => v);
+    const band = (lbl, v, fill, bg) => ({ label: lbl, data: flat(v), borderWidth: 0, pointRadius: 0, fill, backgroundColor: bg, tension: 0 });
+    rxChart(`brk-${view}-ab`, id('ab'), 260, {
+      type: 'line',
+      data: { labels, datasets: [
+        band('+2σ', st.mean + 2 * st.sd, { target: 4 }, 'rgba(43, 92, 200, 0.07)'),
+        band('+1σ', st.mean + st.sd, { target: 3 }, 'rgba(43, 92, 200, 0.12)'),
+        { label: 'Mean', data: flat(st.mean), borderColor: RX.muted, borderWidth: 1, borderDash: [4, 3], pointRadius: 0, fill: false },
+        band('−1σ', st.mean - st.sd, false, 'transparent'),
+        band('−2σ', st.mean - 2 * st.sd, false, 'transparent'),
+        { label: 'A/B', data: abv.ab, borderColor: RX.ink, borderWidth: 1.75, pointRadius: 0, tension: 0, fill: false, spanGaps: true,
+          segment: { borderColor: c => rows[c.p1DataIndex].in_fit ? RX.ink : RX.grey, borderDash: c => rows[c.p1DataIndex].in_fit ? undefined : [3, 3] } },
+      ] },
+      options: {
+        interaction: { mode: 'index', intersect: false },
+        plugins: { tooltip: {
+          filter: item => item.datasetIndex === 5 && item.raw != null,
+          callbacks: {
+            title: dateTitle,
+            label: ctx => { const zz = zOf(ctx.raw); return ` A/B ${x(ctx.raw)} (${zz >= 0 ? '+' : '−'}${Math.abs(zz).toFixed(1)}σ)${rows[ctx.dataIndex].in_fit ? '' : ' · includes projected ADR'}`; },
+            footer: items => { const r = rows[items[0].dataIndex]; return r.price_pred > 0 ? `Close ₹${fmtNum(r.price, 0)} · regression ₹${fmtNum(r.price_pred, 0)}` : ''; },
+          },
+        } },
+        scales: { x: { grid: { display: false }, afterBuildTicks: brkMonthTicks(rows.map(r => r.date), 6), ticks: { maxTicksLimit: 6, maxRotation: 0, autoSkip: true } },
+          y: { grace: '4%', ticks: { callback: v => fmtNum(v, 2) + '×' } } },
+      },
+    });
+    const zl = zOf(abv.last.ab);
+    root.querySelector('[data-brk-leg="ab"]').innerHTML = rxLegend([
+      { label: `A/B ${x(abv.last.ab)} (${fmtTradeDate(abv.last.date)}, ${zl >= 0 ? '+' : '−'}${Math.abs(zl).toFixed(1)}σ)`, color: RX.ink, kind: 'line' },
+      { label: 'includes projected ADR', color: RX.grey, kind: 'dash' },
+      { label: `± 1σ (${x(st.mean - st.sd)}–${x(st.mean + st.sd)})`, color: 'rgba(43, 92, 200, 0.19)' },
+      { label: `± 2σ (${x(st.mean - 2 * st.sd)}–${x(st.mean + 2 * st.sd)})`, color: 'rgba(43, 92, 200, 0.07)', style: 'box-shadow:inset 0 0 0 1px #DCE5F7' },
+      { label: `Mean ${x(st.mean)} · σ ${fmtNum(st.sd, 3)} · ${fmtNum(st.n, 0)} days`, color: RX.muted, kind: 'dash' },
     ]);
   }
 

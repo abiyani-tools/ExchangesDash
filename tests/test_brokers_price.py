@@ -93,3 +93,33 @@ class PeriodCoverage(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def ab_view(rows, start):
+    return js_eval(["shareAbSeries", "shareAbStats", "brkAbView"], f"brkAbView(DATA, '{start}')", rows)
+
+
+def prow(day, price, pred, in_fit=True):
+    return {"date": day, "price": price, "price_pred": pred, "in_fit": in_fit}
+
+
+@unittest.skipUnless(NODE, "node not installed")
+class ActualOverRegression(unittest.TestCase):
+    def test_bands_come_from_in_fit_days_only(self):
+        rows = [prow("2026-10-01", 90.0, 100.0), prow("2026-10-02", 110.0, 100.0),
+                prow("2026-10-05", 300.0, 100.0, in_fit=False)]   # a projected-ADR day
+        v = ab_view(rows, "2026-10-01")
+        self.assertEqual([round(a, 2) for a in v["ab"]], [0.9, 1.1, 3.0])
+        self.assertAlmostEqual(v["st"]["mean"], 1.0)
+        self.assertAlmostEqual(v["st"]["sd"], 0.1)
+        self.assertEqual(v["st"]["n"], 2)
+        self.assertEqual(v["last"]["date"], "2026-10-05")
+
+    def test_no_view_when_the_fair_value_is_withheld(self):
+        # The gate failed: computeShareModel leaves price_pred null on every row
+        rows = [prow(d, 100.0, None) for d in ("2026-10-01", "2026-10-02", "2026-10-05")]
+        self.assertIsNone(ab_view(rows, "2026-10-01"))
+
+    def test_days_without_a_positive_fitted_price_are_gaps(self):
+        rows = [prow("2026-10-01", 90.0, 100.0), prow("2026-10-02", 95.0, -5.0), prow("2026-10-05", 110.0, 100.0)]
+        self.assertEqual([None if a is None else round(a, 2) for a in ab_view(rows, "2026-10-01")["ab"]], [0.9, None, 1.1])
