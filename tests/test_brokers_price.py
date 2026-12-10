@@ -1,6 +1,7 @@
 """Brokers → Price vs ADR (dashboard/js/31-brokers-price.js): the daily ADR series
 each basis builds from the engine's sb_daily_revenue rows, run in Node."""
 
+import json
 import unittest
 
 from helpers import NODE, js_eval
@@ -56,17 +57,18 @@ class AdrSeries(unittest.TestCase):
         self.assertEqual([r["revenue_cr"] for r in s["rows"]], [3.0, 3.0, 3.0])
 
 
-def period(first_pair, months):
+def period(first_pair, months, frm=None, lag=0):
     """brkPriceModel with a stand-in regression whose paired series starts on `first_pair`
     (prices end 2026-10-20, so a 24-month window starts 2024-10-20)."""
     days = [f"{y}-{m:02d}-{d:02d}" for y in (2024, 2025, 2026) for m in range(1, 13) for d in (5, 20)]
     days = [d for d in days if d <= "2026-10-20"] + ["2026-10-20"]
     data = {"adr": {"rows": [{"date": d, "revenue_cr": 1.0} for d in days[:-1]]},
             "prices": [{"date": d, "price": 10.0} for d in days], "first": first_pair}
-    stub = ("globalThis.computeShareModel = (d) => ({ series: d.series.filter(p => p.date >= DATA.first)"
+    # the stand-in records the regression start and lag it was asked for
+    stub = ("globalThis.computeShareModel = (d, w, lag) => ({ asked: [d.regression_start, lag], series: d.series.filter(p => p.date >= DATA.first)"
             ".map(p => ({ date: p.date })) })")
     return js_eval(["BRK_PRICE_SLACK_DAYS", "BRK_PRICE_MIN_COVER", "brkMonthsBack", "brkPriceModel"],
-                   f"({stub}, brkPriceModel(DATA.adr, DATA.prices, 45, {months}))", data)
+                   f"({stub}, brkPriceModel(DATA.adr, DATA.prices, 45, {months}, {lag}, {json.dumps(frm)}))", data)
 
 
 @unittest.skipUnless(NODE, "node not installed")
@@ -89,6 +91,17 @@ class PeriodCoverage(unittest.TestCase):
         r = period("2024-12-05", 36)          # 3 Y: about 22.5 of 36 months
         self.assertEqual(r["status"], "short")
         self.assertEqual(r["from"], "2024-12-05")
+
+    def test_a_fit_from_date_replaces_the_period(self):
+        # the exchanges' "fit from": fitted and charted from the date, with the extra lag passed on
+        r = period("2024-10-20", 3, frm="2025-06-05", lag=45)
+        self.assertEqual((r["status"], r["start"], r["clamped"]), ("ok", "2025-06-05", False))
+        self.assertEqual(r["model"]["asked"], ["2025-06-05", 45])
+        self.assertEqual(r["view"][0]["date"], "2025-06-05")
+
+    def test_a_date_before_the_paired_data_starts_at_the_first_paired_day(self):
+        r = period("2024-12-05", 3, frm="2024-10-01")
+        self.assertEqual((r["status"], r["start"], r["clamped"]), ("ok", "2024-12-05", True))
 
 
 if __name__ == "__main__":
