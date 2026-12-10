@@ -89,13 +89,14 @@ The shell lives in `dashboard/js/00-core.js` ("BROKERS MODE"). It handles the re
   `34-brokers-valuation.js` fits close on the 45-day ADR, and the mean and SD of close ÷ 45-day ADR, over the engine's
   published daily series (`sb_valuation_lines` section `series`; it never re-computes ADR), from the drawer's "Regression
   data from" date. Over every published day it must reproduce the engine's 'all' fit (slope, intercept, ratio mean and SD,
-  days), checked on load (`brkValFitCheck`). If it does not, the tab says so and shows the engine's own lines
-  instead (`brkValEngineFit`: its published fit and ∓ band, or no Regression and Ratio without them), with the SD
+  days, and the standard error where the run publishes it), checked on load (`brkValFitCheck`). If it does not, the tab says so and shows the engine's own lines
+  instead (`brkValEngineFit`: its published fit with Base ∓ its standard error, or ∓ the band on runs before 10 Dec 2026; no
+  Regression and Ratio without them), with the SD
   levels and data-from date off until it does. Otherwise Bear / Base / Bull follow
   the SD levels the reader picks (`brkValRegression`: Base = fitted price + k × the fit's standard error, Bear / Bull ∓
-  j × it; `brkValRatio`: (mean + k × SD ∓ j × SD) × ADR; mean, ± 1 SD by default, when the ratio rows equal the
-  engine's and the regression Base equals the engine's, while its Bear / Bull replace the engine's ∓ band on the slope
-  term). Each table's weighted average is the exchanges' `valuationTriangulate` (Σ weight × price ÷ Σ weight over the
+  j × it; `brkValRatio`: (mean + k × SD ∓ j × SD) × ADR; mean, ± 1 SD by default, when both rows equal the
+  engine's published lines: from 10 Dec 2026 the engine publishes the regression's standard error (`inputs` line `se`)
+  and its Bear / Bull are Base ∓ it, in place of the workbook's ∓ 10 % on the slope term). Each table's weighted average is the exchanges' `valuationTriangulate` (Σ weight × price ÷ Σ weight over the
   methods with a value) at the reader's weights, by default the published ones; the ADR estimate defaults to the
   published `adr_now`. `tests/test_broker_pat.py` checks these on a published Groww run. The inputs are saved in this
   browser (`brk_valuation_inputs_v1`, per broker), as the exchanges' are. Motilal Oswal has a Valuation

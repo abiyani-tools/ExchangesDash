@@ -372,6 +372,19 @@ class ValuationFitMismatch(unittest.TestCase):
         self.assertTrue(c["locked"]); self.assertFalse(c["eng"])
         self.assertIsNone(c["est"]["reg"]); self.assertIsNone(c["est"]["ratio"])
 
+    def test_runs_that_publish_the_standard_error(self):
+        # engine runs from 10 Dec 2026 (AB): Bear / Bull = Base ∓ the published SE, no band; on a mismatch the
+        # engine's lines are Base ∓ that SE
+        c = self.ctx(pub={**self.PUB, "se": 12.5})
+        self.assertTrue(c["locked"]); self.assertTrue(c["eng"])
+        base = self.PUB["intercept"] + self.PUB["slope"] * self.ADR
+        for got, want in zip(c["est"]["reg"], (base - 12.5, base, base + 12.5)):
+            self.assertAlmostEqual(got, want, places=9)
+        f = js_eval(self.NAMES, "brkValFit(DATA, null)", self.DAYS)
+        pub = {"slope": f["slope"], "intercept": f["intercept"], "ratio_mean": f["mean"], "ratio_sd": f["sd"], "fit_days": 6}
+        self.assertFalse(self.ctx(pub={**pub, "se": f["se"]})["locked"])                 # the SE matches too
+        self.assertEqual(self.ctx(pub={**pub, "se": f["se"] + 1})["off"], ["se"])        # a different SE is a mismatch
+
     def test_the_pages_fit_when_it_matches(self):
         f = js_eval(self.NAMES, "brkValFit(DATA, null)", self.DAYS)
         c = self.ctx({"regBase": 1}, {"slope": f["slope"], "intercept": f["intercept"], "ratio_mean": f["mean"], "ratio_sd": f["sd"], "fit_days": 6})
