@@ -104,9 +104,6 @@ class PeriodCoverage(unittest.TestCase):
         self.assertEqual((r["status"], r["start"], r["clamped"]), ("ok", "2024-12-05", True))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 def ab_view(rows, start):
     return js_eval(["shareAbSeries", "shareAbStats", "brkAbView"], f"brkAbView(DATA, '{start}')", rows)
@@ -136,3 +133,7 @@ class ActualOverRegression(unittest.TestCase):
     def test_days_without_a_positive_fitted_price_are_gaps(self):
         rows = [prow("2026-10-01", 90.0, 100.0), prow("2026-10-02", 95.0, -5.0), prow("2026-10-05", 110.0, 100.0)]
         self.assertEqual([None if a is None else round(a, 2) for a in ab_view(rows, "2026-10-01")["ab"]], [0.9, None, 1.1])
+
+
+if __name__ == "__main__":
+    unittest.main()

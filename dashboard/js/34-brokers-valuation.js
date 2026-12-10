@@ -33,6 +33,8 @@ const BRK_VAL_INPUT_LABELS = {
   from: 'Regression data from',
 };
 const BRK_VAL_STORAGE_KEY = 'brk_valuation_inputs_v1';
+// The inputs that act on the page's own fit: off while it does not reproduce the engine's (brkValContext)
+const BRK_VAL_FIT_KEYS = ['regBase', 'regBand', 'ratBase', 'ratBand', 'from'];
 // The brokers with an ADR valuation (a PAT model), in the strip's order
 const BRK_VAL_BROKERS = BRK_VIEWS.filter(v => v.pat).map(v => ({ id: v.broker, label: v.label }));
 
@@ -87,9 +89,22 @@ function brkValFitCheck(fit, inputs) {
   return off;
 }
 
-// Regression at an ADR, [bear, base, bull]: Base = intercept + slope × ADR + k × SE, Bear / Bull = Base ∓ j × SE
+// The engine's own published 'all' fit, in place of the page's when they differ (brkValFitCheck; JB's review of
+// #175, 10 Dec 2026): { engine: true, slope, intercept, mean, sd, n, r2, band }, with which brkValRegression and
+// brkValRatio give the engine's published lines at any ADR. null if the run lacks any of them (then no Regression
+// and no Ratio).
+function brkValEngineFit(inputs, common) {
+  const g = k => inputs?.[k]?.value;
+  const band = common?.band?.value ?? g('band');
+  const f = { engine: true, slope: g('slope'), intercept: g('intercept'), mean: g('ratio_mean'), sd: g('ratio_sd'), n: g('fit_days'), r2: g('r2') ?? null, band };
+  return ['slope', 'intercept', 'mean', 'sd', 'band'].every(k => valuationNum(f[k])) ? f : null;
+}
+
+// Regression at an ADR, [bear, base, bull]: Base = intercept + slope × ADR + k × SE, Bear / Bull = Base ∓ j × SE.
+// On the engine's fit (brkValEngineFit), the engine's lines: slope × ADR × (1 ∓ band) + intercept.
 function brkValRegression(fit, adr, k = 0, j = 1) {
   if (!fit || !(adr > 0)) return null;
+  if (fit.engine) return [1 - fit.band, 1, 1 + fit.band].map(x => fit.intercept + fit.slope * adr * x);
   const base = fit.intercept + fit.slope * adr + k * fit.se;
   return [base - j * fit.se, base, base + j * fit.se];
 }
@@ -97,6 +112,7 @@ function brkValRegression(fit, adr, k = 0, j = 1) {
 // Ratio at an ADR, [bear, base, bull]: (mean + k × SD ∓ j × SD) × ADR
 function brkValRatio(fit, adr, k = 0, j = 1) {
   if (!fit || !(adr > 0)) return null;
+  if (fit.engine) { k = 0; j = 1; }   // the engine's: mean ∓ 1 SD
   const m = fit.mean + k * fit.sd;
   return [m - j * fit.sd, m, m + j * fit.sd].map(x => x * adr);
 }
@@ -193,10 +209,18 @@ function brkValContext(X, runAsOf, overrides, broker, patLive) {
   const out = { defaults, bounds, fitAll, fitOff: brkValFitCheck(fitAll, X.inputs.all), dmaNow: brkValLatestDma(X.days),
     adr0: defaults ? defaults.adr : null, adrQ: brkValQuarter(runAsOf), close, closeOn, adrLeg, adrFy, patOn, S };
   if (!defaults) return { ...out, v: null, edited: [], fit: null, m: null };
-  const { v, edited } = brkValInputsFor(defaults, overrides, broker, bounds);
-  const fit = v.from ? brkValFit(X.days, v.from) : fitAll;
+  const inUse = brkValInputsFor(defaults, overrides, broker, bounds);
+  let { v, edited } = inUse, fit;
+  // The page's fit does not reproduce the engine's: Regression and Ratio are the engine's own lines, and the
+  // inputs that act on the page's fit (SD levels, data-from date) are off, their saved edits kept for later
+  const fitLocked = out.fitOff.length > 0;
+  if (fitLocked) {
+    v = { ...v, regBase: 0, regBand: 1, ratBase: 0, ratBand: 1, from: null };
+    edited = edited.filter(k => !BRK_VAL_FIT_KEYS.includes(k));
+    fit = brkValEngineFit(X.inputs.all, X.common);
+  } else fit = v.from ? brkValFit(X.days, v.from) : fitAll;
   const m = out.dmaNow ? brkValModel({ fit, adr45: out.dmaNow.dma, adrLeg }, v) : null;
-  return { ...out, v, edited, fit, m };
+  return { ...out, v, edited, fit, fitLocked, m };
 }
 
 function brkValIndex(rows) {
@@ -344,13 +368,14 @@ function brkValPeWindows(win, bands) {
 // One 3 × 3 table, as the exchanges' valuationTriTable (js/14-valuation.js): Regression / Ratio Analysis / ADR (PAT
 // model) × Bear / Base / Bull, each method's weight, the weighted average and its upside vs CMP; the SD levels in
 // use under each method's name.
-function brkValTriTable(t, v, cmp, aria, adrFy) {
+function brkValTriTable(t, v, cmp, aria, adrFy, fit) {
   const n0 = x => valuationNum(x) ? fmtNum(x, 0) : '—';
   const heads = ['Bear', 'Base', 'Bull'].map((s, i) => `<th scope="col" class="rx-xl-h rx-xl-${s.toLowerCase()} rx-xl-t${i === 2 ? ' rx-xl-r' : ''}">${s}</th>`).join('');
   const w = [v.w0, v.w1, v.w2];
   const labels = { reg: 'Regression', ratio: 'Ratio Analysis', adr: 'ADR (PAT model)' };
-  const subs = { reg: `${brkValSdTrio(v.regBase, v.regBand)} · SD = standard error`,
-    ratio: `${brkValSdTrio(v.ratBase, v.ratBand)} of price ÷ ADR`, adr: `${escHtml(adrFy)} target, today` };
+  const eng = fit && fit.engine;
+  const subs = { reg: eng ? `the engine's · ∓ ${fmtNum(fit.band * 100, 0)} % on the slope term` : `${brkValSdTrio(v.regBase, v.regBand)} · SD = standard error`,
+    ratio: eng ? 'the engine\'s · −1 / Mean / +1 SD' : `${brkValSdTrio(v.ratBase, v.ratBand)} of price ÷ ADR`, adr: `${escHtml(adrFy)} target, today` };
   const body = VALUATION_METHODS.map(([k], i) => {
     const vals = t.vals[k];
     const wNote = t.dropped.includes(k) ? ' title="No value: its weight is shared by the others"' : '';
@@ -408,7 +433,8 @@ function brkValHowHTML(c, X, open, patLive) {
   const { v, fit, m } = c;
   const n2 = x => (valuationNum(x) ? fmtNum(x, 2) : '—');
   const trio = a => (a ? a.map(x => fmtNum(x, 0)).join(' / ') : '—');
-  const winTxt = fit ? `${v.from ? `data from ${rxDate(v.from)}` : 'every published day'} · ${rxDate(fit.first)} – ${rxDate(fit.last)} · ${fmtNum(fit.n, 0)} days` : 'no fit';
+  const winTxt = !fit ? 'no fit' : fit.engine ? `the engine's published fit · ${fmtNum(fit.n, 0)} days`
+    : `${v.from ? `data from ${rxDate(v.from)}` : 'every published day'} · ${rxDate(fit.first)} – ${rxDate(fit.last)} · ${fmtNum(fit.n, 0)} days`;
   const at = (label, t) => `<tr><td>${label}</td><td>${n2(t.adr)}</td><td>${trio(t.vals.reg)}</td><td>${trio(t.vals.ratio)}</td></tr>`;
   const I = { ...X.common, ...X.inputs.all };
   const leg = c.adrLeg;
@@ -420,15 +446,17 @@ function brkValHowHTML(c, X, open, patLive) {
         <h3 class="rx-lbl rx-val-h3">Regression and ratio · close vs 45-day ADR · ${escHtml(winTxt)}</h3>
         <div class="rx-scroll"><table class="rx-table"><tbody>
           <tr><td>Regression</td><td class="rx-wrap">${fit ? `price = ${fmtNum(fit.slope, 3)} × 45-day ADR ${fit.intercept < 0 ? '−' : '+'} ${fmtNum(Math.abs(fit.intercept), 2)} · R² ${fmtNum(fit.r2, 3)}` : '—'}</td></tr>
-          <tr><td>Standard error of estimate</td><td class="rx-wrap">${fit ? `₹${fmtNum(fit.se, 1)}: Base = fitted price ${v.regBase ? `${v.regBase > 0 ? '+' : '−'} ${fmtNum(Math.abs(v.regBase), 1)} × ₹${fmtNum(fit.se, 1)}` : '(the mean)'}, Bear / Bull = Base ∓ ${fmtNum(v.regBand, 1)} × ₹${fmtNum(fit.se, 1)}` : '—'}</td></tr>
+          <tr><td>${fit && fit.engine ? 'Bear / Bull' : 'Standard error of estimate'}</td><td class="rx-wrap">${fit && fit.engine ? `the engine's: slope term × (1 ∓ ${fmtNum(fit.band * 100, 0)} %) + intercept` : fit ? `₹${fmtNum(fit.se, 1)}: Base = fitted price ${v.regBase ? `${v.regBase > 0 ? '+' : '−'} ${fmtNum(Math.abs(v.regBase), 1)} × ₹${fmtNum(fit.se, 1)}` : '(the mean)'}, Bear / Bull = Base ∓ ${fmtNum(v.regBand, 1)} × ₹${fmtNum(fit.se, 1)}` : '—'}</td></tr>
           <tr><td>Price ÷ 45-day ADR</td><td class="rx-wrap">${fit ? `mean ${fmtNum(fit.mean, 2)}×, SD ${fmtNum(fit.sd, 2)}× (population): Base = (${fmtNum(fit.mean, 2)}${v.ratBase ? ` ${v.ratBase > 0 ? '+' : '−'} ${fmtNum(Math.abs(v.ratBase), 1)} × ${fmtNum(fit.sd, 2)}` : ''}) × ADR, Bear / Bull ∓ ${fmtNum(v.ratBand, 1)} × ${fmtNum(fit.sd, 2)} × ADR` : '—'}</td></tr>
-          <tr><td>SD levels</td><td class="rx-wrap">Regression ${brkValSdBase(v.regBase)}, ${brkValSdBand(v.regBand)} · Ratio ${brkValSdBase(v.ratBase)}, ${brkValSdBand(v.ratBand)} (set in the inputs; mean, ± 1 SD by default)</td></tr>
+          <tr><td>SD levels</td><td class="rx-wrap">${c.fitLocked ? 'off: the engine\'s lines are in use while the page\'s fit differs from the engine\'s' : `Regression ${brkValSdBase(v.regBase)}, ${brkValSdBand(v.regBand)} · Ratio ${brkValSdBase(v.ratBase)}, ${brkValSdBand(v.ratBand)} (set in the inputs; mean, ± 1 SD by default)`}</td></tr>
         </tbody></table></div>
         <h3 class="rx-lbl rx-val-h3">At each table's ADR · ₹ per share, Bear / Base / Bull</h3>
         <div class="rx-scroll"><table class="rx-table">
           <thead><tr><th scope="col" class="rx-l">Table</th><th scope="col">ADR, ₹ Cr / day</th><th scope="col">Regression</th><th scope="col">Ratio</th></tr></thead>
           <tbody>${m ? at(`45 DMA · ${c.dmaNow ? fmtTradeDate(c.dmaNow.date) : ''}`, m.dma) + (m.estIsDma ? '' : at('ADR estimate', m.est)) : ''}</tbody></table></div>
-        <p class="rx-foot rx-val-p">Fitted on this page from the engine's published daily closes and 45-day ADR (broking + MTF); over every day it reproduces the engine's own fit${c.fitOff.length ? ` <b>except ${escHtml(c.fitOff.join(', '))}</b>` : ''}. The engine also publishes a regression Bear / Bull that moves the slope term by ∓ ${fmtNum((I.band?.value || 0) * 100, 0)} %; this tab uses the SD levels instead.</p>
+        <p class="rx-foot rx-val-p">${c.fitLocked
+          ? `The page's fit from the engine's published daily closes and 45-day ADR does not reproduce the engine's own fit (<b>${escHtml(c.fitOff.join(', '))}</b> differ), so Regression and Ratio are the engine's published fit and band, and the SD levels and data-from date are off until it does.`
+          : `Fitted on this page from the engine's published daily closes and 45-day ADR (broking + MTF); over every day it reproduces the engine's own fit. The engine also publishes a regression Bear / Bull that moves the slope term by ∓ ${fmtNum((I.band?.value || 0) * 100, 0)} %; this tab uses the SD levels instead.`}</p>
       </div>
       <div class="rx-col-half">
         <h3 class="rx-lbl rx-val-h3">ADR (PAT model) · ${escHtml(c.adrFy)} target price today</h3>
@@ -527,7 +555,7 @@ async function buildBrokersValuation() {
   const render = () => {
     const c = ctxOf(), pl = patLive();
     const alerts = [rxAlert(`<strong>Valuation from the engine's run</strong> <code title="${escHtml(val.run.run_id)}">${escHtml(val.run.run_id.slice(0, 8))}</code>, as of ${escHtml(fmtLongDate(val.run.as_of_date))}${sameRun ? '' : ' (an earlier run than the ADR tabs show: the valuation has not been published for the latest run yet)'}. Regression and Ratio are fitted on this page from its published daily closes and 45-day ADR; ADR (PAT model) is ${c.patOn ? `at the PAT Predictor tab's inputs as you edited them (${escHtml(pl.desc)})` : 'the engine\'s'}.`, 'info')];
-    if (c.fitOff.length) alerts.push(rxAlert(`<strong>The page's fit does not reproduce the engine's</strong> over every published day (${escHtml(c.fitOff.join(', '))} differ): check before relying on the Regression and Ratio rows.`));
+    if (c.fitLocked) alerts.push(rxAlert(`<strong>The page's fit does not reproduce the engine's</strong> over every published day (${escHtml(c.fitOff.join(', '))} differ), so Regression and Ratio show ${c.fit ? 'the engine\'s own published fit and band' : 'no value (the run does not publish its fit)'}, and the SD levels and data-from date are off until it does.`));
     if (!c.defaults) alerts.push(rxAlert(`<strong>No method weights published</strong> for this run, so there are no targets.`));
     if (c.defaults && !c.dmaNow) alerts.push(rxAlert(`<strong>No 45-day ADR published</strong> for this run, so there are no targets.`));
     q('[data-val-alerts]').innerHTML = alerts.join('');
@@ -544,7 +572,7 @@ async function buildBrokersValuation() {
     const adrTxt = x => fmtNum(x, 2);
     const triPanel = (t, title, meta, aria, cls = 'rx-col-half') => rxPanel({
       cls, title, meta,
-      body: `<div class="rx-pb rx-scroll">${brkValTriTable(t, c.v, c.close, aria, c.adrFy)}</div>`,
+      body: `<div class="rx-pb rx-scroll">${brkValTriTable(t, c.v, c.close, aria, c.adrFy, c.fit)}</div>`,
       foot: brkValTriNote(t, c) || 'Weighted average = Σ weight × target ÷ Σ weight, over the methods with a value.',
     });
     const dmaMeta = `45-day ADR on ${fmtLongDate(c.dmaNow.date)}`;
@@ -644,12 +672,12 @@ function brkValInputsCell(key, c) {
     }
     case 'adr45': return c.dmaNow ? `${fmtNum(c.dmaNow.dma, 2)} <span class="rx-vi-sub">${fmtTradeDate(c.dmaNow.date)}</span>` : dash;
     case 'qAdr': return c.adr0 ? fmtNum(c.adr0, 2) : dash;
-    case 'first': return f ? rxDate(f.first) : dash;
+    case 'first': return f && f.engine ? '<span class="rx-vi-sub">the engine\'s fit</span>' : f ? rxDate(f.first) : dash;
     case 'n': return f ? fmtNum(f.n, 0) : `<span class="rx-vi-sub">no fit</span>`;
     case 'a': return f ? fmtNum(f.intercept, 1) : dash;
     case 'b': return f ? fmtNum(f.slope, 2) : dash;
-    case 'r2': return f ? fmtNum(f.r2, 2) : dash;
-    case 'se': return f ? fmtNum(f.se, 1) : dash;
+    case 'r2': return f && valuationNum(f.r2) ? fmtNum(f.r2, 2) : dash;
+    case 'se': return f && f.engine ? `<span class="rx-vi-sub">not used: the engine's ∓ ${fmtNum(f.band * 100, 0)} % band</span>` : f ? fmtNum(f.se, 1) : dash;
     case 'rMean': return f ? fmtNum(f.mean, 2) : dash;
     case 'rSd': return f ? fmtNum(f.sd, 2) : dash;
     case 'pub': return c.fitAll ? `from ${rxDate(c.fitAll.first)} <span class="rx-vi-sub">${fmtNum(c.fitAll.n, 0)} days · ${c.fitOff.length ? `<span class="rx-dn">differs: ${escHtml(c.fitOff.join(', '))}</span>` : 'matches'}</span>` : dash;
@@ -693,6 +721,7 @@ function openBrkValDrawer(ctx) {
   const el = openRxDrawer({
     title: `${escHtml(name)} valuation inputs`,
     body: `<p class="rx-drawer-note">Saved in this browser over the defaults from the engine's run (its weights and ADR, every published day, mean ± 1 SD); the tables behind update as you type. Light-blue boxes are inputs; an amber edge marks one edited from the default.</p>
+      <p class="rx-drawer-note" data-vd-locked hidden></p>
       ${body}
       <div class="rx-drawer-acts"><span data-vd-edited></span></div>`,
   });
@@ -708,9 +737,13 @@ function openBrkValDrawer(ctx) {
       const i = q(`[data-vd="${k}"]`);
       if (!i) return;
       i.classList.toggle('is-edited', c.edited.includes(k));
+      i.disabled = c.fitLocked && BRK_VAL_FIT_KEYS.includes(k);
       if (document.activeElement !== i || i.tagName === 'SELECT') i.value = brkValInputShown(c.v, k);
       if (k === 'adr') i.placeholder = c.dmaNow ? fmtNum(c.dmaNow.dma, 2) : '45 DMA';
     });
+    const lock = q('[data-vd-locked]');
+    lock.hidden = !c.fitLocked;
+    lock.innerHTML = c.fitLocked ? `<b>SD levels and the data-from date are off:</b> the page's fit does not reproduce the engine's (${escHtml(c.fitOff.join(', '))} differ), so Regression and Ratio are the engine's own lines.` : '';
     q('[data-vd-edited]').innerHTML = c.edited.length
       ? `${rxChip(`Edited: ${c.edited.map(k => BRK_VAL_INPUT_LABELS[k]).join(', ')}`, 'edit')} <button type="button" class="rx-btn" data-vd-reset>Reset ${escHtml(name)} to the defaults</button>`
       : '<span class="rx-foot">All inputs at the defaults.</span>';

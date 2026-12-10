@@ -326,6 +326,61 @@ class ValuationSdLevels(unittest.TestCase):
 
 
 @unittest.skipUnless(NODE, "node not installed")
+class ValuationFitMismatch(unittest.TestCase):
+    """JB's review of #175 (10 Dec 2026): when the page's fit does not reproduce the engine's, Regression and Ratio
+    are the engine's own published lines (fit and ∓ band), and the SD levels and data-from date are off."""
+    NAMES = ["computeOLS", "brkValFit", "brkValFitCheck", "brkValEngineFit", "brkValRegression", "brkValRatio",
+             "BRK_VAL_METHODS", "BRK_VAL_SCEN", "BRK_VAL_EDITABLE", "BRK_VAL_FIT_KEYS", "BRK_VAL_SD_BASE", "BRK_VAL_SD_BAND",
+             "valuationNum", "valuationIsoDate", "valuationSameInput", "brkValInputOk", "brkValDefaults", "brkValInputsFor",
+             "VALUATION_METHODS", "valuationTriangulate", "brkValModel", "brkValLatestDma", "brkValQuarter", "brkValContext"]
+    DAYS = [{"date": f"2026-0{m}-1{d}", "dma": x, "price": y} for (m, d, x, y) in (
+        (1, 0, 20.0, 200.0), (1, 1, 21.0, 212.0), (1, 2, 22.0, 215.0), (2, 0, 23.0, 231.0), (2, 1, 24.0, 236.0), (2, 2, 25.0, 252.0))]
+    # the published 'all' fit: Groww's of run 90c0d655, which these six days do not reproduce
+    PUB = {"slope": 4.229642796825565, "intercept": 104.32483843062298, "ratio_mean": 9.491947493027286,
+           "ratio_sd": 0.8657462447032565, "fit_days": 221, "r2": 0.3}
+    ADR = 22.931837906451413
+
+    def ctx(self, saved=None, pub=None):
+        pub = self.PUB if pub is None else pub
+        X = {"days": self.DAYS, "inputs": {"all": {k: {"value": v} for k, v in pub.items()}},
+             "common": {"band": {"value": 0.1}, "adr_now": {"value": self.ADR}, "close": {"value": 237.5, "rule": ""}},
+             "weight": {"regression": {"value": 0.2}, "ratio": {"value": 0.3}, "adr": {"value": 0.5}},
+             "sum": {"all": {"adr": {s: {"value": x, "rule": ""} for s, x in (("bear", 250), ("base", 280), ("bull", 310))}}}}
+        return js_eval(self.NAMES, "(() => { const c = brkValContext(DATA.X, '2026-12-09', { GROWW: DATA.o }, 'GROWW', null);"
+                       " return { locked: c.fitLocked, off: c.fitOff, eng: !!(c.fit && c.fit.engine), v: c.v, edited: c.edited, est: c.m.est.vals }; })()",
+                       {"X": X, "o": saved or {}})
+
+    def test_the_engines_lines_on_a_mismatch(self):
+        c = self.ctx()
+        self.assertTrue(c["locked"]); self.assertTrue(c["eng"])
+        self.assertEqual(sorted(c["off"]), ["fit_days", "intercept", "ratio_mean", "ratio_sd", "slope"])
+        b, a = self.PUB["slope"] * self.ADR, self.PUB["intercept"]
+        for got, want in zip(c["est"]["reg"], (a + b * 0.9, a + b, a + b * 1.1)):          # slope term ∓ 10 %
+            self.assertAlmostEqual(got, want, places=9)
+        for got, want in zip(c["est"]["ratio"], (197.81464877499548, 217.6678013266496, 237.5209538783037)):   # published
+            self.assertAlmostEqual(got, want, places=9)
+
+    def test_sd_levels_and_data_from_are_off(self):
+        c = self.ctx({"regBase": 1, "ratBand": 2, "from": "2026-01-11", "w0": 40})
+        self.assertEqual((c["v"]["regBase"], c["v"]["ratBand"], c["v"]["from"]), (0, 1, None))
+        self.assertEqual(c["edited"], ["w0"])   # the weights still apply
+        b, a = self.PUB["slope"] * self.ADR, self.PUB["intercept"]
+        self.assertAlmostEqual(c["est"]["reg"][1], a + b, places=9)
+
+    def test_no_regression_or_ratio_without_the_published_fit(self):
+        c = self.ctx(pub={"fit_days": 6})
+        self.assertTrue(c["locked"]); self.assertFalse(c["eng"])
+        self.assertIsNone(c["est"]["reg"]); self.assertIsNone(c["est"]["ratio"])
+
+    def test_the_pages_fit_when_it_matches(self):
+        f = js_eval(self.NAMES, "brkValFit(DATA, null)", self.DAYS)
+        c = self.ctx({"regBase": 1}, {"slope": f["slope"], "intercept": f["intercept"], "ratio_mean": f["mean"], "ratio_sd": f["sd"], "fit_days": 6})
+        self.assertFalse(c["locked"]); self.assertFalse(c["eng"])
+        self.assertEqual(c["v"]["regBase"], 1)
+        self.assertAlmostEqual(c["est"]["reg"][1], f["intercept"] + f["slope"] * self.ADR + f["se"], places=9)
+
+
+@unittest.skipUnless(NODE, "node not installed")
 class ValuationInputs(unittest.TestCase):
     """The drawer's inputs: defaults from the run, this browser's edits over them (brkValInputsFor), and the two
     triangulations (brkValModel, the exchanges' valuationTriangulate)."""

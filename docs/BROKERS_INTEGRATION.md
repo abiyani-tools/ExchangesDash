@@ -89,7 +89,9 @@ The shell lives in `dashboard/js/00-core.js` ("BROKERS MODE"). It handles the re
   `34-brokers-valuation.js` fits close on the 45-day ADR, and the mean and SD of close ÷ 45-day ADR, over the engine's
   published daily series (`sb_valuation_lines` section `series`; it never re-computes ADR), from the drawer's "Regression
   data from" date. Over every published day it must reproduce the engine's 'all' fit (slope, intercept, ratio mean and SD,
-  days), checked on load (`brkValFitCheck`), and the tab says so in an alert if it does not. Bear / Base / Bull follow
+  days), checked on load (`brkValFitCheck`). If it does not, the tab says so and shows the engine's own lines
+  instead (`brkValEngineFit`: its published fit and ∓ band, or no Regression and Ratio without them), with the SD
+  levels and data-from date off until it does. Otherwise Bear / Base / Bull follow
   the SD levels the reader picks (`brkValRegression`: Base = fitted price + k × the fit's standard error, Bear / Bull ∓
   j × it; `brkValRatio`: (mean + k × SD ∓ j × SD) × ADR; mean, ± 1 SD by default, when the ratio rows equal the
   engine's and the regression Base equals the engine's, while its Bear / Bull replace the engine's ∓ band on the slope
