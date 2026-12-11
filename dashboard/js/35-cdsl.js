@@ -154,8 +154,9 @@ async function cdslVLoad(owns) {
 }
 function cdslVRestore() {
   try {
-    const saved = JSON.parse(sessionStorage.getItem(CDSL_V_STORE) || 'null');
+    const saved = cdslWStoreGet(CDSL_V_STORE) || JSON.parse(sessionStorage.getItem(CDSL_V_STORE) || 'null');
     if (saved && saved.levers && saved.switches && !(saved.switches.costs_mode === 'v2' && !CDSL_V.v2ev)) {
+      Object.keys(saved.levers).forEach(k => { if (!cdslVHas(CDSL_V.defLevers, k)) delete saved.levers[k]; });   // a lever the run no longer has
       Object.keys(saved.switches).forEach(k => { if (saved.switches[k] === CDSL_V.baseSwitches[k]) delete saved.switches[k]; });   // a switch equal to the base is no change
       CDSL_V.scen = saved; cdslVScenarioRun();
     }
@@ -214,7 +215,7 @@ function cdslVEff() { return CDSL_V.sc || CDSL_V.baseRun; }   // the run behind 
 function cdslVIsV2() { return !!cdslVEff().v2; }
 function cdslVApply() {
   cdslVScenarioRun();
-  try { sessionStorage.setItem(CDSL_V_STORE, JSON.stringify(CDSL_V.scen)); } catch (err) { /* private mode: keep it in memory */ }
+  cdslWStoreSet(CDSL_V_STORE, cdslVChanges().length ? CDSL_V.scen : null);   // the applied inputs stay the default in this browser until changed or reset
   cdslVRender();
   cdslVSyncDrawer();
 }
@@ -698,7 +699,7 @@ function cdslVBuildAic() {
   const S = CDSL_V, view = S.aicView || 'sum', n = cdslVChanges().length;
   const seg = cdslWSeg('cdslAicView', CDSL_V_AIC_VIEWS, view, 'AIC views');
   const intro = `<p class="cdsl-intro">Annual issuer charges: ₹ ${fmtNum(S.defLevers.tariff, 0)} a year on every folio CDSL holds, billed each April on the previous year's average.
-    Actuals: CDSL's disclosed bills. Estimates ${cdslWTag('Estimate', 'info')}: the published run of ${escHtml(rxDate(S.run.as_of))}; change them with Inputs.${n ? ` ${cdslWTag('Scenario', 'known')} Scenario active: ${n} input${n === 1 ? '' : 's'} changed (this browser tab only). <button type="button" class="cdsl-wlink" data-cdsl="reset">Reset to base</button>` : ''}</p>`;
+    Actuals: CDSL's disclosed bills. Estimates ${cdslWTag('Estimate', 'info')}: the published run of ${escHtml(rxDate(S.run.as_of))}; change them with Inputs.${n ? ` ${cdslWTag('Scenario', 'known')} Scenario active: ${n} input${n === 1 ? '' : 's'} changed, saved in this browser until you change or reset them. <button type="button" class="cdsl-wlink" data-cdsl="reset">Reset to base</button>` : ''}</p>`;
   const top = `<div class="cdsl-wrow">${seg}${intro}${cdslWCtl()}</div>${cdslWAlerts()}`;
   const body = { sum: cdslVAicSummary, drv: cdslVAicDrivers, evd: cdslVAicEvidenceW, app: cdslVAicAppendix }[view]();
   return `<div class="rx cdsl-w cdsl-aic">${top}${body}</div>`;
@@ -1441,7 +1442,7 @@ function cdslWAlerts() {
 }
 function cdslWScenarioNote() {
   const n = cdslVChanges().length;
-  return n ? ` ${cdslWTag('Scenario', 'known')} the open scenario (${n} input${n === 1 ? '' : 's'} changed, kept in this browser tab only) replaces the estimates. <button type="button" class="cdsl-wlink" data-cdsl="reset">Reset to base</button>` : '';
+  return n ? ` ${cdslWTag('Scenario', 'known')} the open scenario (${n} input${n === 1 ? '' : 's'} changed, saved in this browser until you change or reset them) replaces the estimates. <button type="button" class="cdsl-wlink" data-cdsl="reset">Reset to base</button>` : '';
 }
 
 // ── tab 6: Consolidated P&L ──────────────────────────────────────────────────
@@ -1817,14 +1818,16 @@ function cdslVBuildDcf() {
 }
 
 // ── drawer ───────────────────────────────────────────────────────────────────
+// Workbook cost levers that Driver model v2 replaces: hidden under v2, where they would change nothing (AB, 11 Dec 2026)
+const CDSL_V_NOT_V2 = ['employee_growth.H2FY27', 'taper_employee_pp', 'sebi_ipf_ratio'];
 function cdslVField(f) {
-  return `<div class="rx-field cdsl-fld" data-cdsl-fld="${f.key}"><label>${f.label}</label>
+  return `<div class="rx-field cdsl-fld" data-cdsl-fld="${f.key}"${CDSL_V_NOT_V2.includes(f.key) ? ' data-cdsl-notv2' : ''}><label>${f.label}</label>
     <span class="cdsl-inwrap"><input class="rx-in rx-num-in" type="number" inputmode="decimal" step="${f.step}" data-cdsl-lever="${f.key}" aria-label="${escHtml(f.label)}"><span class="brk-val-unit">${f.unit}</span></span></div>`;
 }
 function cdslVDrawerHtml() {
   const grp = g => CDSL_V_FIELDS.filter(f => f.group === g).map(cdslVField).join('');
   const nifty = CDSL_V_EST_Q.map(q => `<label class="cdsl-nq">${cdslVLabel(q).replace(' ', '&nbsp;')}<input class="rx-in rx-num-in" type="number" step="0.1" inputmode="decimal" data-cdsl-nifty="${q}" aria-label="Nifty 500 QoQ, ${cdslVLabel(q)}"></label>`).join('');
-  return `<p class="rx-drawer-note">Changes re-run the model in your browser and show as Scenario on every tab. Nothing is saved to the server.</p>
+  return `<p class="rx-drawer-note">Change any input, then press Apply at the end: the model re-runs in your browser, every tab shows the Scenario, and these inputs stay your default in this browser until you change them again or reset. Closing without Apply discards the changes. Nothing is saved to the server.</p>
     <div class="cdsl-dacts"><button type="button" class="rx-btn" data-cdsl="reset">Reset to base</button></div>
     <div class="rx-drawer-sec"><h3 class="cdsl-h3">AIC · market-holders method</h3>
       <div class="rx-lbl">Nifty 500 QoQ per quarter, %</div><div class="cdsl-nifty">${nifty}</div>
@@ -1835,10 +1838,11 @@ function cdslVDrawerHtml() {
     <div class="rx-drawer-sec"><h3 class="cdsl-h3">Transaction income</h3>${grp('txn')}</div>
     <div class="rx-drawer-sec"><h3 class="cdsl-h3">IPO income</h3>${grp('ipo')}<p class="rx-drawer-note">The quarterly seasonality of IPO counts is not editable here.</p></div>
     <div class="rx-drawer-sec"><h3 class="cdsl-h3">CAS</h3>${grp('cas')}</div>
-    <div class="rx-drawer-sec"><h3 class="cdsl-h3">Cost drivers</h3>${grp('costs')}</div>
+    <div class="rx-drawer-sec"><h3 class="cdsl-h3">Cost drivers</h3>${grp('costs')}<p class="rx-drawer-note" data-cdsl-v2only>Driver model v2: employee cost growth and the SEBI / IPF cost come from the v2 drivers below, so the workbook's employee growth, taper and SEBI / IPF ratio are hidden.</p></div>
     <div class="rx-drawer-sec" data-cdsl-v2sec${cdslVSwitch('costs_mode') === 'v2' ? '' : ' hidden'}><h3 class="cdsl-h3">Driver model v2</h3>${grp('v2')}
-      <p class="rx-drawer-note">Pending AB's approval. Under v2 the employee growth, taper and SEBI / IPF ratio above do not apply; IT and other-admin growth still do. Reset returns to Workbook.</p></div>
-    <div class="rx-drawer-sec"><h3 class="cdsl-h3">Online data and investment income</h3>${grp('pl')}</div>`;
+      <p class="rx-drawer-note">IT and other-admin growth above still apply under v2.</p></div>
+    <div class="rx-drawer-sec"><h3 class="cdsl-h3">Online data and investment income</h3>${grp('pl')}</div>
+    <div class="cdsl-apply"><span class="cdsl-apply-msg" data-cdsl-applymsg aria-live="polite"></span><button type="button" class="rx-btn cdsl-apply-btn" data-cdsl="apply">Apply</button></div>`;
 }
 function cdslVNiftyPreset(kind) {
   const def = CDSL_V.defLevers.nifty_view, out = {};
@@ -1860,38 +1864,67 @@ function cdslVSyncDrawer() {
     if (el !== act) el.value = (nv[q] * 100).toFixed(2);
     el.closest('.cdsl-nq').classList.toggle('cdsl-changed', !cdslVSame(nv[q], dv[q]));
   });
-  const v2sec = body.querySelector('[data-cdsl-v2sec]');
-  if (v2sec) v2sec.hidden = cdslVSwitch('costs_mode') !== 'v2';
+  const v2 = cdslVSwitch('costs_mode') === 'v2', v2sec = body.querySelector('[data-cdsl-v2sec]');
+  if (v2sec) v2sec.hidden = !v2;
+  body.querySelectorAll('[data-cdsl-notv2]').forEach(el => { el.hidden = v2; });
+  body.querySelectorAll('[data-cdsl-v2only]').forEach(el => { el.hidden = !v2; });
+  const msg = body.querySelector('[data-cdsl-applymsg]'), pend = cdslVPending();
+  if (msg) { msg.textContent = pend ? 'Changes not applied yet' : (S.justApplied ? 'Applied and saved as your default' : ''); msg.classList.toggle('pend', pend); }
   const press = (group, val) => { const seg = body.querySelector(`[data-rx-seg="${group}"]`); if (seg) seg.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.value === val))); };
   press('cdslDrSrc', cdslVSwitch('aic_source')); press('cdslDrK', cdslVSwitch('m2_k_choice'));
 }
 function cdslVHas(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+// The drawer edits a draft of the scenario (CDSL_V.scen); CDSL_V.applied is the scenario the model last ran and saved
+function cdslVCopy(o) { return JSON.parse(JSON.stringify(o)); }
+function cdslVPending() { return !!CDSL_V.applied && JSON.stringify(CDSL_V.scen) !== JSON.stringify(CDSL_V.applied); }
+// Read one drawer input into the draft (true if it held a number)
+function cdslVReadInput(el) {
+  const v = parseFloat(el.value);
+  if (!isFinite(v)) return false;
+  if (el.dataset.cdslLever) {
+    const f = CDSL_V_FIELDS.find(x => x.key === el.dataset.cdslLever);   // the field shows the value rounded: as shown = unchanged
+    if (v !== +(cdslVLeverVal(cdslVDraftEff(), f.key) * f.scale).toFixed(f.dp)) cdslVSetLever(f.key, v / f.scale);
+  } else if (el.dataset.cdslNifty) {
+    const cur = Object.assign({}, CDSL_V.scen.levers.nifty_view || CDSL_V.defLevers.nifty_view), q = el.dataset.cdslNifty;
+    if (v !== +(cur[q] * 100).toFixed(2)) { cur[q] = v / 100; cdslVSetLever('nifty_view', cur); }
+  }
+  return true;
+}
+function cdslVDraftEff() {
+  const S = CDSL_V, eff = Object.assign({}, S.defLevers, S.scen.levers);
+  CDSL_V_BLOCK_LEVERS.forEach(k => { eff[k] = Object.assign({}, S.defLevers[k], S.scen.levers[k]); });
+  return eff;
+}
+// Apply: take every input as shown (a field still being typed in included), re-run the model, save as the default
+function cdslVApplyDrawer(body) {
+  body.querySelectorAll('[data-cdsl-lever], [data-cdsl-nifty]').forEach(el => { if (!el.closest('[hidden]')) cdslVReadInput(el); });
+  cdslVApply();
+  CDSL_V.applied = cdslVCopy(CDSL_V.scen); CDSL_V.justApplied = true;
+  cdslVSyncDrawer();
+}
 function cdslVOpenDrawer() {
   if (!CDSL_V.ok) return;
-  const body = openRxDrawer({ title: 'Inputs · scenario', body: cdslVDrawerHtml() });
+  CDSL_V.applied = cdslVCopy(CDSL_V.scen); CDSL_V.justApplied = false;
+  const body = openRxDrawer({ title: 'Inputs · scenario', body: cdslVDrawerHtml(), onClose: () => {
+    if (cdslVPending()) CDSL_V.scen = cdslVCopy(CDSL_V.applied);   // closed without Apply: the draft goes
+    CDSL_V.applied = null;
+  } });
+  const draft = () => { CDSL_V.justApplied = false; cdslVSyncDrawer(); };
   body.addEventListener('change', e => {
     const el = e.target;
-    if (el.dataset.cdslLever) {
-      const f = CDSL_V_FIELDS.find(x => x.key === el.dataset.cdslLever), v = parseFloat(el.value);
-      if (!isFinite(v)) { cdslVSyncDrawer(); return; }
-      cdslVSetLever(f.key, v / f.scale);
-    } else if (el.dataset.cdslNifty) {
-      const v = parseFloat(el.value);
-      if (!isFinite(v)) { cdslVSyncDrawer(); return; }
-      const cur = Object.assign({}, CDSL_V.scen.levers.nifty_view || CDSL_V.defLevers.nifty_view);
-      cur[el.dataset.cdslNifty] = v / 100;
-      cdslVSetLever('nifty_view', cur);
-    } else return;
-    cdslVApply();
+    if (!el.dataset.cdslLever && !el.dataset.cdslNifty) return;
+    cdslVReadInput(el);
+    draft();
   });
   body.addEventListener('click', e => {
     const b = e.target.closest('button');
     if (!b) return;
-    if (b.dataset.cdsl === 'reset') cdslVReset();
-    else if (b.dataset.cdslPreset) { cdslVSetLever('nifty_view', cdslVNiftyPreset(b.dataset.cdslPreset)); cdslVApply(); }
+    if (b.dataset.cdsl === 'apply') cdslVApplyDrawer(body);
+    else if (b.dataset.cdsl === 'reset') { cdslVReset(); CDSL_V.applied = cdslVCopy(CDSL_V.scen); CDSL_V.justApplied = false; cdslVSyncDrawer(); }
+    else if (b.dataset.cdslPreset) { cdslVSetLever('nifty_view', cdslVNiftyPreset(b.dataset.cdslPreset)); draft(); }
   });
-  rxOnSeg(body, 'cdslDrSrc', v => { cdslVSetSwitch('aic_source', v); cdslVApply(); });
-  rxOnSeg(body, 'cdslDrK', v => { cdslVSetSwitch('m2_k_choice', v); cdslVApply(); });
+  rxOnSeg(body, 'cdslDrSrc', v => { cdslVSetSwitch('aic_source', v); draft(); });
+  rxOnSeg(body, 'cdslDrK', v => { cdslVSetSwitch('m2_k_choice', v); draft(); });
   cdslVSyncDrawer();
 }
 
