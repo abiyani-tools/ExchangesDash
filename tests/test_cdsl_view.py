@@ -308,6 +308,7 @@ for (const [k, w] of [['6M', '6M'], ['1Y', '1Y'], ['2Y', '2Y'], ['3Y', '3Y'], ['
 }
 o.custom = T.cdslVValWindow(V.daily, 'custom', '2025-04-01', '2026-12-04').band;
 o.html = T.cdslVBuildVal();
+o.eps30 = T.cdslWCell(50, 'FY30').v;
 o.ps3 = T.cdslVValWindow(V.daily, '3Y', '', '', 'mcap_sales');
 o.ps3py = V.daily.filter(r => r.mcap_sales != null && r.date >= o.ps3.from).map(r => r.mcap_sales);
 T.S.valWin = '1Y'; o.html1y = T.cdslVBuildVal(); T.S.valWin = '3Y';
@@ -330,7 +331,7 @@ process.stdout.write(JSON.stringify(o));
                        "Inputs", "Sources · quarterly PAT, total income and share-count history", "PAT check · Workbook vs driver model v2",
                        "Cross-check against StockScans on 4 Dec 2026: P/E 59.35x (ours 59.4x)", "Q2 FY 2027"):
             self.assertIn(needle, h)
-        for gone in ("Latest close", "Implied price", "Forward P/E", "data-cdsl-w=\"pe", "Discount", "Reset inputs to default"):   # no forward P/E (AB, 6 Dec 2026)
+        for gone in ("Latest close", "Implied price", "Forward P/E", "data-cdsl-w=\"pe", "Reset inputs to default"):
             self.assertNotIn(gone, h)
         # Mcap / TTM total income band over the daily mcap_sales of the window (sample SD)
         import statistics
@@ -340,16 +341,19 @@ process.stdout.write(JSON.stringify(o));
         self.assertAlmostEqual(out["ps3"]["band"]["sd"], statistics.stdev(xs), delta=1e-9)
         self.assertIn(f"{out['ps3']['band']['mean']:.2f}x", h)
         self.assertNotEqual(out["html1y"], h)
-        # target price: P/E band and Mcap / Sales band only, weights 60 / 40, Mean ± 1 SD of the 3Y bands on the latest TTM PAT / total income
+        # target price: P/E band and Mcap / Sales band only, weights 60 / 40, Mean ± 1 SD of the 3Y bands. P/E on FY30E EPS discounted
+        # to FY27 at 18% a year (AB, 11 Dec 2026); Mcap / Sales on the latest TTM total income
         last, b3 = pub["daily"][-1], pub["bands"]["3Y"]
         ps = statistics.mean(xs), statistics.stdev(xs)
-        val = {c: (b3["mean"] + k * b3["sd"]) * last["ttm_pat_cr"] / last["shares_cr"] for c, k in (("bear", -1), ("base", 0), ("bull", 1))}
+        self.assertGreater(out["eps30"], 0)
+        val = {c: (b3["mean"] + k * b3["sd"]) * out["eps30"] / 1.18 ** 3 for c, k in (("bear", -1), ("base", 0), ("bull", 1))}
         vps = {c: (ps[0] + k * ps[1]) * last["ttm_sales_cr"] / last["shares_cr"] for c, k in (("bear", -1), ("base", 0), ("bull", 1))}
         tp = h[h.index("Target price"):]
         for c in ("bear", "base", "bull"):
             for v in (val[c], vps[c], 0.6 * val[c] + 0.4 * vps[c]):
                 self.assertIn(f">{round(v):,}<", tp)
         self.assertIn("P/E 60% · Mcap / Sales 40%", tp)
+        self.assertIn("discounted to FY27 at 18% a year for 3 years", tp)
         self.assertEqual(tp.count('data-cdsl-w="w:'), 2)
         self.assertNotIn("[SOURCE NEEDED", h)
         self.assertNotIn("undefined", h)

@@ -1451,7 +1451,8 @@ function cdslVDrawPl() {}
 // ── tab 7: Valuation ─────────────────────────────────────────────────────────
 // Daily TTM P/E and Mcap / TTM total income from the engine's valuation.json (NSE CM bhavcopy close × shares in force ÷ TTM PAT or
 // TTM total income). Bands: mean ± 1 and ± 2 sample SD (STDEV.S; cdslMBands in 35-cdsl-model.js) over the period picked, ending at
-// the latest date. The target price weighs the two bands (TargetPrice.tsx); no forward P/E (AB, 6 Dec 2026).
+// the latest date. The target price weighs the two bands (TargetPrice.tsx). P/E: the band multiple × FY30E consolidated EPS, discounted
+// to FY27 at 18% a year (AB, 11 Dec 2026); Mcap / Sales stays on the latest TTM total income.
 const CDSL_V_WIN_MONTHS = { '3M': 3, '6M': 6, '1Y': 12, '2Y': 24, '3Y': 36 };
 const CDSL_W_PERIODS = [['3M', '3M'], ['6M', '6M'], ['1Y', '1Y'], ['2Y', '2Y'], ['3Y', '3Y']];
 function cdslVAddMonths(iso, n) {
@@ -1502,14 +1503,17 @@ function cdslWLevels(b, fmt, w) {
 }
 function cdslWNotes(html) { return `<details class="cdsl-notes"><summary class="label-cond"><span class="arr">▸</span> <span class="sh">Show notes</span><span class="hi">Hide notes</span></summary><p>${html}</p></details>`; }
 
-// Target price (TargetPrice.tsx): methods P/E band and Mcap / Sales band only. Each case = (mean + k × SD) × denominator ÷ shares
+// Target price (TargetPrice.tsx): methods P/E band and Mcap / Sales band only. Each case = (mean + k × SD) × denominator ÷ shares ÷ disc.
+// P/E: denominator = FY30E EPS, shares 1, disc = 1.18^3 (FY30 back to FY27; AB, 11 Dec 2026). Mcap / Sales: TTM total income ÷ shares.
 const CDSL_W_TP_DEF = { pe: 60, ps: 40 };
+const CDSL_W_PE_FY = 'FY30', CDSL_W_PE_TO = 'FY27', CDSL_W_PE_RATE = 0.18;
+const CDSL_W_PE_YRS = cdslVYearNum(CDSL_W_PE_FY) - cdslVYearNum(CDSL_W_PE_TO);
 const CDSL_W_BASES = [-2, -1.5, -1, -0.5, 0, 0.5, 1, 1.5, 2], CDSL_W_SPREADS = [0.5, 1, 1.5, 2];
 function cdslWKTxt(k) { return k === 0 ? 'Mean' : `${k > 0 ? '+' : CDSL_W_MINUS}${Math.abs(k)} SD`; }
 function cdslWKs(lv) { return { bear: lv.base - lv.spread, base: lv.base, bull: lv.base + lv.spread }; }
 function cdslWLvTxt(lv) { const k = cdslWKs(lv); return [k.bear, k.base, k.bull].map(cdslWKTxt).join(' / '); }
 // Pure: ₹ / share of a band at k SDs; null when the multiple or shares are not positive
-function cdslWBandValue(b, k) { const m = b.mean + k * b.sd; return m > 0 && b.shares > 0 ? m * b.denom / b.shares : null; }
+function cdslWBandValue(b, k) { const m = b.mean + k * b.sd; return m > 0 && b.shares > 0 && cdslWOk(b.denom) ? m * b.denom / b.shares / (b.disc || 1) : null; }
 // Pure: Σ w v ÷ Σ w over methods with a weight > 0; null if any of those has no value
 function cdslWWeighted(items) {
   const on = items.filter(i => i.w > 0), tw = on.reduce((a, i) => a + i.w, 0);
@@ -1527,16 +1531,17 @@ function cdslWSdLevels() {
 }
 function cdslWTargetPrice(pe, ps) {
   const S = CDSL_V, last = cdslWLast(), price = last.close, w = cdslWWeights(), lv = cdslWSdLevels(), per = S.valWin;
-  const band = (wb, denom) => wb.band ? { mean: wb.band.mean, sd: wb.band.sd, denom, shares: last.shares_cr } : null;
+  const band = (wb, denom, shares = last.shares_cr, disc = 1) => wb.band ? { mean: wb.band.mean, sd: wb.band.sd, denom, shares, disc } : null;
+  const eps = cdslWCell(50, CDSL_W_PE_FY), disc = Math.pow(1 + CDSL_W_PE_RATE, CDSL_W_PE_YRS), dTxt = `${cdslWPct(CDSL_W_PE_RATE, 0)} a year for ${CDSL_W_PE_YRS} years (${CDSL_W_PE_FY}E → ${CDSL_W_PE_TO}), ÷ ${disc.toFixed(4)}`;
   const methods = [
-    { key: 'pe', label: 'P/E', b: band(pe, last.ttm_pat_cr), what: `Latest TTM PAT ₹${cdslWCr(last.ttm_pat_cr, 0)} Cr (${(last.ttm_quarters || []).map(cdslWQLabel).join(' + ')}; CDSL Reg 33 results) — the trailing P/E chart` },
+    { key: 'pe', label: 'P/E', b: band(pe, eps.v, 1, disc), per: 'share', what: `${CDSL_W_PE_FY}E consolidated EPS ₹${cdslWCr(eps.v, 2)} (${eps.src})`, tail: ` discounted at ${dTxt}` },
     { key: 'ps', label: 'Mcap / Sales', b: band(ps, last.ttm_sales_cr), what: `Latest TTM total income ₹${cdslWCr(last.ttm_sales_cr, 0)} Cr (same four quarters) — the Mcap / TTM total income chart` },
   ];
   const rows = methods.map(m => {
     if (!m.b) return { key: m.key, label: m.label, sub: '—', note: `${m.label}: fewer than two days in the ${per} window`, values: null };
     const k = cdslWKs(lv[m.key]), ms = ['bear', 'base', 'bull'].map(c => m.b.mean + k[c] * m.b.sd);
     return { key: m.key, label: m.label, sub: `${cdslWLvTxt(lv[m.key])} · ${ms.map(v => v.toFixed(v >= 10 ? 1 : 2)).join(' / ')}x`,
-      note: `${m.what} × ${ms.map(v => cdslWX(v, 2)).join(' / ')} (${cdslWLvTxt(lv[m.key])} of the ${per} band: mean ${cdslWX(m.b.mean, 2)}, SD ${cdslWX(m.b.sd, 2)}) ÷ ${m.b.shares.toFixed(2)} Cr shares in force`,
+      note: `${m.what} × ${ms.map(v => cdslWX(v, 2)).join(' / ')} (${cdslWLvTxt(lv[m.key])} of the ${per} band: mean ${cdslWX(m.b.mean, 2)}, SD ${cdslWX(m.b.sd, 2)})${m.per === 'share' ? '' : ` ÷ ${m.b.shares.toFixed(2)} Cr shares in force`}${m.tail || ''}`,
       values: { bear: cdslWBandValue(m.b, k.bear), base: cdslWBandValue(m.b, k.base), bull: cdslWBandValue(m.b, k.bull) } };
   });
   const avg = {};
@@ -1569,7 +1574,7 @@ function cdslWTargetPrice(pe, ps) {
     <p class="rowb mut">Weights and SD levels stay in this browser (no server-side default).</p></div></div>`;
   return `<div class="cdsl-tp"><div class="cdsl-bar"><span>Target price</span><span class="cdsl-bar-sub">₹ per share · vs CMP ₹${cdslWCr(price, 2)} (NSE close ${escHtml(cdslWDLong(last.date))})</span></div>
     <div class="cdsl-tp-g">${left}${right}</div>
-    ${cdslWFoot(`${cdslWTag('Derived', 'accent')} ${cdslWTag('Not a recommendation')} P/E and Mcap / Sales use the SD levels set for each in Settings (shown under each method; standard Mean ± 1 SD) over the ${per} window, on the latest TTM PAT and TTM total income (no forecast). Hover ⓘ for each method's arithmetic and sources. Upside is each value vs CMP ₹${cdslWCr(price, 2)}.`)}</div>`;
+    ${cdslWFoot(`${cdslWTag('Derived', 'accent')} ${cdslWTag('Not a recommendation')} P/E and Mcap / Sales use the SD levels set for each in Settings (shown under each method; standard Mean ± 1 SD) over the ${per} window. P/E: band multiple × ${CDSL_W_PE_FY}E consolidated EPS ₹${cdslWCr(eps.v, 2)}${CDSL_V.sc ? ' (open scenario)' : ''}, discounted to ${CDSL_W_PE_TO} at ${dTxt}. Mcap / Sales: band multiple × latest TTM total income ÷ shares (no forecast). Hover ⓘ for each method's arithmetic and sources. Upside is each value vs CMP ₹${cdslWCr(price, 2)}.`)}</div>`;
 }
 function cdslWQLabel(q) { return String(q).replace(/^(Q\d) FY 20(\d\d)$/, '$1 FY$2'); }
 // 360 ONE-style Inputs table and the collapsed sources
