@@ -53,7 +53,7 @@ def lines_of(run):
 
 def wb_ref():
     """'Cost mode: Workbook' on the published base = workbook costs + the other published switches (ipo_runrate, AB 9 Dec;
-    share_decay, AB 11 Dec 2026): the engine's run of it, from the vectors fixture (wb_costs_published.rows), keyed like
+    share_decay and residual_growth, AB 11 Dec 2026): the engine's run of it, from the vectors fixture (wb_costs_published.rows), keyed like
     lines_of."""
     from pathlib import Path as _P
     rows = json.loads((_P(__file__).parent / "fixtures" / "cdsl_model_vectors.json").read_text())["wb_costs_published"]["rows"]
@@ -130,14 +130,14 @@ process.stdout.write(JSON.stringify({ wb: rows.map(r => ['FY27', 'FY28', 'FY29',
                 self.assertAlmostEqual(out["wb"][i][k], wbr[k_], delta=0.01, msg=f"wb {row} {f}")
                 self.assertAlmostEqual(out["v2"][i][k], pub[k_], delta=0.01, msg=f"v2 {row} {f}")
         r1 = lambda xs: [round(x, 1) for x in xs]
-        # with ipo_runrate (AB, 9 Dec) + share_decay (AB, 11 Dec 2026); before both: wb costs 756.5/887.7/1027.9/1171.0,
+        # with ipo_runrate (AB, 9 Dec) + share_decay and residual_growth (AB, 11 Dec 2026); before both: wb costs 756.5/887.7/1027.9/1171.0,
         # v2 PAT 567.8/612.3/714.0/892.5
-        self.assertEqual(r1(out["wb"][4]), [754.8, 884.0, 1021.7, 1160.7])      # total costs, Workbook
-        self.assertEqual(r1(out["v2"][4]), [744.8, 884.4, 1038.6, 1212.0])      # published v2, KYC 17.5%
-        self.assertEqual(r1(out["wb"][7]), [538.0, 562.5, 641.1, 788.7])        # PAT
-        self.assertEqual(r1(out["v2"][7]), [545.6, 563.0, 629.9, 752.3])
-        self.assertEqual([round(x, 2) for x in out["wb"][8]], [25.74, 26.92, 30.67, 37.74])   # EPS
-        self.assertEqual([round(x, 2) for x in out["v2"][8]], [26.10, 26.94, 30.14, 36.00])
+        self.assertEqual(r1(out["wb"][4]), [754.8, 884.4, 1022.7, 1162.3])      # total costs, Workbook
+        self.assertEqual(r1(out["v2"][4]), [744.8, 885.5, 1041.0, 1215.8])      # published v2, KYC 17.5%
+        self.assertEqual(r1(out["wb"][7]), [538.0, 568.9, 654.6, 810.2])        # PAT
+        self.assertEqual(r1(out["v2"][7]), [545.6, 568.8, 642.4, 772.1])
+        self.assertEqual([round(x, 2) for x in out["wb"][8]], [25.74, 27.22, 31.32, 38.77])   # EPS
+        self.assertEqual([round(x, 2) for x in out["v2"][8]], [26.10, 27.22, 30.73, 36.94])
 
 
 @unittest.skipUnless((RUN / "model_lines.json").is_file(), "published CDSL run not on this machine")
