@@ -1088,3 +1088,20 @@ function cdslMImpliedPrices(band, eps) {
   for (const k of ['minus2', 'minus1', 'mean', 'plus1', 'plus2']) out[k] = cdslMImpliedPrice(band[k], eps);
   return out;
 }
+// DCF tab (35-cdsl.js): two-stage earnings DCF per share. eps0 = the base year's EPS (year 0); years 1-5 grow at g1, years 6-10 at
+// g2; the terminal value at year 10 is Gordon growth on year 11's EPS, EPS10 x (1 + tg) / (k - tg). Every year is discounted by
+// (1 + k)^t to year 0. Returns null when k <= tg or an input is not a finite number (eps0 must be > 0).
+function cdslMDcf(eps0, g1, g2, tg, k) {
+  const ok = v => typeof v === 'number' && isFinite(v);
+  if (![eps0, g1, g2, tg, k].every(ok) || eps0 <= 0 || k <= tg || k <= -1) return null;
+  const years = [];
+  let eps = eps0, pvSum = 0;
+  for (let t = 1; t <= 10; t++) {
+    eps *= 1 + (t <= 5 ? g1 : g2);
+    const df = 1 / Math.pow(1 + k, t), pv = eps * df;
+    pvSum += pv;
+    years.push({ t, eps, df, pv });
+  }
+  const tv = eps * (1 + tg) / (k - tg), pvTv = tv * years[9].df, value = pvSum + pvTv;
+  return { years, pvSum, tv, pvTv, value, tvShare: pvTv / value, pe0: value / eps0, pe1: value / years[0].eps };
+}

@@ -30,7 +30,7 @@ g.rxKpis = a => a.join(''); g.rxChip = t => `[${t}]`; g.rxSeg = () => '<seg>'; g
 g.rxHow = (s, h) => h; g.rxLegend = () => ''; g.rxCanvas = () => ''; g.rxSignedPct = v => (v >= 0 ? '+' : '-') + (Math.abs(v) * 100).toFixed(1);
 g.RX = new Proxy({}, { get: () => '#000' });
 const src = ['35-cdsl-model.js', '35-cdsl.js'].map(f => fs.readFileSync(DASH + '/js/' + f, 'utf8')).join('\\n');
-(0, eval)(src + '\\n;globalThis.T = { cdslVLoad, cdslVM1, cdslVG, cdslVChanges, cdslVSetLever, cdslVNiftyPreset, cdslVScenarioRun, cdslVBuildAic, cdslVBuildTxn, cdslVBuildIpo, cdslVBuildCas, cdslVBuildCosts, cdslVBuildPl, cdslVBuildVal, cdslVValWindow, cdslVPlCsv, cdslVLeverVal, cdslWCagr, cdslWGrowth, cdslWBandValue, cdslWOnInput, cdslWPeRate, cdslWWeighted, cdslWSgn, cdslWCr, cdslWCell, cdslWQShift, cdslVBuildCas, cdslWShareHistory, cdslVCasFy, cdslVRegHistory, cdslVRegWindow, cdslVAicRegCtl, CDSL_V_REG_WINS, cdslVRegAic, CDSL_V_FIELDS, cdslVSetBlock: cdslVSetLever, CDSL_V_FIELDS, cdslVReset, cdslVSetSwitch, cdslVWbRun, cdslVV2Bridge, cdslVEff, get S() { return CDSL_V; } };');
+(0, eval)(src + '\\n;globalThis.T = { cdslVLoad, cdslVM1, cdslVG, cdslVChanges, cdslVSetLever, cdslVNiftyPreset, cdslVScenarioRun, cdslVBuildAic, cdslVBuildTxn, cdslVBuildIpo, cdslVBuildCas, cdslVBuildCosts, cdslVBuildPl, cdslVBuildVal, cdslVBuildDcf, cdslDRun, cdslDOnInput, cdslDInputs, cdslMDcf, cdslVValWindow, cdslVPlCsv, cdslVLeverVal, cdslWCagr, cdslWGrowth, cdslWBandValue, cdslWOnInput, cdslWPeRate, cdslWWeighted, cdslWSgn, cdslWCr, cdslWCell, cdslWQShift, cdslVBuildCas, cdslWShareHistory, cdslVCasFy, cdslVRegHistory, cdslVRegWindow, cdslVAicRegCtl, CDSL_V_REG_WINS, cdslVRegAic, CDSL_V_FIELDS, cdslVSetBlock: cdslVSetLever, CDSL_V_FIELDS, cdslVReset, cdslVSetSwitch, cdslVWbRun, cdslVV2Bridge, cdslVEff, get S() { return CDSL_V; } };');
 global.fetch = async url => ({ ok: true, json: async () => { const v = /view=(\\w+)/.exec(url)[1]; return v === 'valuation' && g.VAL_EMPTY ? {} : rd({ lines: 'model_lines.json', evidence: 'evidence.json', inputs: 'inputs.json', run: 'run.json', valuation: 'valuation.json' }[v]); } });
 %s
 """
@@ -390,6 +390,41 @@ process.stdout.write(JSON.stringify(o));
         self.assertIn("discounted to FY27 at 12% a year for 3 years", h12)
         tp = h12[h12.index("Target price"):]
         self.assertIn(f">{round(b3['mean'] * out['eps'] / 1.12 ** 3):,}<", tp)
+
+    def test_dcf_tab(self):
+        # DCF tab (AB, 11 Dec 2026): Bear / Base / Bull growth for years 1-5 and 6-10, shared terminal growth and cost of capital, implied P/Es
+        out = node("""
+const mem = {}; g.localStorage = { getItem: k => k in mem ? mem[k] : null, setItem: (k, v) => { mem[k] = String(v); }, removeItem: k => { delete mem[k]; } };
+await T.cdslVLoad();
+const o = { eps0: T.cdslWCell(50, 'FY27').v, h: T.cdslVBuildDcf(), R: T.cdslDRun() };
+o.handled = T.cdslDOnInput({ dataset: { cdslD: 'base:g1' }, value: '20' }); o.R20 = T.cdslDRun(); o.h20 = T.cdslVBuildDcf();
+T.cdslDOnInput({ dataset: { cdslD: 'base:g1' }, value: '15' }); o.cleared = mem['cdsl-dcf-v1'] === undefined;
+T.cdslDOnInput({ dataset: { cdslD: 'k' }, value: '5' }); o.Rbad = T.cdslDRun(); o.hbad = T.cdslVBuildDcf();
+o.notMine = T.cdslDOnInput({ dataset: { cdslW: 'disc:pe' }, value: '12' });
+process.stdout.write(JSON.stringify(o));
+""")
+        def dcf(e0, g1, g2, tg, k):   # independent restatement of the two-stage earnings DCF
+            pv, eps = 0.0, e0
+            for t in range(1, 11):
+                eps *= 1 + (g1 if t <= 5 else g2)
+                pv += eps / (1 + k) ** t
+            return pv + eps * (1 + tg) / (k - tg) / (1 + k) ** 10
+        e0, R = out["eps0"], out["R"]
+        for c, (g1, g2) in {"bear": (0.10, 0.08), "base": (0.15, 0.12), "bull": (0.20, 0.15)}.items():
+            v = dcf(e0, g1, g2, 0.06, 0.12)
+            self.assertAlmostEqual(R["cases"][c]["r"]["value"], v, places=6)
+            self.assertAlmostEqual(R["cases"][c]["r"]["pe0"], v / e0, places=9)
+            self.assertAlmostEqual(R["cases"][c]["r"]["pe1"], v / (e0 * (1 + g1)), places=9)
+            self.assertIn(f">{R['cases'][c]['r']['pe0']:.1f}x<", out["h"])
+        self.assertAlmostEqual(out["R20"]["cases"]["base"]["r"]["value"], dcf(e0, 0.20, 0.12, 0.06, 0.12), places=6)
+        self.assertAlmostEqual(out["R20"]["cases"]["bear"]["r"]["value"], R["cases"]["bear"]["r"]["value"], places=9)   # one case only
+        self.assertTrue(out["handled"]); self.assertFalse(out["notMine"]); self.assertTrue(out["cleared"])
+        self.assertIn('data-cdsl-d="base:g1" value="20"', out["h20"]); self.assertIn('data-cdsl="dcf-reset">', out["h20"])
+        self.assertIn('data-cdsl="dcf-reset" disabled', out["h"])
+        self.assertTrue(all(out["Rbad"]["cases"][c]["r"] is None for c in ("bear", "base", "bull")))   # k <= terminal growth
+        self.assertIn("must exceed terminal growth", out["hbad"])
+        for h in (out["h"], out["h20"], out["hbad"]):
+            self.assertNotIn("undefined", h); self.assertNotIn("NaN", h)
 
     def test_empty_valuation_keeps_source_needed(self):
         out = node("""
