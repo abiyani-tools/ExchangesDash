@@ -156,7 +156,8 @@ function cdslVRestore() {
   try {
     const saved = cdslWStoreGet(CDSL_V_STORE) || JSON.parse(sessionStorage.getItem(CDSL_V_STORE) || 'null');
     if (saved && saved.levers && saved.switches && !(saved.switches.costs_mode === 'v2' && !CDSL_V.v2ev)) {
-      Object.keys(saved.levers).forEach(k => { if (!cdslVHas(CDSL_V.defLevers, k)) delete saved.levers[k]; });   // a lever the run no longer has
+      Object.keys(saved.levers).forEach(k => { if (!cdslVHas(CDSL_V.defLevers, k) || !CDSL_V_DRAWER_BASE.includes(k)) delete saved.levers[k]; });   // only what the drawer can show
+      Object.keys(saved.switches).forEach(k => { if (k !== 'costs_mode') delete saved.switches[k]; });
       Object.keys(saved.switches).forEach(k => { if (saved.switches[k] === CDSL_V.baseSwitches[k]) delete saved.switches[k]; });   // a switch equal to the base is no change
       CDSL_V.scen = saved; cdslVScenarioRun();
     }
@@ -609,7 +610,7 @@ function cdslVAicSens() {
   return `<div class="cdsl-scroll"><table class="cdsl-wt"><thead><tr><th class="th l stick">Nifty 500 view</th>${kg.map(([g, l]) => `<th class="th">${l} (${cdslWPct(g, 1)})</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></div>`;
 }
 function cdslVAicDrivers() {
-  return cdslWSection('Inputs behind the projection', 'change them with Inputs (top right); every tab then shows the scenario', cdslVAicLevers())
+  return cdslWSection('Inputs behind the projection', 'the Nifty 500 view can be changed with Inputs (top right); the rest are the published run', cdslVAicLevers())
     + cdslWSection('Sensitivity: FY29E / FY30E AIC, ₹ Cr', 'published inputs, one change at a time · bold = published', cdslVAicSens()
       + cdslWFoot('The FY28 bill is set by FY27 holders, already half reported, so it barely moves; the Nifty view and k matter from the FY29 bill. Each cell re-runs the engine mirror with that Nifty view and k growth.'))
     + cdslWSection('Nifty 500 → market holders, by quarter', 'dashed from Q3 FY27: the view, not reported', `<div class="cdsl-scroll pad">${rxCanvas('cdsl-cv-aic-chainq')}${rxLegend([{ label: 'Nifty 500 (left)', color: RX.grey, kind: 'line' }, { label: 'Market holders, Cr (right)', color: RX.model, kind: 'line' }].concat(CDSL_V.sc ? [{ label: 'Scenario', color: RX.rev, kind: 'line' }] : []))}</div>` + cdslWFoot(cdslVFoot([11, 13])));
@@ -699,7 +700,7 @@ function cdslVBuildAic() {
   const S = CDSL_V, view = S.aicView || 'sum', n = cdslVChanges().length;
   const seg = cdslWSeg('cdslAicView', CDSL_V_AIC_VIEWS, view, 'AIC views');
   const intro = `<p class="cdsl-intro">Annual issuer charges: ₹ ${fmtNum(S.defLevers.tariff, 0)} a year on every folio CDSL holds, billed each April on the previous year's average.
-    Actuals: CDSL's disclosed bills. Estimates ${cdslWTag('Estimate', 'info')}: the published run of ${escHtml(rxDate(S.run.as_of))}; change them with Inputs.${n ? ` ${cdslWTag('Scenario', 'known')} Scenario active: ${n} input${n === 1 ? '' : 's'} changed, saved in this browser until you change or reset them. <button type="button" class="cdsl-wlink" data-cdsl="reset">Reset to base</button>` : ''}</p>`;
+    Actuals: CDSL's disclosed bills. Estimates ${cdslWTag('Estimate', 'info')}: the published run of ${escHtml(rxDate(S.run.as_of))}; change the Nifty 500 view with Inputs.${n ? ` ${cdslWTag('Scenario', 'known')} Scenario active: ${n} input${n === 1 ? '' : 's'} changed, saved in this browser until you change or reset them. <button type="button" class="cdsl-wlink" data-cdsl="reset">Reset to base</button>` : ''}</p>`;
   const top = `<div class="cdsl-wrow">${seg}${intro}${cdslWCtl()}</div>${cdslWAlerts()}`;
   const body = { sum: cdslVAicSummary, drv: cdslVAicDrivers, evd: cdslVAicEvidenceW, app: cdslVAicAppendix }[view]();
   return `<div class="rx cdsl-w cdsl-aic">${top}${body}</div>`;
@@ -1451,7 +1452,7 @@ function cdslVBuildPl() {
   const seg = cdslWSeg('cdslPlView', [['a', 'Annual'], ['q', 'Quarterly']], view, 'P&L periods');
   const csv = '<button type="button" class="cdsl-wbtn plain" data-cdsl="csv">Download CSV</button>';
   const intro = `<p class="cdsl-intro">Actuals: CDSL filed results (FY23 on; the published run from FY25) and the StockScans data vendor for FY19–FY22 totals.
-    Estimates ${cdslWTag('Estimate', 'info')}: the published run of ${escHtml(rxDate(S.run.as_of))} (${escHtml(cdslVRunLabel())}); change them with Inputs.${cdslWScenarioNote()}</p>`;
+    Estimates ${cdslWTag('Estimate', 'info')}: the published run of ${escHtml(rxDate(S.run.as_of))} (${escHtml(cdslVRunLabel())}); change the Nifty 500 view or cost growth with Inputs.${cdslWScenarioNote()}</p>`;
   const top = `<div class="cdsl-wrow">${seg}${intro}${cdslWCtl(csv)}</div>${cdslWAlerts()}`;
   const ver = `engine ${escHtml(S.run.engine_version)}`;
   const card = q
@@ -1821,27 +1822,24 @@ function cdslVBuildDcf() {
 // Workbook cost levers that Driver model v2 replaces: hidden under v2, where they would change nothing (AB, 11 Dec 2026)
 const CDSL_V_NOT_V2 = ['employee_growth.H2FY27', 'taper_employee_pp', 'sebi_ipf_ratio'];
 function cdslVField(f) {
-  return `<div class="rx-field cdsl-fld" data-cdsl-fld="${f.key}"${CDSL_V_NOT_V2.includes(f.key) ? ' data-cdsl-notv2' : ''}><label>${f.label}</label>
+  return `<div class="rx-field cdsl-fld" data-cdsl-fld="${f.key}"${CDSL_V_NOT_V2.includes(f.key) ? ' data-cdsl-notv2' : f.group === 'v2' ? ' data-cdsl-v2fld' : ''}><label>${f.label}</label>
     <span class="cdsl-inwrap"><input class="rx-in rx-num-in" type="number" inputmode="decimal" step="${f.step}" data-cdsl-lever="${f.key}" aria-label="${escHtml(f.label)}"><span class="brk-val-unit">${f.unit}</span></span></div>`;
 }
+// The Inputs drawer holds only the Nifty 500 view and the cost growth rates to FY30 (AB, 11 Dec 2026); every other
+// lever stays at the published run. Under v2, D1 replaces the workbook's employee growth and taper (and the reverse)
+const CDSL_V_DRAWER_COSTS = ['v2_g_employee', 'employee_growth.H2FY27', 'taper_employee_pp', 'it_growth.H2FY27', 'taper_it_pp', 'admin_growth.H2FY27'];
+const CDSL_V_DRAWER_BASE = ['nifty_view', ...new Set(CDSL_V_DRAWER_COSTS.map(k => k.split('.')[0]))];
 function cdslVDrawerHtml() {
-  const grp = g => CDSL_V_FIELDS.filter(f => f.group === g).map(cdslVField).join('');
+  const costs = CDSL_V_DRAWER_COSTS.map(k => cdslVField(CDSL_V_FIELDS.find(f => f.key === k))).join('');
   const nifty = CDSL_V_EST_Q.map(q => `<label class="cdsl-nq">${cdslVLabel(q).replace(' ', '&nbsp;')}<input class="rx-in rx-num-in" type="number" step="0.1" inputmode="decimal" data-cdsl-nifty="${q}" aria-label="Nifty 500 QoQ, ${cdslVLabel(q)}"></label>`).join('');
-  return `<p class="rx-drawer-note">Change any input, then press Apply at the end: the model re-runs in your browser, every tab shows the Scenario, and these inputs stay your default in this browser until you change them again or reset. Closing without Apply discards the changes. Nothing is saved to the server.</p>
+  return `<p class="rx-drawer-note">Change the Nifty 500 view or the cost growth, then press Apply at the end: the model re-runs in your browser, every tab shows the Scenario, and these inputs stay your default in this browser until you change them again or reset. Closing without Apply discards the changes. Nothing is saved to the server. All other inputs stay at the published run.</p>
     <div class="cdsl-dacts"><button type="button" class="rx-btn" data-cdsl="reset">Reset to base</button></div>
-    <div class="rx-drawer-sec"><h3 class="cdsl-h3">AIC · market-holders method</h3>
+    <div class="rx-drawer-sec"><h3 class="cdsl-h3">Nifty 500 view</h3>
       <div class="rx-lbl">Nifty 500 QoQ per quarter, %</div><div class="cdsl-nifty">${nifty}</div>
-      <div class="cdsl-presets">${CDSL_V_NIFTY_PRESETS.map(([k, l]) => `<button type="button" class="rx-btn" data-cdsl-preset="${k}">${l}</button>`).join('')}</div>${grp('m1')}</div>
-    <div class="rx-drawer-sec"><h3 class="cdsl-h3">AIC · BO-accounts method and the P&L</h3>
-      <div class="rx-lbl">AIC used in the P&L</div>${rxSeg('cdslDrSrc', CDSL_V_AIC_SOURCES, 'm1', 'AIC used in the P&L')}
-      <div class="rx-lbl">Folios per account</div>${rxSeg('cdslDrK', CDSL_V_K_CHOICES, 'last', 'Folios per account choice')}${grp('m2')}</div>
-    <div class="rx-drawer-sec"><h3 class="cdsl-h3">Transaction income</h3>${grp('txn')}</div>
-    <div class="rx-drawer-sec"><h3 class="cdsl-h3">IPO income</h3>${grp('ipo')}<p class="rx-drawer-note">The quarterly seasonality of IPO counts is not editable here.</p></div>
-    <div class="rx-drawer-sec"><h3 class="cdsl-h3">CAS</h3>${grp('cas')}</div>
-    <div class="rx-drawer-sec"><h3 class="cdsl-h3">Cost drivers</h3>${grp('costs')}<p class="rx-drawer-note" data-cdsl-v2only>Driver model v2: employee cost growth and the SEBI / IPF cost come from the v2 drivers below, so the workbook's employee growth, taper and SEBI / IPF ratio are hidden.</p></div>
-    <div class="rx-drawer-sec" data-cdsl-v2sec${cdslVSwitch('costs_mode') === 'v2' ? '' : ' hidden'}><h3 class="cdsl-h3">Driver model v2</h3>${grp('v2')}
-      <p class="rx-drawer-note">IT and other-admin growth above still apply under v2.</p></div>
-    <div class="rx-drawer-sec"><h3 class="cdsl-h3">Online data and investment income</h3>${grp('pl')}</div>
+      <div class="cdsl-presets">${CDSL_V_NIFTY_PRESETS.map(([k, l]) => `<button type="button" class="rx-btn" data-cdsl-preset="${k}">${l}</button>`).join('')}</div></div>
+    <div class="rx-drawer-sec"><h3 class="cdsl-h3">Cost drivers: growth to FY30</h3>${costs}
+      <p class="rx-drawer-note">Cost mode (top of the page) picks the employee input: Driver model v2 uses employee growth a year (D1); Workbook uses employee growth and its taper.</p>
+      <p class="rx-drawer-note" data-cdsl-v2only>Driver model v2: other admin growth grows only the fixed overhead in other admin. The rest of that line (KYC, e-voting and e-CAS costs, SMS, e-sign, CSR, depreciation, bad debt) moves with the business, so other admin still rises with growth at 0%. In Workbook mode the whole line follows the growth input.</p></div>
     <div class="cdsl-apply"><span class="cdsl-apply-msg" data-cdsl-applymsg aria-live="polite"></span><button type="button" class="rx-btn cdsl-apply-btn" data-cdsl="apply">Apply</button></div>`;
 }
 function cdslVNiftyPreset(kind) {
@@ -1864,14 +1862,11 @@ function cdslVSyncDrawer() {
     if (el !== act) el.value = (nv[q] * 100).toFixed(2);
     el.closest('.cdsl-nq').classList.toggle('cdsl-changed', !cdslVSame(nv[q], dv[q]));
   });
-  const v2 = cdslVSwitch('costs_mode') === 'v2', v2sec = body.querySelector('[data-cdsl-v2sec]');
-  if (v2sec) v2sec.hidden = !v2;
+  const v2 = cdslVSwitch('costs_mode') === 'v2';
   body.querySelectorAll('[data-cdsl-notv2]').forEach(el => { el.hidden = v2; });
-  body.querySelectorAll('[data-cdsl-v2only]').forEach(el => { el.hidden = !v2; });
+  body.querySelectorAll('[data-cdsl-v2fld], [data-cdsl-v2only]').forEach(el => { el.hidden = !v2; });
   const msg = body.querySelector('[data-cdsl-applymsg]'), pend = cdslVPending();
   if (msg) { msg.textContent = pend ? 'Changes not applied yet' : (S.justApplied ? 'Applied and saved as your default' : ''); msg.classList.toggle('pend', pend); }
-  const press = (group, val) => { const seg = body.querySelector(`[data-rx-seg="${group}"]`); if (seg) seg.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.value === val))); };
-  press('cdslDrSrc', cdslVSwitch('aic_source')); press('cdslDrK', cdslVSwitch('m2_k_choice'));
 }
 function cdslVHas(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
 // The drawer edits a draft of the scenario (CDSL_V.scen); CDSL_V.applied is the scenario the model last ran and saved
@@ -1923,8 +1918,6 @@ function cdslVOpenDrawer() {
     else if (b.dataset.cdsl === 'reset') { cdslVReset(); CDSL_V.applied = cdslVCopy(CDSL_V.scen); CDSL_V.justApplied = false; cdslVSyncDrawer(); }
     else if (b.dataset.cdslPreset) { cdslVSetLever('nifty_view', cdslVNiftyPreset(b.dataset.cdslPreset)); draft(); }
   });
-  rxOnSeg(body, 'cdslDrSrc', v => { cdslVSetSwitch('aic_source', v); draft(); });
-  rxOnSeg(body, 'cdslDrK', v => { cdslVSetSwitch('m2_k_choice', v); draft(); });
   cdslVSyncDrawer();
 }
 

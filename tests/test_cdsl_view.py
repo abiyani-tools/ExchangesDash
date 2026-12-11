@@ -30,7 +30,7 @@ g.rxKpis = a => a.join(''); g.rxChip = t => `[${t}]`; g.rxSeg = () => '<seg>'; g
 g.rxHow = (s, h) => h; g.rxLegend = () => ''; g.rxCanvas = () => ''; g.rxSignedPct = v => (v >= 0 ? '+' : '-') + (Math.abs(v) * 100).toFixed(1);
 g.RX = new Proxy({}, { get: () => '#000' });
 const src = ['35-cdsl-model.js', '35-cdsl.js'].map(f => fs.readFileSync(DASH + '/js/' + f, 'utf8')).join('\\n');
-(0, eval)(src + '\\n;globalThis.T = { cdslVLoad, cdslVM1, cdslVG, cdslVChanges, cdslVSetLever, cdslVNiftyPreset, cdslVScenarioRun, cdslVBuildAic, cdslVBuildTxn, cdslVBuildIpo, cdslVBuildCas, cdslVBuildCosts, cdslVBuildPl, cdslVBuildVal, cdslVBuildDcf, cdslDRun, cdslDOnInput, cdslDInputs, cdslMDcf, cdslVValWindow, cdslVPlCsv, cdslVLeverVal, cdslWCagr, cdslWGrowth, cdslWBandValue, cdslWOnInput, cdslWPeRate, cdslWWeighted, cdslWSgn, cdslWCr, cdslWCell, cdslWQShift, cdslVBuildCas, cdslWShareHistory, cdslVCasFy, cdslVRegHistory, cdslVRegWindow, cdslVReadInput, cdslVDraftEff, CDSL_V_NOT_V2, cdslVAicRegCtl, CDSL_V_REG_WINS, cdslVRegAic, CDSL_V_FIELDS, cdslVSetBlock: cdslVSetLever, CDSL_V_FIELDS, cdslVReset, cdslVSetSwitch, cdslVWbRun, cdslVV2Bridge, cdslVEff, get S() { return CDSL_V; } };');
+(0, eval)(src + '\\n;globalThis.T = { cdslVLoad, cdslVM1, cdslVG, cdslVChanges, cdslVSetLever, cdslVNiftyPreset, cdslVScenarioRun, cdslVBuildAic, cdslVBuildTxn, cdslVBuildIpo, cdslVBuildCas, cdslVBuildCosts, cdslVBuildPl, cdslVBuildVal, cdslVBuildDcf, cdslDRun, cdslDOnInput, cdslDInputs, cdslMDcf, cdslVValWindow, cdslVPlCsv, cdslVLeverVal, cdslWCagr, cdslWGrowth, cdslWBandValue, cdslWOnInput, cdslWPeRate, cdslWWeighted, cdslWSgn, cdslWCr, cdslWCell, cdslWQShift, cdslVBuildCas, cdslWShareHistory, cdslVCasFy, cdslVRegHistory, cdslVRegWindow, cdslVReadInput, cdslVDraftEff, CDSL_V_NOT_V2, cdslVDrawerHtml, cdslVRestore, CDSL_V_DRAWER_COSTS, cdslVAicRegCtl, CDSL_V_REG_WINS, cdslVRegAic, CDSL_V_FIELDS, cdslVSetBlock: cdslVSetLever, CDSL_V_FIELDS, cdslVReset, cdslVSetSwitch, cdslVWbRun, cdslVV2Bridge, cdslVEff, get S() { return CDSL_V; } };');
 global.fetch = async url => ({ ok: true, json: async () => { const v = /view=(\\w+)/.exec(url)[1]; return v === 'valuation' && g.VAL_EMPTY ? {} : rd({ lines: 'model_lines.json', evidence: 'evidence.json', inputs: 'inputs.json', run: 'run.json', valuation: 'valuation.json' }[v]); } });
 %s
 """
@@ -530,6 +530,23 @@ process.stdout.write(JSON.stringify({ none, ids, before, after: T.cdslVG('s', 47
         self.assertFalse(out["blank"])
         self.assertEqual(out["mode"], "v2")
         self.assertEqual(out["notv2"], ["employee_growth.H2FY27", "taper_employee_pp", "sebi_ipf_ratio"])
+
+    def test_drawer_holds_only_nifty_and_cost_growth(self):
+        out = node("""
+await T.cdslVLoad();
+const html = T.cdslVDrawerHtml(), levers = [...html.matchAll(/data-cdsl-lever="([^"]+)"/g)].map(m => m[1]);
+globalThis.localStorage = { s: { cdslScenario: JSON.stringify({ levers: { tax_rate: 0.3, v2_g_employee: 0, nifty_view: T.S.defLevers.nifty_view }, switches: { aic_source: 'm2', costs_mode: 'workbook' } }) },
+  getItem(k) { return this.s[k] ?? null; }, setItem(k, v) { this.s[k] = v; }, removeItem(k) { delete this.s[k]; } };
+T.cdslVRestore();
+process.stdout.write(JSON.stringify({ levers, nifty: (html.match(/data-cdsl-nifty=/g) || []).length, segs: /data-rx-seg/.test(html), apply: html.includes('data-cdsl="apply"'),
+  kept: Object.keys(T.S.scen.levers).sort(), sw: T.S.scen.switches }));
+""")
+        self.assertEqual(out["levers"], ["v2_g_employee", "employee_growth.H2FY27", "taper_employee_pp", "it_growth.H2FY27", "taper_it_pp", "admin_growth.H2FY27"])
+        self.assertGreater(out["nifty"], 0)
+        self.assertFalse(out["segs"])                                       # the AIC source and k choice are gone from the drawer
+        self.assertTrue(out["apply"])
+        self.assertEqual(out["kept"], ["nifty_view", "v2_g_employee"])      # a saved input the drawer no longer shows is dropped
+        self.assertEqual(out["sw"], {"costs_mode": "workbook"})
 
     def test_no_percentile_in_the_view(self):
         src = (DASHBOARD / "js" / "35-cdsl.js").read_text()
