@@ -4,7 +4,8 @@
 // { row: { period: value } } for the 9_PL_Model rows 10..62, periods 'Q1FY25'..'Q4FY30' and 'FY25'..'FY30'.
 // inputs = inputs.json -> .inputs (cdslModelInputs restores the integer row keys of pl_actual); levers = overrides by lever
 // name (names as in levers.py), or null for the workbook defaults; switches = { aic_source: 'm1'|'m2'|'avg',
-// m2_k_choice: 'last'|'mean4'|'trend', m2_basis, costs_mode, txn_nowcast_source, ipo_mode: 'workbook'|'runrate' }.
+// m2_k_choice: 'last'|'mean4'|'trend', m2_basis, costs_mode, txn_nowcast_source, ipo_mode: 'workbook'|'runrate',
+// share_mode: 'flat'|'decay' }.
 // Names follow the Python (snake_case kept after the cdslM prefix is camelCased); every parity quirk is kept.
 
 const CDSLM_QUARTERS = [];
@@ -12,7 +13,8 @@ for (let fy = 25; fy <= 30; fy++) for (let q = 1; q <= 4; q++) CDSLM_QUARTERS.pu
 const CDSLM_FYS = ['FY25', 'FY26', 'FY27', 'FY28', 'FY29', 'FY30'];
 const CDSLM_N_ACTUAL = 10; // Q1FY25..Q2FY27 are reported; Q3FY27 is the first estimate
 const CDSLM_DEFAULT_SWITCHES = { aic_source: 'm1', m2_k_choice: 'last', m2_basis: 'monthly', costs_mode: 'workbook',
-  txn_nowcast_source: 'typed', ipo_mode: 'workbook' };
+  txn_nowcast_source: 'typed', ipo_mode: 'workbook', share_mode: 'flat' };
+const CDSLM_SHARE_STEP = 0.0215, CDSLM_SHARE_STEP_DECAY = 0.95; // aic_m1.SHARE_STEP / SHARE_STEP_DECAY (AB, 11 Dec 2026)
 const CDSLM_IPO_RUNRATE_GROWTH_AFTER = 0.10; // ipo_ca.RUNRATE_GROWTH_AFTER (AB, 9 Dec 2026)
 const CDSLM_SUM_ROWS = [23, 24, 25, 26, 27, 30, 31, 36, 37, 38, 39, 40, 45, 46, 47, 50];
 const CDSLM_SUM_ROWS_EST_ONLY = [28, 29]; // FY27..FY30 only
@@ -210,13 +212,26 @@ function cdslMLeversM1(inputs, ov) {
   const eq = cdslMHolderEquation(inputs), cal = cdslMCalibrationM1(inputs), ar = cdslMAicAndResidual(inputs);
   const L = { a: eq.a, b: eq.b, r2: eq.r2, n_regression_points: eq.n, share: cal.share.FY27, k: cal.k.FY26,
     k_growth: cal.k.FY26 / cal.k.FY25 - 1, tariff: inputs.tariff_rs_per_folio, residual: ar.residual.FY27,
-    billed_folios_fy27: inputs.billed_folios_cr.FY27 };
+    billed_folios_fy27: inputs.billed_folios_cr.FY27,
+    share_step: CDSLM_SHARE_STEP, share_step_decay: CDSLM_SHARE_STEP_DECAY }; // share_mode 'decay' only
   for (const key of Object.keys(L)) if (cdslMHas(ov, key)) L[key] = ov[key];
   return L;
 }
+// aic_m1.share_path: CDSL share by HOLDER year FY27..FY30 (FY27 feeds the FY28 bill); 'flat' = the workbook
+function cdslMSharePath(L, mode) {
+  mode = mode || 'flat';
+  if (mode !== 'flat' && mode !== 'decay') throw new Error("share_mode '" + mode + "' (known: flat, decay)");
+  const out = { FY27: L.share };
+  let s = L.share, step = L.share_step;
+  for (const fy of ['FY28', 'FY29', 'FY30']) {
+    if (mode === 'decay') { s = s + step; step = step * L.share_step_decay; }
+    out[fy] = s;
+  }
+  return out;
+}
 // aic_m1.build_rows: rows 10-15, 17-21 and 23 (method-1 AIC) for all 24 quarters
-function cdslMBuildRowsM1(inputs, L, nifty_view) {
-  const view = nifty_view != null ? nifty_view : inputs.nifty_view;
+function cdslMBuildRowsM1(inputs, L, nifty_view, shareMode) {
+  const view = nifty_view != null ? nifty_view : inputs.nifty_view, shp = cdslMSharePath(L, shareMode);
   const ar = cdslMAicAndResidual(inputs), cal = cdslMCalibrationM1(inputs);
   const rows = {};
   for (const r of [10, 11, 12, 13, 14, 15, 17, 18, 19, 20, 21, 23]) rows[r] = {};
@@ -254,7 +269,7 @@ function cdslMBuildRowsM1(inputs, L, nifty_view) {
       const prevQ4 = 'Q4FY' + (parseInt(fy.slice(2), 10) - 1); // QUIRK_ROW17_ANCHORS
       const expo = inputs.typed_in_formula.k_growth_exponent_by_fy[fy]; // QUIRK_K_EXPONENT_TYPED
       rows[21][k] = L.k * Math.pow(1 + L.k_growth, expo);
-      rows[17][k] = rows[15][prevQ4] * L.share * rows[21][k];
+      rows[17][k] = rows[15][prevQ4] * shp[prevQ4.slice(2)] * rows[21][k]; // holder year = FY before the bill
       rows[19][k] = L.residual;
     }
     rows[18][k] = rows[17][k] * tariff;
@@ -909,7 +924,7 @@ function cdslModelRun(inputs, levers, switches, v2Evidence) {
   for (const r of Object.keys(act)) Object.assign(rows[r], act[r]);
 
   // rows 10-15, 17-21, 23 (method 1)
-  const m1 = cdslMBuildRowsM1(inputs, L, L.nifty_view);
+  const m1 = cdslMBuildRowsM1(inputs, L, L.nifty_view, sw.share_mode);
   for (const r of Object.keys(m1)) Object.assign(rows[r], m1[r]);
 
   // sheet 11: accounts (row 62) and online data (row 26)
@@ -1022,7 +1037,8 @@ function cdslModelRun(inputs, levers, switches, v2Evidence) {
   for (const fy of CDSLM_FYS) tag[fy] = (fy === 'FY25' || fy === 'FY26') ? 'actual' : 'estimate';
   const kept = {}; // drop the empty helper rows
   for (const r of Object.keys(rows)) if (Object.keys(rows[r]).length) kept[r] = rows[r];
-  const out = { rows: kept, tag, levers: L, switches: sw, aux: { online: on, txn: tx, ipo: ip, cas, treasury: tre, aic_alt: aicAlt } };
+  const out = { rows: kept, tag, levers: L, switches: sw, aux: { online: on, txn: tx, ipo: ip, cas, treasury: tre, aic_alt: aicAlt,
+    aic_share: cdslMSharePath(L, sw.share_mode) } };
   if (v2on) out.v2 = { levers: V, components: v2q, lines: cdslMV2ComponentLines(v2q, v2Evidence, v2cap, v2start), state: S };
   return out;
 }
