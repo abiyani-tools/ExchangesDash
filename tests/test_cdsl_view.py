@@ -30,7 +30,7 @@ g.rxKpis = a => a.join(''); g.rxChip = t => `[${t}]`; g.rxSeg = () => '<seg>'; g
 g.rxHow = (s, h) => h; g.rxLegend = () => ''; g.rxCanvas = () => ''; g.rxSignedPct = v => (v >= 0 ? '+' : '-') + (Math.abs(v) * 100).toFixed(1);
 g.RX = new Proxy({}, { get: () => '#000' });
 const src = ['35-cdsl-model.js', '35-cdsl.js'].map(f => fs.readFileSync(DASH + '/js/' + f, 'utf8')).join('\\n');
-(0, eval)(src + '\\n;globalThis.T = { cdslVLoad, cdslVM1, cdslVG, cdslVChanges, cdslVSetLever, cdslVNiftyPreset, cdslVScenarioRun, cdslVBuildAic, cdslVBuildTxn, cdslVBuildIpo, cdslVBuildCas, cdslVBuildCosts, cdslVBuildPl, cdslVBuildVal, cdslVBuildDcf, cdslDRun, cdslDOnInput, cdslDInputs, cdslMDcf, cdslVValWindow, cdslVPlCsv, cdslVLeverVal, cdslWCagr, cdslWGrowth, cdslWBandValue, cdslWOnInput, cdslWPeRate, cdslWWeighted, cdslWSgn, cdslWCr, cdslWCell, cdslWQShift, cdslVBuildCas, cdslWShareHistory, cdslVCasFy, cdslVRegHistory, cdslVRegWindow, cdslVAicRegCtl, CDSL_V_REG_WINS, cdslVRegAic, CDSL_V_FIELDS, cdslVSetBlock: cdslVSetLever, CDSL_V_FIELDS, cdslVReset, cdslVSetSwitch, cdslVWbRun, cdslVV2Bridge, cdslVEff, get S() { return CDSL_V; } };');
+(0, eval)(src + '\\n;globalThis.T = { cdslVLoad, cdslVM1, cdslVG, cdslVChanges, cdslVSetLever, cdslVNiftyPreset, cdslVScenarioRun, cdslVBuildAic, cdslVBuildTxn, cdslVBuildIpo, cdslVBuildCas, cdslVBuildCosts, cdslVBuildPl, cdslVBuildVal, cdslVBuildDcf, cdslDRun, cdslDOnInput, cdslDInputs, cdslMDcf, cdslVValWindow, cdslVPlCsv, cdslVLeverVal, cdslWCagr, cdslWGrowth, cdslWBandValue, cdslWOnInput, cdslWPeRate, cdslWWeighted, cdslWSgn, cdslWCr, cdslWCell, cdslWQShift, cdslVBuildCas, cdslWShareHistory, cdslVCasFy, cdslVRegHistory, cdslVRegWindow, cdslVReadInput, cdslVDraftEff, CDSL_V_NOT_V2, cdslVAicRegCtl, CDSL_V_REG_WINS, cdslVRegAic, CDSL_V_FIELDS, cdslVSetBlock: cdslVSetLever, CDSL_V_FIELDS, cdslVReset, cdslVSetSwitch, cdslVWbRun, cdslVV2Bridge, cdslVEff, get S() { return CDSL_V; } };');
 global.fetch = async url => ({ ok: true, json: async () => { const v = /view=(\\w+)/.exec(url)[1]; return v === 'valuation' && g.VAL_EMPTY ? {} : rd({ lines: 'model_lines.json', evidence: 'evidence.json', inputs: 'inputs.json', run: 'run.json', valuation: 'valuation.json' }[v]); } });
 %s
 """
@@ -507,6 +507,29 @@ process.stdout.write(JSON.stringify({ n: h.length, first: h[0].date, last: h[h.l
             self.assertAlmostEqual(out["aic"][f"20{y}-03-31"], lv[y] / lv[y - 1] - 1, places=12)
         self.assertIn('data-cdsl-regline="aic"', out["html"])
         self.assertIn("40 quarters on file, Dec-16 to Sep-26", out["html"])
+
+    def test_apply_reads_only_changed_inputs(self):
+        out = node("""
+await T.cdslVLoad();
+const S = T.S, F = T.CDSL_V_FIELDS, eff = T.cdslVDraftEff();
+const el = (attr, key, value) => ({ dataset: { [attr]: key }, value: String(value) });
+// every field as the drawer shows it (rounded): no change
+F.forEach(f => T.cdslVReadInput(el('cdslLever', f.key, (T.cdslVLeverVal(eff, f.key) * f.scale).toFixed(f.dp))));
+Object.keys(S.defLevers.nifty_view).forEach(q => T.cdslVReadInput(el('cdslNifty', q, (S.defLevers.nifty_view[q] * 100).toFixed(2))));
+const none = T.cdslVChanges().length;
+const before = T.cdslVG('b', 47, 'FY28');
+T.cdslVReadInput(el('cdslLever', 'v2_g_employee', (eff.v2_g_employee * 100 + 5).toFixed(2)));
+const ids = T.cdslVChanges().map(c => c.id);
+T.cdslVScenarioRun();
+process.stdout.write(JSON.stringify({ none, ids, before, after: T.cdslVG('s', 47, 'FY28'), mode: T.S.baseSwitches.costs_mode, notv2: T.CDSL_V_NOT_V2,
+  blank: T.cdslVReadInput(el('cdslLever', 'tax_rate', '')) }));
+""")
+        self.assertEqual(out["none"], 0)                                   # the rounded display of an untouched field is not a change
+        self.assertEqual(out["ids"], ["v2_g_employee"])
+        self.assertLess(out["after"], out["before"])                       # higher employee growth: lower FY28 PAT
+        self.assertFalse(out["blank"])
+        self.assertEqual(out["mode"], "v2")
+        self.assertEqual(out["notv2"], ["employee_growth.H2FY27", "taper_employee_pp", "sebi_ipf_ratio"])
 
     def test_no_percentile_in_the_view(self):
         src = (DASHBOARD / "js" / "35-cdsl.js").read_text()

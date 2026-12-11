@@ -28,6 +28,10 @@
 
 /* Inputs drawer */
 .cdsl-dacts { margin: 8px 0; }
+.cdsl-apply { position: sticky; bottom: 0; display: flex; justify-content: flex-end; align-items: center; gap: 12px; margin-top: 16px; padding: 12px 0; background: var(--color-surface, #fff); border-top: 1px solid var(--color-border, #ddd); }
+.cdsl-apply-msg { font-size: 12px; color: var(--color-text-muted, #666); }
+.cdsl-apply-msg.pend { color: var(--color-warning, #A56000); font-weight: 600; }
+.cdsl-apply-btn { background: var(--brand-red, #E31B23); border-color: var(--brand-red, #E31B23); color: #fff; font-weight: 600; min-width: 96px; }
 .cdsl-fld { margin: 10px 0; padding: 4px 6px; border-left: 3px solid transparent; }
 .cdsl-fld label { display: block; font-size: 12px; margin-bottom: 3px; }
 .rx-field.cdsl-fld { grid-template-columns: minmax(0, 1fr) auto; }
