@@ -1,5 +1,5 @@
-// dashboard/js/35-cdsl.js — Brokers → "CDSL model": the engine's published CDSL run (/api/cdsl) as seven tabs. The tabs: AIC, Transaction income, IPO income,
-// CAS, Cost drivers, Consolidated P&L and Valuation. Every number shown is a published line (sb_cdsl_model_lines),
+// dashboard/js/35-cdsl.js — Brokers → "CDSL model": the engine's published CDSL run (/api/cdsl) as eight tabs. The tabs: AIC, Transaction income, IPO income,
+// CAS, Cost drivers, Consolidated P&L, Valuation and DCF. Every number shown is a published line (sb_cdsl_model_lines),
 // a published evidence panel (sb_cdsl_evidence), or, for a scenario and for the Method 2 AIC (not published), a result of
 // cdslModelRun in 35-cdsl-model.js, the tested mirror of the engine. Nothing is computed here beyond display arithmetic
 // (a YoY of two shown numbers, a Δ, a unit change). Scenarios live in memory (sessionStorage) and are never saved.
@@ -14,6 +14,7 @@ const CDSL_V_TABS = [
   { id: 'costs', label: 'Cost drivers', icon: 'inputs' },
   { id: 'pl', label: 'Consolidated P&L', icon: 'temporal' },
   { id: 'val', label: 'Valuation', icon: 'advanced' },
+  { id: 'dcf', label: 'DCF', icon: 'ratio' },
 ];
 const CDSL_V_RATIO_ROWS = new Set([10, 12, 14, 21, 37, 53, 54, 55, 56, 57, 58]);   // checked to 1e-6, the rest to 0.01
 const CDSL_V_FYS = ['FY27', 'FY28', 'FY29', 'FY30'];
@@ -1724,6 +1725,97 @@ function cdslWOnInput(el) {
   return true;
 }
 
+// ── tab 8: DCF ───────────────────────────────────────────────────────────────
+// Two-stage earnings DCF per share (cdslMDcf in 35-cdsl-model.js) for Bear / Base / Bull (AB, 11 Dec 2026). Each case has its own
+// EPS growth for years 1-5 and 6-10; terminal growth and the cost of capital are shared. Year 0 = FY27E consolidated EPS (the run or the
+// open scenario), so the value is at FY27, like the P/E target on the Valuation tab. Out: value per share and the implied P/Es.
+// Inputs stay in this browser (localStorage), like the Valuation tab's settings.
+const CDSL_D_STORE = 'cdsl-dcf-v1';
+const CDSL_D_FY0 = 'FY27';
+const CDSL_D_DEF = { cases: { bear: { g1: 0.10, g2: 0.08 }, base: { g1: 0.15, g2: 0.12 }, bull: { g1: 0.20, g2: 0.15 } }, tg: 0.06, k: 0.12 };
+function cdslDFy(t) { return 'FY' + (cdslVYearNum(CDSL_D_FY0) + t); }
+// Saved inputs over the defaults; a saved value that is not a number in (-100%, 100%) falls back to the default
+function cdslDInputs() {
+  const s = cdslWStoreGet(CDSL_D_STORE) || {}, ok = v => cdslWOk(v) && v > -1 && v < 1, pick = (v, d) => ok(v) ? v : d, out = { cases: {} };
+  CDSL_W_CASES.forEach(([c]) => { const sc = (s.cases || {})[c] || {}, d = CDSL_D_DEF.cases[c]; out.cases[c] = { g1: pick(sc.g1, d.g1), g2: pick(sc.g2, d.g2) }; });
+  out.tg = pick(s.tg, CDSL_D_DEF.tg); out.k = pick(s.k, CDSL_D_DEF.k);
+  return out;
+}
+function cdslDEdited() { return JSON.stringify(cdslDInputs()) !== JSON.stringify(CDSL_D_DEF); }
+// data-cdsl-d = 'bear:g1' / 'base:g2' / 'tg' / 'k'; the field is in %. Returns true when it was a DCF input.
+function cdslDOnInput(el) {
+  const k = el.dataset && el.dataset.cdslD;
+  if (!k) return false;
+  const n = parseFloat(el.value), inp = cdslDInputs(), v = isFinite(n) && n > -100 && n < 100 ? n / 100 : null;
+  const [a, b] = k.split(':');
+  if (b) inp.cases[a][b] = v == null ? CDSL_D_DEF.cases[a][b] : v; else inp[a] = v == null ? CDSL_D_DEF[a] : v;
+  cdslWStoreSet(CDSL_D_STORE, JSON.stringify(inp) === JSON.stringify(CDSL_D_DEF) ? null : inp);
+  return true;
+}
+// The three cases on the inputs: { inp, eps0, eps1m (model FY28E EPS), ttmEps, price, cases: { bear: { g1, g2, r } } }
+function cdslDRun() {
+  const inp = cdslDInputs(), e0 = cdslWCell(50, CDSL_D_FY0), last = CDSL_V.val ? cdslWLast() : null;
+  const cases = {};
+  CDSL_W_CASES.forEach(([c]) => { const x = inp.cases[c]; cases[c] = Object.assign({}, x, { r: cdslMDcf(e0.v, x.g1, x.g2, inp.tg, inp.k) }); });
+  return { inp, eps0: e0, price: last ? last.close : null, date: last ? last.date : null, ttmEps: last && last.shares_cr ? last.ttm_pat_cr / last.shares_cr : null, cases };
+}
+function cdslDPctIn(key, v, label) {
+  return `<span class="cdsl-in" style="width:72px"><input inputmode="decimal" data-cdsl-d="${key}" value="${+(v * 100).toFixed(2)}" aria-label="${escHtml(label)}, %"></span><span class="cdsl-small mut"> %</span>`;
+}
+function cdslDTable(R) {
+  const C = CDSL_W_CASES, inp = R.inp, eps0 = R.eps0.v, fy1 = cdslDFy(1), fy5 = cdslDFy(5), fy6 = cdslDFy(6), fy10 = cdslDFy(10);
+  const ok = c => !!R.cases[c].r, bad = `cost of capital ${cdslWPct(inp.k, 1)} must exceed terminal growth ${cdslWPct(inp.tg, 1)}`;
+  const cells = f => C.map(([c]) => `<td class="td num">${ok(c) ? f(R.cases[c].r, c) : cdslWNum('—', bad)}</td>`).join('');
+  const row = (label, f, cls = '') => `<tr class="${cls}"><td class="td wrap">${label}</td>${cells(f)}</tr>`;
+  const grp = t => `<tr class="grp"><td colspan="${C.length + 1}">${t}</td></tr>`;
+  const shared = (label, key, sub) => `<tr><td class="td wrap">${label}<span class="blk cdsl-small mut">${sub}</span></td><td class="td c" colspan="${C.length}">${cdslDPctIn(key, inp[key], label)}</td></tr>`;
+  const vsCmp = v => { const u = R.price ? v / R.price - 1 : null; return u == null ? '—' : `<span class="${u >= 0 ? 'up' : 'dn'}">${cdslWSgn(u)}</span>`; };
+  const pe = (v, eps, what) => cdslWNum(cdslWX(v, 1), `₹${cdslWCr(v * eps, 0)} value ÷ ${what}`);
+  const modelCagr = cdslWCagr(eps0, cdslWCell(50, 'FY30').v, cdslVYearNum('FY30') - cdslVYearNum(CDSL_D_FY0));
+  return `<div class="cdsl-scroll pad"><table class="cdsl-wt"><thead><tr><th class="th l">₹ per share unless stated</th>${C.map(([, l]) => `<th class="th">${l}</th>`).join('')}</tr></thead><tbody>
+    ${grp('Inputs · by case')}
+    <tr><td class="td wrap">EPS growth, years 1–5<span class="blk cdsl-small mut">${fy1}E–${fy5}E, a year · the run's ${CDSL_D_FY0}E–FY30E EPS CAGR is ${cdslWNum(cdslWPct(modelCagr, 1), `(FY30E EPS ₹${cdslWCr(cdslWCell(50, 'FY30').v, 2)} ÷ ${CDSL_D_FY0}E EPS ₹${cdslWCr(eps0, 2)})^(1/3) − 1`)}</span></td>
+      ${C.map(([c, l]) => `<td class="td num">${cdslDPctIn(`${c}:g1`, inp.cases[c].g1, `${l} EPS growth, years 1–5`)}</td>`).join('')}</tr>
+    <tr><td class="td wrap">EPS growth, years 6–10<span class="blk cdsl-small mut">${fy6}E–${fy10}E, a year</span></td>
+      ${C.map(([c, l]) => `<td class="td num">${cdslDPctIn(`${c}:g2`, inp.cases[c].g2, `${l} EPS growth, years 6–10`)}</td>`).join('')}</tr>
+    ${grp('Inputs · same for all cases')}
+    ${shared('Terminal growth', 'tg', `a year after ${fy10}E, for ever`)}
+    ${shared('Cost of capital', 'k', `cost of equity, a year · discounts every year to ${CDSL_D_FY0}`)}
+    ${grp(`Value at ${CDSL_D_FY0}`)}
+    ${row(`${fy10}E EPS`, r => cdslWNum(cdslWCr(r.years[9].eps, 2), `₹${cdslWCr(eps0, 2)} × (1 + g₁)^5 × (1 + g₂)^5`))}
+    ${row('PV of EPS, years 1–10', r => cdslWNum(cdslWCr(r.pvSum, 0), 'Σ EPSₜ ÷ (1 + k)^t, t = 1…10'))}
+    ${row('PV of terminal value', r => cdslWNum(cdslWCr(r.pvTv, 0), `${fy10}E EPS × (1 + g) ÷ (k − g) = ₹${cdslWCr(r.tv, 0)}, ÷ (1 + k)^10`))}
+    ${row('Terminal value, share of value', r => cdslWNum(cdslWPct(r.tvShare, 0), 'PV of terminal value ÷ value per share'))}
+    ${row('Value per share', r => `<b>${cdslWNum(cdslWCr(r.value, 0), 'PV of years 1–10 + PV of terminal value')}</b>`, 'tot')}
+    ${row(`vs CMP${R.price ? ` ₹${cdslWCr(R.price, 0)}` : ''}`, r => vsCmp(r.value))}
+    ${grp('Implied P/E')}
+    ${row(`On ${CDSL_D_FY0}E EPS ₹${cdslWCr(eps0, 2)}`, r => `<b>${pe(r.pe0, eps0, `${CDSL_D_FY0}E EPS ₹${cdslWCr(eps0, 2)}`)}</b>`, 'strong')}
+    ${row(`On ${fy1}E EPS (the case's year 1)`, r => pe(r.pe1, r.years[0].eps, `${fy1}E EPS ₹${cdslWCr(r.years[0].eps, 2)} (${CDSL_D_FY0}E × (1 + g₁))`))}
+    ${R.ttmEps ? row(`On TTM EPS ₹${cdslWCr(R.ttmEps, 2)}`, r => pe(r.value / R.ttmEps, R.ttmEps, `TTM EPS ₹${cdslWCr(R.ttmEps, 2)}`)) : ''}
+    ${R.price ? `<tr><td class="td wrap mut">Market today, for reference<span class="blk cdsl-small">CMP ₹${cdslWCr(R.price, 0)} (NSE close ${escHtml(cdslWDLong(R.date))})</span></td><td class="td c mut" colspan="${C.length}">${cdslWNum(cdslWX(R.price / eps0, 1), `CMP ÷ ${CDSL_D_FY0}E EPS ₹${cdslWCr(eps0, 2)}`)} on ${CDSL_D_FY0}E · ${cdslWNum(cdslWX(R.price / R.ttmEps, 1), `CMP ÷ TTM EPS ₹${cdslWCr(R.ttmEps, 2)}`)} on TTM</td></tr>` : ''}
+    </tbody></table></div>
+    <div class="cdsl-wrow pad"><button type="button" class="cdsl-wbtn" data-cdsl="dcf-reset"${cdslDEdited() ? '' : ' disabled'}>Reset DCF inputs</button><span class="cdsl-small mut">${cdslDEdited() ? 'edited in this browser only' : `standard: Bear ${cdslWPct(CDSL_D_DEF.cases.bear.g1, 0)} / ${cdslWPct(CDSL_D_DEF.cases.bear.g2, 0)}, Base ${cdslWPct(CDSL_D_DEF.cases.base.g1, 0)} / ${cdslWPct(CDSL_D_DEF.cases.base.g2, 0)}, Bull ${cdslWPct(CDSL_D_DEF.cases.bull.g1, 0)} / ${cdslWPct(CDSL_D_DEF.cases.bull.g2, 0)}; terminal ${cdslWPct(CDSL_D_DEF.tg, 0)}, cost of capital ${cdslWPct(CDSL_D_DEF.k, 0)}`}</span></div>`;
+}
+// EPS path by case, oldest year left; the discount factor row under it
+function cdslDPath(R) {
+  const ts = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+  const head = ts.map(t => `<th class="th${t ? ' est' : ''}">${cdslDFy(t)}E</th>`).join('') + '<th class="th est">Terminal</th>';
+  const body = CDSL_W_CASES.map(([c, l]) => { const r = R.cases[c].r; return `<tr><td class="td">${l}</td>${r ? ts.map(t => `<td class="td num">${cdslWCr(t ? r.years[t - 1].eps : R.eps0.v, 2)}</td>`).join('') + `<td class="td num">${cdslWNum(cdslWCr(r.tv, 0), 'Year-10 EPS × (1 + g) ÷ (k − g), undiscounted')}</td>` : `<td class="td mut" colspan="${ts.length + 1}">—</td>`}</tr>`; }).join('');
+  const any = CDSL_W_CASES.map(([c]) => R.cases[c].r).find(Boolean);
+  const df = any ? `<tr class="mut"><td class="td">Discount factor</td>${ts.map(t => `<td class="td num">${(t ? any.years[t - 1].df : 1).toFixed(3)}</td>`).join('')}<td class="td num">${any.years[9].df.toFixed(3)}</td></tr>` : '';
+  return `<div class="cdsl-scroll pad"><table class="cdsl-wt"><thead><tr><th class="th l">EPS, ₹</th>${head}</tr></thead><tbody>${body}${df}</tbody></table></div>`;
+}
+function cdslVBuildDcf() {
+  const S = CDSL_V, R = cdslDRun();
+  const intro = `<div class="cdsl-wrow sb"><p class="cdsl-intro">Two-stage earnings DCF per share for Bear / Base / Bull: each case sets its own EPS growth for years 1–5 and 6–10; terminal growth and the cost of capital are the same for all three. Year 0 is ${CDSL_D_FY0}E EPS from ${S.sc ? `${cdslWTag('Scenario', 'known')} the open scenario` : `${cdslWTag('Estimate', 'info')} the published run`}.${cdslWScenarioNote()}</p>${cdslWCtl()}</div>${cdslWAlerts()}`;
+  if (!cdslWOk(R.eps0.v) || R.eps0.v <= 0) return `<div class="rx cdsl-w">${intro}${cdslWSection('DCF', '', `<p class="cdsl-winfo">No positive ${CDSL_D_FY0}E EPS in the run, so no DCF is shown.</p>`)}</div>`;
+  const card = cdslWSection('DCF · implied P/E by case', `₹ per share · value at ${CDSL_D_FY0}`, cdslDTable(R)
+    + cdslWFoot(`${cdslWTag('Derived', 'accent')} ${cdslWTag('Not a recommendation')} Value = Σ EPSₜ ÷ (1 + k)^t for t = 1…10 (${cdslDFy(1)}E–${cdslDFy(10)}E) + ${cdslDFy(10)}E EPS × (1 + g) ÷ (k − g) ÷ (1 + k)^10, where EPS₀ = ${CDSL_D_FY0}E consolidated EPS ₹${cdslWCr(R.eps0.v, 2)} (${escHtml(R.eps0.src)}), years 1–5 grow at the case's g₁ and years 6–10 at g₂.
+      Earnings stand in for free cash flow to equity: CDSL carries no debt and its capex is close to its depreciation, so this assumes growth needs no retained cash. Implied P/E = value ÷ EPS; on ${CDSL_D_FY0}E it depends only on the growth rates, terminal growth and cost of capital, not on the EPS level. TTM EPS = TTM PAT ÷ shares in force (valuation.json). Inputs stay in this browser.`));
+  const path = cdslWSection('EPS path by case', '₹ · year 0 is the run, the rest the case\'s growth', cdslDPath(R));
+  return `<div class="rx cdsl-w">${intro}${card}${path}</div>`;
+}
+
 // ── drawer ───────────────────────────────────────────────────────────────────
 function cdslVField(f) {
   return `<div class="rx-field cdsl-fld" data-cdsl-fld="${f.key}"><label>${f.label}</label>
@@ -1820,14 +1912,15 @@ function cdslVWire(el) {
     else if (b.dataset.cdsl === 'tp-w-reset') { cdslWStoreSet(CDSL_W_TW_STORE, null); cdslVRenderTab('val'); cdslVDraw('val'); }
     else if (b.dataset.cdsl === 'tp-disc-reset') { cdslWStoreSet(CDSL_W_PE_STORE, null); cdslVRenderTab('val'); cdslVDraw('val'); }
     else if (b.dataset.cdsl === 'tp-sd-reset') { cdslWStoreSet(CDSL_W_SD_STORE, null); cdslVRenderTab('val'); cdslVDraw('val'); }
+    else if (b.dataset.cdsl === 'dcf-reset') { cdslWStoreSet(CDSL_D_STORE, null); cdslVRenderTab('dcf'); }
   });
-  el.addEventListener('change', e => { if (cdslWOnInput(e.target)) { cdslVRenderTab('val'); cdslVDraw('val'); } });
+  el.addEventListener('change', e => { if (cdslWOnInput(e.target)) { cdslVRenderTab('val'); cdslVDraw('val'); } else if (cdslDOnInput(e.target)) cdslVRenderTab('dcf'); });
   el.addEventListener('toggle', e => { const d = e.target; if (d.dataset && d.dataset.cdslDet) CDSL_V.open[d.dataset.cdslDet] = d.open; }, true);
 }
 function cdslVRenderTab(tab) {
   const el = cdslVSection(tab);
   if (!el) return;
-  const build = { aic: cdslVBuildAic, txn: cdslVBuildTxn, ipo: cdslVBuildIpo, cas: cdslVBuildCas, costs: cdslVBuildCosts, pl: cdslVBuildPl, val: cdslVBuildVal }[tab];
+  const build = { aic: cdslVBuildAic, txn: cdslVBuildTxn, ipo: cdslVBuildIpo, cas: cdslVBuildCas, costs: cdslVBuildCosts, pl: cdslVBuildPl, val: cdslVBuildVal, dcf: cdslVBuildDcf }[tab];
   el.innerHTML = build();
   cdslVWire(el);
   rxOnSeg(el, 'cdslCost', v => { cdslVSetSwitch('costs_mode', v); cdslVApply(); });
@@ -1858,7 +1951,7 @@ registerBrokerView({
   id: CDSL_V_ID,
   label: 'CDSL model',
   tabs: CDSL_V_TABS,
-  titles: { aic: 'CDSL model: annual issuer charges (AIC)', txn: 'CDSL model: transaction income', ipo: 'CDSL model: IPO and corporate action income', cas: 'CDSL model: CAS and other income', costs: 'CDSL model: cost drivers', pl: 'Consol P&L · CDSL', val: 'Valuation · CDSL' },
+  titles: { aic: 'CDSL model: annual issuer charges (AIC)', txn: 'CDSL model: transaction income', ipo: 'CDSL model: IPO and corporate action income', cas: 'CDSL model: CAS and other income', costs: 'CDSL model: cost drivers', pl: 'Consol P&L · CDSL', val: 'Valuation · CDSL', dcf: 'DCF · CDSL' },
   load: owns => cdslVLoad(owns),
   build: cdslVRender,
   onShow: tab => cdslVDraw(tab),
