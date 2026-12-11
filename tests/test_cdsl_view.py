@@ -30,7 +30,7 @@ g.rxKpis = a => a.join(''); g.rxChip = t => `[${t}]`; g.rxSeg = () => '<seg>'; g
 g.rxHow = (s, h) => h; g.rxLegend = () => ''; g.rxCanvas = () => ''; g.rxSignedPct = v => (v >= 0 ? '+' : '-') + (Math.abs(v) * 100).toFixed(1);
 g.RX = new Proxy({}, { get: () => '#000' });
 const src = ['35-cdsl-model.js', '35-cdsl.js'].map(f => fs.readFileSync(DASH + '/js/' + f, 'utf8')).join('\\n');
-(0, eval)(src + '\\n;globalThis.T = { cdslVLoad, cdslVM1, cdslVG, cdslVChanges, cdslVSetLever, cdslVNiftyPreset, cdslVScenarioRun, cdslVBuildAic, cdslVBuildTxn, cdslVBuildIpo, cdslVBuildCas, cdslVBuildCosts, cdslVBuildPl, cdslVBuildVal, cdslVValWindow, cdslVPlCsv, cdslVLeverVal, cdslWCagr, cdslWGrowth, cdslWBandValue, cdslWWeighted, cdslWSgn, cdslWCr, cdslWCell, cdslWQShift, cdslVBuildCas, cdslWShareHistory, cdslVCasFy, cdslVRegHistory, cdslVRegWindow, cdslVAicRegCtl, CDSL_V_REG_WINS, cdslVRegAic, CDSL_V_FIELDS, cdslVSetBlock: cdslVSetLever, CDSL_V_FIELDS, cdslVReset, cdslVSetSwitch, cdslVWbRun, cdslVV2Bridge, cdslVEff, get S() { return CDSL_V; } };');
+(0, eval)(src + '\\n;globalThis.T = { cdslVLoad, cdslVM1, cdslVG, cdslVChanges, cdslVSetLever, cdslVNiftyPreset, cdslVScenarioRun, cdslVBuildAic, cdslVBuildTxn, cdslVBuildIpo, cdslVBuildCas, cdslVBuildCosts, cdslVBuildPl, cdslVBuildVal, cdslVValWindow, cdslVPlCsv, cdslVLeverVal, cdslWCagr, cdslWGrowth, cdslWBandValue, cdslWOnInput, cdslWPeRate, cdslWWeighted, cdslWSgn, cdslWCr, cdslWCell, cdslWQShift, cdslVBuildCas, cdslWShareHistory, cdslVCasFy, cdslVRegHistory, cdslVRegWindow, cdslVAicRegCtl, CDSL_V_REG_WINS, cdslVRegAic, CDSL_V_FIELDS, cdslVSetBlock: cdslVSetLever, CDSL_V_FIELDS, cdslVReset, cdslVSetSwitch, cdslVWbRun, cdslVV2Bridge, cdslVEff, get S() { return CDSL_V; } };');
 global.fetch = async url => ({ ok: true, json: async () => { const v = /view=(\\w+)/.exec(url)[1]; return v === 'valuation' && g.VAL_EMPTY ? {} : rd({ lines: 'model_lines.json', evidence: 'evidence.json', inputs: 'inputs.json', run: 'run.json', valuation: 'valuation.json' }[v]); } });
 %s
 """
@@ -361,6 +361,35 @@ process.stdout.write(JSON.stringify(o));
         self.assertIn("the open scenario", out["htmlSc"])
         for t in (h, out["html1y"], out["htmlSc"]):
             self.assertNotIn("percentile", t.lower())
+
+    def test_pe_discount_rate_input(self):
+        # The P/E discount rate is an input beside the target price (AB, 11 Dec 2026): standard 18%, saved in this browser
+        out = node("""
+const mem = {}; g.localStorage = { getItem: k => k in mem ? mem[k] : null, setItem: (k, v) => { mem[k] = String(v); }, removeItem: k => { delete mem[k]; } };
+await T.cdslVLoad(); T.S.valWin = '3Y';
+const o = { def: T.cdslWPeRate(), eps: T.cdslWCell(50, 'FY30').v, h18: T.cdslVBuildVal() };
+o.handled = T.cdslWOnInput({ dataset: { cdslW: 'disc:pe' }, value: '12' });
+o.r12 = T.cdslWPeRate(); o.h12 = T.cdslVBuildVal();
+T.cdslWOnInput({ dataset: { cdslW: 'disc:pe' }, value: '' }); o.blank = T.cdslWPeRate();
+T.cdslWOnInput({ dataset: { cdslW: 'disc:pe' }, value: '150' }); o.big = T.cdslWPeRate();
+T.cdslWOnInput({ dataset: { cdslW: 'disc:pe' }, value: '18' }); o.std = mem['cdsl-pe-disc-v1'] === undefined;
+process.stdout.write(JSON.stringify(o));
+""")
+        pub = json.loads((RUN / "valuation.json").read_text())
+        b3 = pub["bands"]["3Y"]
+        self.assertEqual(out["def"], 0.18)
+        self.assertTrue(out["handled"])
+        self.assertAlmostEqual(out["r12"], 0.12, places=12)
+        self.assertEqual((out["blank"], out["big"]), (0.18, 0.18))
+        self.assertTrue(out["std"])     # typing the standard rate clears the saved edit
+        h18, h12 = out["h18"], out["h12"]
+        self.assertIn('data-cdsl-w="disc:pe" value="18"', h18)
+        self.assertNotIn('data-cdsl="tp-disc-reset"', h18)
+        self.assertIn('data-cdsl-w="disc:pe" value="12"', h12)
+        self.assertIn('data-cdsl="tp-disc-reset"', h12)
+        self.assertIn("discounted to FY27 at 12% a year for 3 years", h12)
+        tp = h12[h12.index("Target price"):]
+        self.assertIn(f">{round(b3['mean'] * out['eps'] / 1.12 ** 3):,}<", tp)
 
     def test_empty_valuation_keeps_source_needed(self):
         out = node("""

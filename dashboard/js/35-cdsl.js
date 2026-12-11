@@ -1508,6 +1508,9 @@ function cdslWNotes(html) { return `<details class="cdsl-notes"><summary class="
 const CDSL_W_TP_DEF = { pe: 60, ps: 40 };
 const CDSL_W_PE_FY = 'FY30', CDSL_W_PE_TO = 'FY27', CDSL_W_PE_RATE = 0.18;
 const CDSL_W_PE_YRS = cdslVYearNum(CDSL_W_PE_FY) - cdslVYearNum(CDSL_W_PE_TO);
+const CDSL_W_PE_STORE = 'cdsl-pe-disc-v1';   // the P/E discount rate, editable beside the target price (AB, 11 Dec 2026)
+// The P/E discount rate a year: the one saved in this browser (0 to < 100%), else 18%
+function cdslWPeRate() { const s = cdslWStoreGet(CDSL_W_PE_STORE); return cdslWOk(s) && s >= 0 && s < 1 ? s : CDSL_W_PE_RATE; }
 const CDSL_W_BASES = [-2, -1.5, -1, -0.5, 0, 0.5, 1, 1.5, 2], CDSL_W_SPREADS = [0.5, 1, 1.5, 2];
 function cdslWKTxt(k) { return k === 0 ? 'Mean' : `${k > 0 ? '+' : CDSL_W_MINUS}${Math.abs(k)} SD`; }
 function cdslWKs(lv) { return { bear: lv.base - lv.spread, base: lv.base, bull: lv.base + lv.spread }; }
@@ -1532,7 +1535,7 @@ function cdslWSdLevels() {
 function cdslWTargetPrice(pe, ps) {
   const S = CDSL_V, last = cdslWLast(), price = last.close, w = cdslWWeights(), lv = cdslWSdLevels(), per = S.valWin;
   const band = (wb, denom, shares = last.shares_cr, disc = 1) => wb.band ? { mean: wb.band.mean, sd: wb.band.sd, denom, shares, disc } : null;
-  const eps = cdslWCell(50, CDSL_W_PE_FY), disc = Math.pow(1 + CDSL_W_PE_RATE, CDSL_W_PE_YRS), dTxt = `${cdslWPct(CDSL_W_PE_RATE, 0)} a year for ${CDSL_W_PE_YRS} years (${CDSL_W_PE_FY}E → ${CDSL_W_PE_TO}), ÷ ${disc.toFixed(4)}`;
+  const rate = cdslWPeRate(), eps = cdslWCell(50, CDSL_W_PE_FY), disc = Math.pow(1 + rate, CDSL_W_PE_YRS), dTxt = `${cdslWPct(rate, Number.isInteger(+(rate * 100).toFixed(6)) ? 0 : 2)} a year for ${CDSL_W_PE_YRS} years (${CDSL_W_PE_FY}E → ${CDSL_W_PE_TO}), ÷ ${disc.toFixed(4)}`;
   const methods = [
     { key: 'pe', label: 'P/E', b: band(pe, eps.v, 1, disc), per: 'share', what: `${CDSL_W_PE_FY}E consolidated EPS ₹${cdslWCr(eps.v, 2)} (${eps.src})`, tail: ` discounted at ${dTxt}` },
     { key: 'ps', label: 'Mcap / Sales', b: band(ps, last.ttm_sales_cr), what: `Latest TTM total income ₹${cdslWCr(last.ttm_sales_cr, 0)} Cr (same four quarters) — the Mcap / TTM total income chart` },
@@ -1540,7 +1543,7 @@ function cdslWTargetPrice(pe, ps) {
   const rows = methods.map(m => {
     if (!m.b) return { key: m.key, label: m.label, sub: '—', note: `${m.label}: fewer than two days in the ${per} window`, values: null };
     const k = cdslWKs(lv[m.key]), ms = ['bear', 'base', 'bull'].map(c => m.b.mean + k[c] * m.b.sd);
-    return { key: m.key, label: m.label, sub: `${cdslWLvTxt(lv[m.key])} · ${ms.map(v => v.toFixed(v >= 10 ? 1 : 2)).join(' / ')}x`,
+    return { key: m.key, label: m.label, sub: `${cdslWLvTxt(lv[m.key])} · ${ms.map(v => v.toFixed(v >= 10 ? 1 : 2)).join(' / ')}x${m.key === 'pe' ? ` × ${CDSL_W_PE_FY}E EPS ÷ ${disc.toFixed(3)}` : ''}`,
       note: `${m.what} × ${ms.map(v => cdslWX(v, 2)).join(' / ')} (${cdslWLvTxt(lv[m.key])} of the ${per} band: mean ${cdslWX(m.b.mean, 2)}, SD ${cdslWX(m.b.sd, 2)})${m.per === 'share' ? '' : ` ÷ ${m.b.shares.toFixed(2)} Cr shares in force`}${m.tail || ''}`,
       values: { bear: cdslWBandValue(m.b, k.bear), base: cdslWBandValue(m.b, k.base), bull: cdslWBandValue(m.b, k.bull) } };
   });
@@ -1561,7 +1564,7 @@ function cdslWTargetPrice(pe, ps) {
       <div class="cdsl-small mut">${rows.map(r => `${r.label} ${w[r.key]}%`).join(' · ')}${total !== 100 && total > 0 ? ` — weights sum to ${total}%, so each is ÷ ${total}` : ''}</div></td>
       <td class="td c top b ${total === 100 ? 'up' : 'dn'}">${total}%</td>${['bear', 'base', 'bull'].map(c => cell(avg[c])).join('')}</tr></tbody></table></div>`;
   const sel = (key, kind, opts, val, txt) => `<select class="cdsl-sel" data-cdsl-w="${kind}:${key}" aria-label="${key} ${kind === 'sdb' ? 'Base case, SD from the mean' : 'Bear and Bull, SD either side of Base'}">${opts.map(o => `<option value="${o}"${o === val ? ' selected' : ''}>${txt(o)}</option>`).join('')}</select>`;
-  const wEdited = Object.keys(CDSL_W_TP_DEF).some(x => w[x] !== CDSL_W_TP_DEF[x]), sdEdited = !!cdslWStoreGet(CDSL_W_SD_STORE), split = Object.values(CDSL_W_TP_DEF).join(' / ');
+  const wEdited = Object.keys(CDSL_W_TP_DEF).some(x => w[x] !== CDSL_W_TP_DEF[x]), sdEdited = !!cdslWStoreGet(CDSL_W_SD_STORE), discEdited = rate !== CDSL_W_PE_RATE, split = Object.values(CDSL_W_TP_DEF).join(' / ');
   const right = `<div class="cdsl-set"><div class="th c">Settings</div><div class="cdsl-set-b">
     <div class="hd label-cond">SD levels · by method</div>
     <div class="sdgrid"><span class="cdsl-small mut">Method</span><span class="cdsl-small mut">Base${I('Where the Base case sits on the band: the mean, or a number of SDs from it.')}</span><span class="cdsl-small mut">Bear / Bull${I('How far Bear and Bull sit below and above Base, in SDs.')}</span>
@@ -1569,9 +1572,12 @@ function cdslWTargetPrice(pe, ps) {
     ${sdEdited ? '<div class="rowb"><button type="button" class="cdsl-wbtn" data-cdsl="tp-sd-reset">Discard SD edits</button><span class="mut">SD levels edited in this browser only</span></div>' : ''}
     <div class="hd label-cond">Bands · period for the mean and SD</div>
     <div class="rowb"><span>Period${I('Sets the mean and SD of the P/E and Mcap / Sales bands, and so their Bear / Base / Bull. Same buttons as above the charts.')}</span><div class="cdsl-wseg2">${rxSeg('cdslValWin2', CDSL_W_PERIODS, per, 'Target price period')}</div></div>
+    <div class="hd label-cond">P/E discounting</div>
+    <div class="rowb"><span>Discount rate${I(`${CDSL_W_PE_FY}E EPS × P/E is discounted back to ${CDSL_W_PE_TO}: ÷ (1 + rate)^${CDSL_W_PE_YRS}. Standard ${cdslWPct(CDSL_W_PE_RATE, 0)}.`)}</span><span><span class="cdsl-in" style="width:64px"><input inputmode="decimal" data-cdsl-w="disc:pe" value="${+(rate * 100).toFixed(2)}" aria-label="P/E discount rate, % a year"></span><span class="cdsl-small mut"> % a year · ${CDSL_W_PE_FY}E → ${CDSL_W_PE_TO}, ${CDSL_W_PE_YRS} years</span></span></div>
+    ${discEdited ? `<div class="rowb"><button type="button" class="cdsl-wbtn" data-cdsl="tp-disc-reset">Reset to ${cdslWPct(CDSL_W_PE_RATE, 0)}</button><span class="mut">edited in this browser only</span></div>` : ''}
     <div class="hd label-cond">Weights</div>
     <div class="rowb"><button type="button" class="cdsl-wbtn" data-cdsl="tp-w-reset"${wEdited ? '' : ' disabled'}>Reset weights to ${split}</button><span class="mut">${wEdited ? 'edited in this browser only' : `the standard ${split}`}</span></div>
-    <p class="rowb mut">Weights and SD levels stay in this browser (no server-side default).</p></div></div>`;
+    <p class="rowb mut">Weights, SD levels and the discount rate stay in this browser (no server-side default).</p></div></div>`;
   return `<div class="cdsl-tp"><div class="cdsl-bar"><span>Target price</span><span class="cdsl-bar-sub">₹ per share · vs CMP ₹${cdslWCr(price, 2)} (NSE close ${escHtml(cdslWDLong(last.date))})</span></div>
     <div class="cdsl-tp-g">${left}${right}</div>
     ${cdslWFoot(`${cdslWTag('Derived', 'accent')} ${cdslWTag('Not a recommendation')} P/E and Mcap / Sales use the SD levels set for each in Settings (shown under each method; standard Mean ± 1 SD) over the ${per} window. P/E: band multiple × ${CDSL_W_PE_FY}E consolidated EPS ₹${cdslWCr(eps.v, 2)}${CDSL_V.sc ? ' (open scenario)' : ''}, discounted to ${CDSL_W_PE_TO} at ${dTxt}. Mcap / Sales: band multiple × latest TTM total income ÷ shares (no forecast). Hover ⓘ for each method's arithmetic and sources. Upside is each value vs CMP ₹${cdslWCr(price, 2)}.`)}</div>`;
@@ -1683,7 +1689,7 @@ function cdslVWireVal(el) {
   rxOnSeg(el, 'cdslValWin', v => { CDSL_V.valWin = v; redraw(); });
   rxOnSeg(el, 'cdslValWin2', v => { CDSL_V.valWin = v; redraw(); });
 }
-// Valuation inputs (delegated 'change' on the tab): target weights and SD levels, in localStorage
+// Valuation inputs (delegated 'change' on the tab): target weights, SD levels and the P/E discount rate, in localStorage
 function cdslWOnInput(el) {
   const k = el.dataset.cdslW;
   if (!k) return false;
@@ -1691,6 +1697,9 @@ function cdslWOnInput(el) {
     const n = parseFloat(el.value), w = cdslWWeights();
     w[k.slice(2)] = isFinite(n) && n >= 0 ? n : 0;
     cdslWStoreSet(CDSL_W_TW_STORE, w);
+  } else if (k === 'disc:pe') {
+    const n = parseFloat(el.value);   // in %; blank or out of range returns to the standard rate
+    cdslWStoreSet(CDSL_W_PE_STORE, isFinite(n) && n >= 0 && n < 100 && n / 100 !== CDSL_W_PE_RATE ? n / 100 : null);
   } else if (k.startsWith('sdb:') || k.startsWith('sds:')) {
     const lv = cdslWSdLevels(), m = k.slice(4);
     lv[m] = Object.assign({}, lv[m], { [k.startsWith('sdb:') ? 'base' : 'spread']: parseFloat(el.value) });
@@ -1793,6 +1802,7 @@ function cdslVWire(el) {
     }
     else if (b.dataset.cdsl === 'csv') cdslVDownloadPl();
     else if (b.dataset.cdsl === 'tp-w-reset') { cdslWStoreSet(CDSL_W_TW_STORE, null); cdslVRenderTab('val'); cdslVDraw('val'); }
+    else if (b.dataset.cdsl === 'tp-disc-reset') { cdslWStoreSet(CDSL_W_PE_STORE, null); cdslVRenderTab('val'); cdslVDraw('val'); }
     else if (b.dataset.cdsl === 'tp-sd-reset') { cdslWStoreSet(CDSL_W_SD_STORE, null); cdslVRenderTab('val'); cdslVDraw('val'); }
   });
   el.addEventListener('change', e => { if (cdslWOnInput(e.target)) { cdslVRenderTab('val'); cdslVDraw('val'); } });
