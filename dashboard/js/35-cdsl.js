@@ -511,7 +511,7 @@ function cdslVAicChain() {
     { label: '× k (folios per CDSL holder)', fmt: v => cdslWCr(v, 3), noGrowth: true, get: fy => val(fy, cdslVG(M(fy), 21, 'Q4' + fy), 'billed folios ÷ (holders × share): calibrated to FY27, then FY26 k × (1 + k growth) a year (9_PL_Model row 21)') },
     { label: '= Billed folios, Cr', fmt: v => cr(v, 2), strong: true, get: fy => val(fy, cdslVM1(M(fy), fy).folios, 'holders × share × k; FY25–FY27 disclosed by CDSL (9_PL_Model row 17)') },
     { label: '× ₹ per folio', fmt: v => cr(v, 0), noGrowth: true, get: fy => val(fy, cdslVLev(M(fy), 'tariff'), 'SEBI tariff, unchanged since FY16') },
-    { label: '+ Residual, ₹ Cr', fmt: v => cr(v, 0), noGrowth: true, get: fy => val(fy, cdslVG(M(fy), 19, 'Q4' + fy), 'reported AIC − folios × ₹ 11: slab minimums, unlisted issuers (9_PL_Model row 19; held at FY27)') },
+    { label: '+ Residual, ₹ Cr', fmt: v => cr(v, 0), noGrowth: true, get: fy => val(fy, cdslVG(M(fy), 19, 'Q4' + fy), cdslVSwitch('residual_mode') === 'grow' ? 'reported AIC − folios × ₹ 11: slab minimums, unlisted issuers (9_PL_Model row 19; FY27 value, then +10% a year from FY28: residual_growth, AB 11 Dec 2026)' : 'reported AIC − folios × ₹ 11: slab minimums, unlisted issuers (9_PL_Model row 19; held at FY27)') },
     { label: '= AIC for the bill year, ₹ Cr', fmt: v => cr(v, 0), strong: true, tot: true, get: fy => val(fy, cdslVM1(M(fy), fy).aic, 'folios × ₹ per folio + residual; FY27 = H1 × 2 (9_PL_Model row 20)') },
     { label: 'AIC booked in the P&L, ₹ Cr', fmt: v => cr(v, 0), memo: true, get: fy => val(fy, cdslVG(M(fy), 23, fy), 'the four quarters of row 23 (a quarter of the bill each quarter)') },
   ];
@@ -565,7 +565,8 @@ function cdslVAicLevers() {
     ...(cdslVSwitch('share_mode') === 'decay' ? [['Share rise, first year (FY28 holders)', m => cdslWPct(cdslVLev(m, 'share_step'), 2), 'Average yearly rise FY24–FY27 (AB, 11 Dec 2026); then × the decay each year'],
       ['Share rise decay a year', m => fmtNum(cdslVLev(m, 'share_step_decay'), 2) + '×', 'FY28 holders 82.5%, FY29 84.5%, FY30 86.5% on the published inputs']] : []),
     ['k growth a year (from the FY28 bill)', m => cdslWPct(cdslVLev(m, 'k_growth'), 1), `Last year's rise in k; the 3-year average is ${cdslWPct(cdslVAicKg3(), 1)}`],
-    ['Residual, ₹ Cr a year', m => cdslWCr(cdslVLev(m, 'residual'), 0), 'Held at the FY27 run-rate'],
+    ['Residual, ₹ Cr a year', m => cdslWCr(cdslVLev(m, 'residual'), 0), cdslVSwitch('residual_mode') === 'grow' ? 'FY27 value; grows from the FY28 bill (residual_growth)' : 'Held at the FY27 run-rate'],
+    ...(cdslVSwitch('residual_mode') === 'grow' ? [['Residual growth a year (from FY28)', m => cdslWPct(cdslVLev(m, 'residual_growth'), 1), 'AB, 11 Dec 2026: ₹ 96.8 / 106.4 / 117.1 Cr for the FY28 / FY29 / FY30 bills on the published inputs']] : []),
     ['₹ per folio', m => cdslWCr(cdslVLev(m, 'tariff'), 0), 'SEBI tariff'],
   ];
   const body = rows.map(([l, f, w]) => { const b = f('b'), s = sc ? f('s') : b; return `<tr><td class="td stick">${l}</td><td class="td num">${b}</td>${sc ? `<td class="td num${s !== b ? ' cell-unfav' : ''}">${s}</td>` : ''}<td class="td wrap mut">${w}</td></tr>`; }).join('');
@@ -660,18 +661,19 @@ function cdslVAicMethodology() {
     <li><b>Nifty view.</b> ${cdslVPct(v[q[0]])} a quarter to Q4 FY28, ${cdslVPct(v[q[q.length - 1]])} after (the workbook).</li>
     <li><b>FY average.</b> (½ × opening March + June + September + December + ½ × closing March) ÷ 4.</li>
     <li><b>Billed folios.</b> Previous FY average holders × CDSL share (${cdslVPct(L.share, 2)}${cdslVSwitch('share_mode') === 'decay' ? `, then +${cdslVPct(L.share_step, 2)} a year decaying ${fmtNum(L.share_step_decay, 2)}× a year from the FY29 bill` : ''}) × k (${fmtNum(L.k, 4)} for FY26, growing ${cdslVPct(L.k_growth, 2)} a year from the FY28 bill).</li>
-    <li><b>AIC.</b> Billed folios × ₹ ${fmtNum(L.tariff, 0)} + residual (₹ ${fmtNum(L.residual, 2)} Cr); each quarter is a quarter of the year. FY27 AIC is H1 × 2 because the FY27 bill is already raised.</li></ol>
+    <li><b>AIC.</b> Billed folios × ₹ ${fmtNum(L.tariff, 0)} + residual (₹ ${fmtNum(L.residual, 2)} Cr${cdslVSwitch('residual_mode') === 'grow' ? `, growing ${cdslVPct(L.residual_growth, 1)} a year from the FY28 bill` : ''}); each quarter is a quarter of the year. FY27 AIC is H1 × 2 because the FY27 bill is already raised.</li></ol>
     <p><b>BO-accounts method</b> (the cross-check; the workbook's "method 1"): bill of FY t+1 = average CDSL BO accounts over FY t × folios per account (last / 4-year mean / trend), × ₹ ${fmtNum(L.tariff, 0)} + the same residual. Projected month-ends are a Tusk assumption (industry accounts growing at the online-data rate, CDSL at its share), pending AB. The market-holders method is the workbook's "Method 2".</p></div>`;
 }
 function cdslVM2Table() {
   if (!CDSL_V.ok) return '<div class="rx-empty">BO-accounts projections need the engine mirror, which differs from the published run.</div>';
-  const fy = ['FY28', 'FY29', 'FY30'], tar = m => cdslVLev(m, 'tariff'), res = m => cdslVLev(m, 'residual');
+  const fy = ['FY28', 'FY29', 'FY30'], tar = m => cdslVLev(m, 'tariff');
+  const res = (p, m) => { const rp = (cdslVAux(m) || {}).aic_residual; return rp && rp[p] != null ? rp[p] : cdslVLev(m, 'residual'); };
   const rows = [
     { label: 'Average CDSL BO accounts, lakh', d: 0, get: (p, m) => cdslVM2(m)[p].avg_accounts },
     { label: 'Folios per account (k)', d: 3, get: (p, m) => cdslVM2(m)[p].k },
     { label: 'Billed folios, Cr', d: 2, get: (p, m) => cdslVM2(m)[p].folios },
     { label: 'Folios × ₹ per folio', d: 1, get: (p, m) => cdslVM2(m)[p].folios * tar(m) },
-    { label: 'Residual', d: 1, get: (p, m) => res(m) },
+    { label: 'Residual', d: 1, get: (p, m) => res(p, m) },
     { label: '<b>AIC</b>', d: 1, get: (p, m) => cdslVM2(m)[p].aic }];
   return cdslVTable(fy.map(f => ({ p: f, label: f, tag: 'estimate' })), rows, { first: 'Bill year' });
 }
