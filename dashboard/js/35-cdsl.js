@@ -492,9 +492,11 @@ function cdslVAicN500Fy(hy, mode) {
   }
   return r.some(v => v == null) ? null : r.reduce((a, x) => a * (1 + x), 1) - 1;
 }
-function cdslVAicShare(hy, mode) {   // CDSL share of the holder year: calibrated years from 6_Method2, then the lever
+function cdslVAicShare(hy, mode) {   // CDSL share of the holder year: calibrated years from 6_Method2, then the run's path
   const k = ((CDSL_V.ev.m1_k_by_year || {}).rows || []).find(r => r.avg_fy === hy);
-  return k && cdslVYearNum(hy) <= 27 ? k.share : cdslVLev(mode, 'share');
+  if (k && cdslVYearNum(hy) <= 27) return k.share;
+  const sp = (cdslVAux(mode) || {}).aic_share;   // flat (workbook) or share_decay path, per holder year
+  return sp && sp[hy] != null ? sp[hy] : cdslVLev(mode, 'share');
 }
 // The bill-year chain: { label, cls, fmt, get(fy) → { v, src } }
 function cdslVAicChain() {
@@ -505,7 +507,7 @@ function cdslVAicChain() {
     { label: 'Nifty 500 return over the holder year', fmt: pct, noGrowth: true, get: fy => val(fy, cdslVAicN500Fy(P(fy), M(fy)), `${P(fy)}: four quarterly Nifty 500 returns compounded (9_PL_Model row 10; 8a col O before FY25)`) },
     { label: 'Average market holders, Cr', fmt: v => cr(v, 2), get: fy => val(fy, cdslVAvgHoldersFor(M(fy), fy), `average holders of ${P(fy)}: (½ opening March + Jun + Sep + Dec + ½ closing March) ÷ 4 (6_Method2 row 13; 9_PL_Model row 15)`) },
     { group: 'Bill: billed folios × ₹ per folio + residual' },
-    { label: '× CDSL share of demat accounts', fmt: pct, noGrowth: true, get: fy => val(fy, cdslVAicShare(P(fy), M(fy)), `CDSL ÷ (CDSL + NSDL) accounts, ${P(fy)} average (5_CDSL_Share; lever from FY28)`) },
+    { label: '× CDSL share of demat accounts', fmt: pct, noGrowth: true, get: fy => val(fy, cdslVAicShare(P(fy), M(fy)), cdslVSwitch('share_mode') === 'decay' ? `CDSL ÷ (CDSL + NSDL) accounts, ${P(fy)} average (5_CDSL_Share to FY27; then +2.15 pp a year, each year's rise 0.95× the last: share_decay, AB 11 Dec 2026)` : `CDSL ÷ (CDSL + NSDL) accounts, ${P(fy)} average (5_CDSL_Share; lever from FY28)`) },
     { label: '× k (folios per CDSL holder)', fmt: v => cdslWCr(v, 3), noGrowth: true, get: fy => val(fy, cdslVG(M(fy), 21, 'Q4' + fy), 'billed folios ÷ (holders × share): calibrated to FY27, then FY26 k × (1 + k growth) a year (9_PL_Model row 21)') },
     { label: '= Billed folios, Cr', fmt: v => cr(v, 2), strong: true, get: fy => val(fy, cdslVM1(M(fy), fy).folios, 'holders × share × k; FY25–FY27 disclosed by CDSL (9_PL_Model row 17)') },
     { label: '× ₹ per folio', fmt: v => cr(v, 0), noGrowth: true, get: fy => val(fy, cdslVLev(M(fy), 'tariff'), 'SEBI tariff, unchanged since FY16') },
@@ -559,7 +561,9 @@ function cdslVAicLevers() {
     ['Nifty 500 view, FY29–FY30', m => cdslWPct(avg(m, q => cdslVYearNum(q.slice(-4)) > 28), 2) + ' a quarter', 'Same, later years'],
     ['a: holder growth with a flat market', m => cdslWPct(cdslVLev(m, 'a'), 2) + ' a quarter', `Fitted, Mar-22 to Sep-26 (R² ${fmtNum(L.r2, 2)}, ${L.n_regression_points} quarters)`],
     ['b: extra growth per 1.00 of 12-month return', m => fmtNum(cdslVLev(m, 'b'), 3), 'So +10% on the Nifty 500 adds about ' + cdslWPct(L.b * 0.1, 1) + ' a quarter'],
-    ['CDSL share of demat accounts', m => cdslWPct(cdslVLev(m, 'share'), 1), 'FY27 to date, held flat'],
+    ['CDSL share of demat accounts', m => cdslWPct(cdslVLev(m, 'share'), 1), cdslVSwitch('share_mode') === 'decay' ? 'FY27 to date; the AIC bills then use +2.15 pp a year, decaying 5% a year (share_decay)' : 'FY27 to date, held flat'],
+    ...(cdslVSwitch('share_mode') === 'decay' ? [['Share rise, first year (FY28 holders)', m => cdslWPct(cdslVLev(m, 'share_step'), 2), 'Average yearly rise FY24–FY27 (AB, 11 Dec 2026); then × the decay each year'],
+      ['Share rise decay a year', m => fmtNum(cdslVLev(m, 'share_step_decay'), 2) + '×', 'FY28 holders 82.5%, FY29 84.5%, FY30 86.5% on the published inputs']] : []),
     ['k growth a year (from the FY28 bill)', m => cdslWPct(cdslVLev(m, 'k_growth'), 1), `Last year's rise in k; the 3-year average is ${cdslWPct(cdslVAicKg3(), 1)}`],
     ['Residual, ₹ Cr a year', m => cdslWCr(cdslVLev(m, 'residual'), 0), 'Held at the FY27 run-rate'],
     ['₹ per folio', m => cdslWCr(cdslVLev(m, 'tariff'), 0), 'SEBI tariff'],
@@ -655,7 +659,7 @@ function cdslVAicMethodology() {
     <li><b>Growth.</b> Holder growth in a quarter = a + b × Nifty 500 return over the 12 months to the prior quarter-end: a ${cdslVPct(L.a, 2)}, b ${fmtNum(L.b, 3)} (R² ${fmtNum(L.r2, 2)}, ${L.n_regression_points} quarters).</li>
     <li><b>Nifty view.</b> ${cdslVPct(v[q[0]])} a quarter to Q4 FY28, ${cdslVPct(v[q[q.length - 1]])} after (the workbook).</li>
     <li><b>FY average.</b> (½ × opening March + June + September + December + ½ × closing March) ÷ 4.</li>
-    <li><b>Billed folios.</b> Previous FY average holders × CDSL share (${cdslVPct(L.share, 2)}) × k (${fmtNum(L.k, 4)} for FY26, growing ${cdslVPct(L.k_growth, 2)} a year from the FY28 bill).</li>
+    <li><b>Billed folios.</b> Previous FY average holders × CDSL share (${cdslVPct(L.share, 2)}${cdslVSwitch('share_mode') === 'decay' ? `, then +${cdslVPct(L.share_step, 2)} a year decaying ${fmtNum(L.share_step_decay, 2)}× a year from the FY29 bill` : ''}) × k (${fmtNum(L.k, 4)} for FY26, growing ${cdslVPct(L.k_growth, 2)} a year from the FY28 bill).</li>
     <li><b>AIC.</b> Billed folios × ₹ ${fmtNum(L.tariff, 0)} + residual (₹ ${fmtNum(L.residual, 2)} Cr); each quarter is a quarter of the year. FY27 AIC is H1 × 2 because the FY27 bill is already raised.</li></ol>
     <p><b>BO-accounts method</b> (the cross-check; the workbook's "method 1"): bill of FY t+1 = average CDSL BO accounts over FY t × folios per account (last / 4-year mean / trend), × ₹ ${fmtNum(L.tariff, 0)} + the same residual. Projected month-ends are a Tusk assumption (industry accounts growing at the online-data rate, CDSL at its share), pending AB. The market-holders method is the workbook's "Method 2".</p></div>`;
 }
