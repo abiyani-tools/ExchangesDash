@@ -30,7 +30,7 @@ g.rxKpis = a => a.join(''); g.rxChip = t => `[${t}]`; g.rxSeg = () => '<seg>'; g
 g.rxHow = (s, h) => h; g.rxLegend = () => ''; g.rxCanvas = () => ''; g.rxSignedPct = v => (v >= 0 ? '+' : '-') + (Math.abs(v) * 100).toFixed(1);
 g.RX = new Proxy({}, { get: () => '#000' });
 const src = ['35-cdsl-model.js', '35-cdsl.js'].map(f => fs.readFileSync(DASH + '/js/' + f, 'utf8')).join('\\n');
-(0, eval)(src + '\\n;globalThis.T = { cdslVLoad, cdslVM1, cdslVG, cdslVChanges, cdslVSetLever, cdslVNiftyPreset, cdslVScenarioRun, cdslVBuildAic, cdslVBuildTxn, cdslVBuildIpo, cdslVBuildCas, cdslVBuildCosts, cdslVBuildPl, cdslVBuildVal, cdslVBuildDcf, cdslDRun, cdslDOnInput, cdslDInputs, cdslMDcf, cdslVValWindow, cdslVPlCsv, cdslVLeverVal, cdslWCagr, cdslWGrowth, cdslWBandValue, cdslWOnInput, cdslWPeRate, cdslWWeighted, cdslWSgn, cdslWCr, cdslWCell, cdslWQShift, cdslVBuildCas, cdslWShareHistory, cdslVCasFy, cdslVRegHistory, cdslVRegWindow, cdslVReadInput, cdslVDraftEff, CDSL_V_NOT_V2, cdslVDrawerHtml, cdslVRestore, CDSL_V_DRAWER_COSTS, cdslVAicRegCtl, CDSL_V_REG_WINS, cdslVRegAic, CDSL_V_FIELDS, cdslVSetBlock: cdslVSetLever, CDSL_V_FIELDS, cdslVReset, cdslVSetSwitch, cdslVWbRun, cdslVV2Bridge, cdslVEff, get S() { return CDSL_V; } };');
+(0, eval)(src + '\\n;globalThis.T = { cdslVLoad, cdslVM1, cdslVG, cdslVChanges, cdslVSetLever, cdslVNiftyPreset, cdslVScenarioRun, cdslVBuildAic, cdslVBuildTxn, cdslVBuildIpo, cdslVBuildCas, cdslVBuildCosts, cdslVBuildPl, cdslVBuildVal, cdslVBuildDcf, cdslVBuildBeta, cdslDRun, cdslDOnInput, cdslDInputs, cdslMDcf, cdslVValWindow, cdslVPlCsv, cdslVLeverVal, cdslWCagr, cdslWGrowth, cdslWBandValue, cdslWOnInput, cdslWPeRate, cdslWWeighted, cdslWSgn, cdslWCr, cdslWCell, cdslWQShift, cdslVBuildCas, cdslWShareHistory, cdslVCasFy, cdslVRegHistory, cdslVRegWindow, cdslVReadInput, cdslVDraftEff, CDSL_V_NOT_V2, cdslVDrawerHtml, cdslVRestore, CDSL_V_DRAWER_COSTS, cdslVAicRegCtl, CDSL_V_REG_WINS, cdslVRegAic, CDSL_V_FIELDS, cdslVSetBlock: cdslVSetLever, CDSL_V_FIELDS, cdslVReset, cdslVSetSwitch, cdslVWbRun, cdslVV2Bridge, cdslVEff, get S() { return CDSL_V; } };');
 global.fetch = async url => ({ ok: true, json: async () => { const v = /view=(\\w+)/.exec(url)[1]; return v === 'valuation' && g.VAL_EMPTY ? {} : rd({ lines: 'model_lines.json', evidence: 'evidence.json', inputs: 'inputs.json', run: 'run.json', valuation: 'valuation.json' }[v]); } });
 %s
 """
@@ -425,6 +425,25 @@ process.stdout.write(JSON.stringify(o));
         self.assertIn("must exceed terminal growth", out["hbad"])
         for h in (out["h"], out["h20"], out["hbad"]):
             self.assertNotIn("undefined", h); self.assertNotIn("NaN", h)
+
+    def test_high_beta_tab(self):
+        # High Beta Market Proxy (AB, 11 Dec 2026): the static study's KPIs, chart canvas and lead / lag table
+        hb = (DASHBOARD / "data" / "cdsl_high_beta.json").read_text()
+        out = node("""
+await T.cdslVLoad();
+const o = { none: T.cdslVBuildBeta() };
+T.S.hb = %s; o.h = T.cdslVBuildBeta();
+process.stdout.write(JSON.stringify(o));
+""" % hb)
+        doc = json.loads(hb)
+        self.assertIn("did not load", out["none"])   # the harness serves no static file
+        h = out["h"]
+        self.assertIn('Rolling 4-week return', h)   # the harness stubs rxCanvas
+        self.assertIn(f"{doc['stats']['corr_week']:.2f}", h); self.assertIn(f"{doc['stats']['beta']:.2f}×", h)
+        self.assertEqual(h.count("Nifty 500 leads by"), 8 + 6); self.assertEqual(h.count("CDSL leads by"), 8 + 6 + 1)   # + the KPI's lag
+        sig = [r for r in doc["ccf_weekly"] + doc["ccf_monthly"] if abs(r["corr"]) > r["band"]]
+        self.assertEqual(h.count("cell-fav"), len(sig))
+        self.assertNotIn("undefined", h); self.assertNotIn("NaN", h)
 
     def test_empty_valuation_keeps_source_needed(self):
         out = node("""

@@ -1,5 +1,5 @@
 // dashboard/js/35-cdsl.js — Brokers → "CDSL model": the engine's published CDSL run (/api/cdsl) as eight tabs. The tabs: AIC, Transaction income, IPO income,
-// CAS, Cost drivers, Consolidated P&L, Valuation and DCF. Every number shown is a published line (sb_cdsl_model_lines),
+// CAS, Cost drivers, Consolidated P&L, Valuation, DCF and High Beta Market Proxy (a static study, data/cdsl_high_beta.json). Every number shown is a published line (sb_cdsl_model_lines),
 // a published evidence panel (sb_cdsl_evidence), or, for a scenario and for the Method 2 AIC (not published), a result of
 // cdslModelRun in 35-cdsl-model.js, the tested mirror of the engine. Nothing is computed here beyond display arithmetic
 // (a YoY of two shown numbers, a Δ, a unit change). Scenarios live in memory (sessionStorage) and are never saved.
@@ -15,6 +15,7 @@ const CDSL_V_TABS = [
   { id: 'pl', label: 'Consolidated P&L', icon: 'temporal' },
   { id: 'val', label: 'Valuation', icon: 'advanced' },
   { id: 'dcf', label: 'DCF', icon: 'ratio' },
+  { id: 'beta', label: 'High Beta Market Proxy', icon: 'versus' },
 ];
 const CDSL_V_RATIO_ROWS = new Set([10, 12, 14, 21, 37, 53, 54, 55, 56, 57, 58]);   // checked to 1e-6, the rest to 0.01
 const CDSL_V_FYS = ['FY27', 'FY28', 'FY29', 'FY30'];
@@ -124,11 +125,12 @@ function cdslVParityOff(base, rows) {
 }
 async function cdslVLoad(owns) {
   // The run first: lines, evidence and inputs are then asked for that run, so they always come from one run
+  const hbP = fetch('./data/cdsl_high_beta.json').then(r => r.ok ? r.json() : null).catch(() => null);   // static study, not the run
   const [run, val] = await Promise.all([cdslVFetch('run'), cdslVFetch('valuation').catch(() => null)]);
   const [lines, evidence, doc] = await Promise.all(['lines', 'evidence', 'inputs'].map(v => cdslVFetch(v, run && run.run_id)));
   if (owns && !owns()) return;
   const S = cdslVFresh();
-  S.lines = lines; S.doc = doc; S.run = run;
+  S.lines = lines; S.doc = doc; S.run = run; S.hb = await hbP;
   S.val = val && Array.isArray(val.daily) && val.daily.some(r => r.pe != null) ? val : null;
   evidence.forEach(e => { S.ev[e.chart_key] = e.payload; });
   S.base = cdslVIndex(lines);
@@ -1818,6 +1820,64 @@ function cdslVBuildDcf() {
   return `<div class="rx cdsl-w">${intro}${card}${path}</div>`;
 }
 
+// ── tab 9: High Beta Market Proxy ────────────────────────────────────────────
+// CDSL against the Nifty 500 (AB, 11 Dec 2026): same-week co-movement at ~1.8× beta, and no lead or lag either way. A static study,
+// not part of the model run: scripts/cdsl_high_beta.py writes dashboard/data/cdsl_high_beta.json from weekly closes
+// (data/cdsl_high_beta_weekly.csv). Correlations are of log returns; lag k > 0 = the Nifty 500 leads CDSL by k periods.
+function cdslHbLagLabel(k, unit) {
+  if (!k) return `<b>Same ${unit}</b>`;
+  const n = Math.abs(k), u = n === 1 ? unit : unit + 's';
+  return k > 0 ? `Nifty 500 leads by ${n} ${u}` : `CDSL leads by ${n} ${u}`;
+}
+function cdslHbCell(r) {
+  if (!r) return '<td class="td num mut">—</td>';
+  const sig = Math.abs(r.corr) > r.band, src = `corr of ${r.n} pairs of log returns; noise band ±${r.band.toFixed(3)} (1.96 ÷ √${r.n})${sig ? ': significant' : ': inside the noise band'}`;
+  return `<td class="td num${sig ? ' cell-fav' : ''}">${cdslWNum((r.corr >= 0 ? '+' : CDSL_W_MINUS) + Math.abs(r.corr).toFixed(2), src)}</td>`;
+}
+function cdslHbTable(H) {
+  const wk = new Map(H.ccf_weekly.map(r => [r.lag, r])), mo = new Map(H.ccf_monthly.map(r => [r.lag, r]));
+  const lags = [...wk.keys()].sort((a, b) => b - a), band = m => { const r = m.get(0); return r ? `±${r.band.toFixed(2)}` : ''; };
+  const body = lags.map(k => `<tr class="${k ? '' : 'strong tot'}"><td class="td">${cdslHbLagLabel(k, 'week')}</td>${cdslHbCell(wk.get(k))}<td class="td">${mo.has(k) ? cdslHbLagLabel(k, 'month') : ''}</td>${cdslHbCell(mo.get(k))}</tr>`).join('');
+  return `<div class="cdsl-scroll pad"><table class="cdsl-wt"><thead><tr><th class="th l">Weekly returns · lag</th><th class="th">Correlation <span class="sdk">band ${band(wk)}</span></th><th class="th l">Monthly returns · lag</th><th class="th">Correlation <span class="sdk">band ${band(mo)}</span></th></tr></thead><tbody>${body}</tbody></table></div>`;
+}
+function cdslHbKpis(H) {
+  const s = H.stats, pc = v => `${Math.round(v * 100)}%`;
+  const off = H.ccf_weekly.filter(r => r.lag).reduce((m, r) => Math.abs(r.corr) > Math.abs(m.corr) ? r : m, { corr: 0 });
+  return rxKpis([
+    rxKpi('Same-week correlation', s.corr_week.toFixed(2), `monthly ${s.corr_month.toFixed(2)} · 4-week ${s.corr_4w.toFixed(2)}`, { accent: true }),
+    rxKpi('Beta to the Nifty 500', `${s.beta.toFixed(2)}×`, `weekly · R² ${s.r2.toFixed(2)}`),
+    rxKpi('Volatility, a year', `${pc(s.vol_cdsl)} vs ${pc(s.vol_nifty)}`, 'CDSL vs Nifty 500, weekly'),
+    rxKpi('Largest lagged correlation', (off.corr >= 0 ? '+' : CDSL_W_MINUS) + Math.abs(off.corr).toFixed(2), off.lag ? `${cdslHbLagLabel(off.lag, 'week')} · band ±${off.band.toFixed(2)}` : ''),
+    rxKpi('Return over the period', `${pc(s.ret_cdsl)} vs ${pc(s.ret_nifty)}`, 'CDSL vs Nifty 500, price'),
+  ], 'CDSL against the Nifty 500');
+}
+function cdslVBuildBeta() {
+  const H = CDSL_V && CDSL_V.hb;
+  if (!H || !Array.isArray(H.ret4w)) return '<div class="rx cdsl-w"><p class="cdsl-winfo warn">The study\'s data (data/cdsl_high_beta.json) did not load.</p></div>';
+  const s = H.stats, span = `${cdslWDLong(H.first_week)} to ${cdslWDLong(H.last_week)}, ${H.weeks} weeks`;
+  const intro = `<div class="cdsl-wrow sb"><p class="cdsl-intro">CDSL trades as a high-beta proxy for the market: it moves with the Nifty 500 in the same week at about ${s.beta.toFixed(1)}× the size, and neither leads the other. Unlike AIC, which follows the Nifty 500 with a lag, the share price prices the market in at once, so the lag helps forecast revenue, not the stock. ${cdslWTag('Static study')} Weekly closes, ${escHtml(span)}.</p></div>`;
+  const chart = cdslWSection('Rolling 4-week return · CDSL vs Nifty 500 × beta', `Nifty 500 return scaled by ${s.beta.toFixed(2)} so both swing alike · correlation ${s.corr_4w.toFixed(2)}`,
+    `<div class="cdsl-scroll pad">${rxCanvas('cdsl-cv-hb-4w')}${rxLegend([{ label: 'CDSL', color: RX.rev, kind: 'line' }, { label: `Nifty 500 × ${s.beta.toFixed(2)}`, color: RX.model, kind: 'line' }])}</div>`
+    + cdslWFoot(`Each point: the return over the 4 weeks to that week (overlapping windows). The lines peak and trough in the same weeks; CDSL breaks away on its own news (Nov 2023 rerating, Aug 2024 F&O and IPO activity, Jun 2025). Hover a point for the unscaled Nifty 500 return.`));
+  const table = cdslWSection('Lead / lag correlation of returns', 'highlighted: outside the 95% noise band', cdslHbTable(H)
+    + cdslWFoot(`Correlation of CDSL's log return in period t with the Nifty 500's in t − k. "Nifty 500 leads" = the index's earlier return against CDSL's later one; "CDSL leads" the reverse. Noise band ±1.96 ÷ √n. Monthly closes: the last weekly close of each month. Only the same period is significant: one borderline lag in 16 is what chance gives. Source: ${escHtml(H.source)}; built ${escHtml(cdslWDLong(H.built))} by scripts/cdsl_high_beta.py.`));
+  return `<div class="rx cdsl-w">${intro}${cdslHbKpis(H)}${chart}${table}</div>`;
+}
+function cdslVDrawBeta() {
+  const H = CDSL_V && CDSL_V.hb;
+  if (!H || !Array.isArray(H.ret4w)) return;
+  const R = H.ret4w, pct = v => v == null ? null : +(v * 100).toFixed(2);
+  rxChart('brk-cdsl-hb-4w', 'cdsl-cv-hb-4w', 320, { type: 'line', data: { labels: R.map(r => cdslWDShort(r.week)), datasets: [
+    cdslVLine('CDSL', R.map(r => pct(r.cdsl)), RX.rev, { borderWidth: 1.5 }),
+    cdslVLine(`Nifty 500 × ${H.stats.beta.toFixed(2)}`, R.map(r => pct(r.nifty_beta)), RX.model, { borderWidth: 1.5 })] },
+    options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+      plugins: { tooltip: { callbacks: { title: it => `4 weeks to the week of ${cdslWDLong(R[it[0].dataIndex].week)}`,
+        label: c => ` ${c.dataset.label}: ${c.parsed.y >= 0 ? '+' : ''}${c.parsed.y.toFixed(1)}%`,
+        footer: it => `Nifty 500 unscaled: ${(R[it[0].dataIndex].nifty * 100).toFixed(1)}%` } } },
+      scales: { x: { ticks: { maxTicksLimit: 12, autoSkip: true, maxRotation: 0 }, grid: { display: false } },
+        y: { ticks: { callback: v => `${v}%` }, grid: { color: c => c.tick.value === 0 ? RX.axis : RX.grid } } } } });
+}
+
 // ── drawer ───────────────────────────────────────────────────────────────────
 // Workbook cost levers that Driver model v2 replaces: hidden under v2, where they would change nothing (AB, 11 Dec 2026)
 const CDSL_V_NOT_V2 = ['employee_growth.H2FY27', 'taper_employee_pp', 'sebi_ipf_ratio'];
@@ -1946,7 +2006,7 @@ function cdslVWire(el) {
 function cdslVRenderTab(tab) {
   const el = cdslVSection(tab);
   if (!el) return;
-  const build = { aic: cdslVBuildAic, txn: cdslVBuildTxn, ipo: cdslVBuildIpo, cas: cdslVBuildCas, costs: cdslVBuildCosts, pl: cdslVBuildPl, val: cdslVBuildVal, dcf: cdslVBuildDcf }[tab];
+  const build = { aic: cdslVBuildAic, txn: cdslVBuildTxn, ipo: cdslVBuildIpo, cas: cdslVBuildCas, costs: cdslVBuildCosts, pl: cdslVBuildPl, val: cdslVBuildVal, dcf: cdslVBuildDcf, beta: cdslVBuildBeta }[tab];
   el.innerHTML = build();
   cdslVWire(el);
   rxOnSeg(el, 'cdslCost', v => { cdslVSetSwitch('costs_mode', v); cdslVApply(); });
@@ -1963,7 +2023,7 @@ function cdslVRenderTab(tab) {
   if (tab === 'pl') rxOnSeg(el, 'cdslPlView', v => { CDSL_V.plView = v; cdslVRenderTab('pl'); cdslVDraw('pl'); });
 }
 function cdslVDraw(tab) {
-  try { ({ aic: cdslVDrawAic, txn: cdslVDrawTxn, ipo: cdslVDrawIpo, cas: cdslVDrawCas, costs: cdslVDrawCosts, pl: cdslVDrawPl, val: cdslVDrawVal }[tab] || (() => {}))(); } catch (err) { console.error(`CDSL model: ${tab} charts failed`, err); }
+  try { ({ aic: cdslVDrawAic, txn: cdslVDrawTxn, ipo: cdslVDrawIpo, cas: cdslVDrawCas, costs: cdslVDrawCosts, pl: cdslVDrawPl, val: cdslVDrawVal, beta: cdslVDrawBeta }[tab] || (() => {}))(); } catch (err) { console.error(`CDSL model: ${tab} charts failed`, err); }
 }
 function cdslVRender() { CDSL_V_TABS.forEach(t => { cdslVRenderTab(t.id); cdslVDraw(t.id); }); }
 function cdslVMeta() {
@@ -1977,7 +2037,7 @@ registerBrokerView({
   id: CDSL_V_ID,
   label: 'CDSL model',
   tabs: CDSL_V_TABS,
-  titles: { aic: 'CDSL model: annual issuer charges (AIC)', txn: 'CDSL model: transaction income', ipo: 'CDSL model: IPO and corporate action income', cas: 'CDSL model: CAS and other income', costs: 'CDSL model: cost drivers', pl: 'Consol P&L · CDSL', val: 'Valuation · CDSL', dcf: 'DCF · CDSL' },
+  titles: { aic: 'CDSL model: annual issuer charges (AIC)', txn: 'CDSL model: transaction income', ipo: 'CDSL model: IPO and corporate action income', cas: 'CDSL model: CAS and other income', costs: 'CDSL model: cost drivers', pl: 'Consol P&L · CDSL', val: 'Valuation · CDSL', dcf: 'DCF · CDSL', beta: 'High Beta Market Proxy · CDSL' },
   load: owns => cdslVLoad(owns),
   build: cdslVRender,
   onShow: tab => cdslVDraw(tab),
