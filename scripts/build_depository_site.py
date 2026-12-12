@@ -8,7 +8,8 @@ A CDSL-only copy of dashboard/ (AB, 5 Dec 2026: "only needs to have the CDSL wor
      tracker (js/30-brokers.js, /api/brokers?broker=CDSL) shows inside its Transaction income tab (AB, 6 Dec 2026). Exchanges, the other brokers and MTF are left out: their scripts are
      not copied or loaded, index.html loses their markup, and js/99-init.js gets the init() of
      scripts/depository/init.js, which drops the non-CDSL broker views and opens the CDSL model.
-  2. No data/ folder and no /data proxy: neither CDSL view reads the exchange data files.
+  2. No /data proxy and none of the exchange data files: data/ holds only KEEP_DATA, the static files the CDSL model reads
+     (the High Beta Market Proxy study, AB 11 Dec 2026).
   3. Only api/brokers.js (set to serve CDSL alone) and api/cdsl.js; no crons, no cron endpoints, no ignoreCommand (CLI deploys).
 Both APIs read Supabase with env BROKERS_SUPABASE_KEY (publishable, read-only). Sign-in middleware is kept as is:
 it enforces nothing unless AUTH_REQUIRED=1 (not set: the site is public, AB's choice).
@@ -27,6 +28,7 @@ KEEP_JS = ['00-core.js', '01-data.js', '02-banner-glance.js', '30-brokers.js', '
            '35-cdsl-model.js', '35-cdsl.js',
            '99-init.js']
 KEEP_API = ['brokers.js', 'cdsl.js']
+KEEP_DATA = ['cdsl_high_beta.json']   # js/35-cdsl.js fetches ./data/<name>
 SKIP = {'data', 'js', 'api', '.vercel', 'vercel-ignore-build.sh', 'live.html', 'index.html', 'vercel.json',
         'tusk-exchange-logo.png'}   # the logo: BRAND_HTML replaces it
 
@@ -118,6 +120,9 @@ def build():
         shutil.copy2(SRC / 'js' / name, OUT / 'js' / name)
     init = OUT / 'js' / '99-init.js'
     init.write_text(_sub(r'async function init\(\) \{.*?\n\}\n', lambda _: INIT.read_text(), init.read_text()))
+    (OUT / 'data').mkdir()
+    for name in KEEP_DATA:
+        shutil.copy2(SRC / 'data' / name, OUT / 'data' / name)
     (OUT / 'api').mkdir()
     for name in KEEP_API:
         shutil.copy2(SRC / 'api' / name, OUT / 'api' / name)
