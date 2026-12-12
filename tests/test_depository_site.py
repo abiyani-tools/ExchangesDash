@@ -42,6 +42,10 @@ class DepositorySiteTest(unittest.TestCase):
         self.assertIn("const DEPOSITORY_VIEWS = ['cdsl-model'];", js)   # the tracker sits inside Transaction income
         self.assertIn('function startDashboard()', js)   # the main site's load check, unchanged
         self.assertFalse((out.parent.parent / 'tusk-exchange-logo.png').exists())
+        data = out.parent.parent / 'data'
+        self.assertEqual(sorted(f.name for f in data.iterdir()), sorted(site.KEEP_DATA))   # only the CDSL model's static files
+        for name in site.KEEP_DATA:
+            self.assertIn(f"'./data/{name}'", (ROOT / 'dashboard' / 'js' / '35-cdsl.js').read_text())
 
     def test_brokers_api_cdsl_only(self):
         src = (ROOT / 'dashboard' / 'api' / 'brokers.js').read_text()
