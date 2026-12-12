@@ -60,8 +60,13 @@ def fetch_indiavix_map(start_date, end_date):
         if hist.empty:
             print("WARNING: No VIX data returned from Yahoo Finance")
             return {}
-        result = {str(idx.date()): round(float(row["Close"]), 4)
-                  for idx, row in hist.iterrows()}
+        # A partial current-day bar can carry Close NaN: skip it, or json.dump
+        # writes a bare NaN that the dashboard's JSON.parse rejects
+        result = {}
+        for idx, row in hist.iterrows():
+            close = float(row["Close"])
+            if math.isfinite(close) and close > 0:
+                result[str(idx.date())] = round(close, 4)
         print(f"Fetched {len(result)} India VIX data points ({start_date} to {end_date})")
         return result
     except ImportError:
@@ -70,6 +75,53 @@ def fetch_indiavix_map(start_date, end_date):
     except Exception as e:
         print(f"WARNING: VIX fetch failed (non-fatal): {e}")
         return {}
+
+
+def _finite_vix(value):
+    """A VIX value as a float, or 0 when it is missing, non-numeric or not finite."""
+    try:
+        v = float(value or 0)
+    except (TypeError, ValueError):
+        return 0.0
+    return v if math.isfinite(v) else 0.0
+
+
+def apply_vix(all_daily, fetch=None, refresh_last=10):
+    """Fill India VIX on rows missing it and re-check the last `refresh_last`
+    rows (trading days), whose yfinance value can be the previous day's close.
+    Older non-zero rows are never touched, and 0 never overwrites a value.
+    A non-finite value (NaN, inf) is never written and counts as missing.
+    `fetch` defaults to fetch_indiavix_map, looked up at call time.
+    Returns the changed dates in date order."""
+    if fetch is None:
+        fetch = fetch_indiavix_map
+    if not all_daily:
+        return []
+    recent = all_daily[-refresh_last:] if refresh_last > 0 else []
+    recent_dates = {r["date"] for r in recent}
+    zero = [r["date"] for r in all_daily if not _finite_vix(r.get("vix"))]
+    starts = zero[:1] + [recent[0]["date"]] if recent else zero[:1]
+    if not starts:
+        print("All records already have VIX data")
+        return []
+    vix_start, vix_end = min(starts), all_daily[-1]["date"]
+    print(f"Fetching VIX for {len(zero)} records missing it and the last "
+          f"{len(recent)} days ({vix_start} to {vix_end})")
+    vix_map = fetch(vix_start, vix_end)
+    if not vix_map:
+        return []
+    changed = []
+    for rec in all_daily:
+        new = _finite_vix(vix_map.get(rec["date"]))
+        if new <= 0:
+            continue
+        old = _finite_vix(rec.get("vix"))
+        if old == 0 or (rec["date"] in recent_dates and abs(new - old) > 0.005):
+            rec["vix"] = new
+            changed.append(rec["date"])
+    filled = sum(1 for r in all_daily if _finite_vix(r.get("vix")) > 0)
+    print(f"VIX applied: {len(changed)} changed; {filled}/{len(all_daily)} records now have VIX data")
+    return changed
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -476,10 +528,21 @@ def get_supabase_client():
     from supabase import create_client
     return create_client(SUPABASE_URL, SUPABASE_KEY)
 
-def get_existing_dates(supabase):
-    """Get all existing dates from nse_daily table."""
-    result = supabase.table("nse_daily").select("date").execute()
-    return {row["date"] for row in result.data}
+def get_existing_dates(supabase, batch_size=1000):
+    """Every date stored in nse_daily, read in pages: the API returns at most
+    1,000 rows a request, so a single select would miss dates once the table
+    holds more."""
+    dates, offset = set(), 0
+    while True:
+        result = (supabase.table("nse_daily")
+                  .select("date")
+                  .order("date")
+                  .range(offset, offset + batch_size - 1)
+                  .execute())
+        dates.update(row["date"] for row in result.data)
+        if len(result.data) < batch_size:
+            return dates
+        offset += batch_size
 
 def upsert_daily_records(supabase, records):
     """Upsert parsed daily records into Supabase."""
@@ -941,16 +1004,83 @@ def nse_ratio_model(pnl_history):
     }
 
 
+def nse_other_txn_charges(pnl_history, daily, special_sessions=None):
+    """NSE's transaction charges that are not in the daily equity F&O and cash
+    files (mutual fund platform, currency derivatives, NSEIX), in ₹ Cr per
+    trading session: reported transaction_rev less the daily sum, averaged over
+    the ratio model's base quarters. The daily sum is priced at the fee rules
+    then in force (reprice_date_effective), since it is compared with what NSE
+    actually charged; at today's rates a fee change would show up as a gap.
+
+    special_sessions (Muhurat, DR tests; kept out of `daily` by
+    trading_calendar.split_special) are in NSE's reported charges too, so their
+    revenue is added to the daily sum, but they are not counted as sessions;
+    otherwise a Muhurat (₹19.33 Cr on 8 Nov 2026) would be read as other
+    charges and spread over every forecast session.
+
+    Our daily sum fell short of reported transaction charges by ₹27–50 Cr a
+    quarter from Q3 FY 2025 (flat fees) to Q2 FY 2027; NSE's own model types
+    these charges in (₹39 Cr in Q1 FY 2027, ₹49 Cr in Q2). Returns None when a
+    base quarter has no daily rows or a negative gap, and prints a WARNING
+    naming the quarter and the reason: the forecast then leaves these charges
+    out (about ₹45 Cr a quarter in FY 2027), which must not pass unnoticed."""
+    def missing(reason):
+        print(f"WARNING: NSE other transaction charges not measured ({reason}); "
+              "the forecast leaves them out (0 a session)")
+        return None
+
+    m = nse_ratio_model(pnl_history)
+    if not m:
+        return missing("no ratio model: no reported quarter with a revenue split, or one of its ratios is missing")
+    base = set(m["base_quarters"])
+    def in_base(rows):
+        return reprice_date_effective([d for d in (rows or []) if d.get("fy_quarter") in base])
+
+    by_q = {}
+    for d in in_base(daily):
+        s = by_q.setdefault(d["fy_quarter"], [0.0, 0])
+        s[0] += _num(d, "total_rev")
+        s[1] += 1
+    special = {}
+    for d in in_base(special_sessions):
+        special[d["fy_quarter"]] = special.get(d["fy_quarter"], 0.0) + _num(d, "total_rev")
+    reported = {r["quarter"]: _pnl_num(r, "transaction_rev") for r in pnl_history
+                if r.get("quarter") in base and not r.get("is_predicted")}
+    per_q = []
+    for q in m["base_quarters"]:
+        daily_sum, days = by_q.get(q, (0.0, 0))
+        daily_sum += special.get(q, 0.0)
+        if not days:
+            return missing(f"{q}, a base quarter, has no daily rows")
+        if q not in reported:
+            return missing(f"{q}, a base quarter, has no reported transaction_rev")
+        if reported[q] < daily_sum:
+            return missing(f"{q}'s reported transaction_rev ₹{reported[q]:,.2f} Cr is below "
+                           f"the daily files' ₹{daily_sum:,.2f} Cr")
+        per_q.append({"quarter": q, "reported": round(reported[q], 2), "daily_sum": round(daily_sum, 2),
+                      "special_rev": round(special.get(q, 0.0), 2),
+                      "days": days, "per_day": round((reported[q] - daily_sum) / days, 4)})
+    return {
+        "per_day": round(sum(x["per_day"] for x in per_q) / len(per_q), 4),
+        "quarters": per_q,
+    }
+
+
 def compute_predicted_quarters(pnl_predictor, pnl_history, quarterly):
     """Build the pnl_predicted_quarters dict: the default NSE forecast (ratio
     model, see nse_ratio_model) for
 
       - the current quarter (label "CURRENT" in the dashboard), from the
         transaction revenue extrapolated by pnl_predictor
-      - the next quarter, that transaction revenue grown at the current
-        quarter's YoY per-day rate
+      - the next quarter, the daily-file part of that transaction revenue
+        grown at the current quarter's YoY per-day rate, plus the same other
+        transaction charges (nse_other_txn_charges); the current quarter's
+        special sessions are not carried over
 
     EBITDA is operating EBITDA (EBITDA_DEFINITION); forecasts carry no one-offs.
+    transaction_rev is on NSE's reported basis (daily files + the quarter's
+    special sessions + other transaction charges), the basis the ratio model's
+    ratios are taken on.
     """
     if not pnl_predictor or not pnl_history:
         return {}
@@ -958,7 +1088,10 @@ def compute_predicted_quarters(pnl_predictor, pnl_history, quarterly):
     if not m:
         return {}
 
-    def build_entry(txn_rev):
+    other_txn = float(pnl_predictor.get("other_txn_rev") or 0)
+    special = float(pnl_predictor.get("special_rev") or 0)
+
+    def build_entry(txn_rev, special_rev=0.0):
         op_rev  = txn_rev * (1 + m["other_operating_revenue_ratio"])
         non_op  = txn_rev * m["non_operating_income_ratio"]
         total   = op_rev + non_op
@@ -971,6 +1104,9 @@ def compute_predicted_quarters(pnl_predictor, pnl_history, quarterly):
         margin  = round(ebitda / op_rev, 4) if op_rev else 0
         return {
             "transaction_rev":         round(txn_rev, 2),
+            "segments_rev":            round(txn_rev - other_txn - special_rev, 2),
+            "special_rev":             round(special_rev, 2),
+            "other_txn_rev":           round(other_txn, 2),
             "operating_revenue":       round(op_rev, 2),
             "non_operating_income":    round(non_op, 2),
             "total_revenue":           round(total, 2),
@@ -996,7 +1132,7 @@ def compute_predicted_quarters(pnl_predictor, pnl_history, quarterly):
     # Current quarter: from live trading data via pnl_predictor. Named from the
     # data (latest quarter with trading days), not the wall clock.
     cq_name = quarterly[-1]["quarter"] if quarterly else date_to_fy_quarter(datetime.now())
-    result[cq_name] = build_entry(pnl_predictor["transaction_rev_extrapolated"])
+    result[cq_name] = build_entry(pnl_predictor["transaction_rev_extrapolated"], special)
 
     # Next quarter: YoY-growth projection
     nq_name = _next_quarter(cq_name)
@@ -1018,12 +1154,14 @@ def compute_predicted_quarters(pnl_predictor, pnl_history, quarterly):
     else:
         yoy_growth = 0.10
 
-    result[nq_name] = build_entry(pnl_predictor["transaction_rev_extrapolated"] * (1 + yoy_growth))
+    # A Muhurat or DR test is a one-off: only the regular sessions grow
+    segments = pnl_predictor["transaction_rev_extrapolated"] - other_txn - special
+    result[nq_name] = build_entry(segments * (1 + yoy_growth) + other_txn)
 
     return result
 
 
-def compute_enriched(daily, quarterly, pnl):
+def compute_enriched(daily, quarterly, pnl, special_sessions=None):
     enriched = {
         "summary_total": seg_summary(daily, "total_rev"),
         "seg_options":   seg_summary(daily, "opt_rev"),
@@ -1035,20 +1173,39 @@ def compute_enriched(daily, quarterly, pnl):
     cq = quarterly[-1] if quarterly else None
     if cq and pnl:
         days_so_far = cq["days"]
-        expected_days = 62
+        expected_days, days_basis = trading_calendar.quarter_sessions(
+            "nse", cq["quarter"], days_so_far, max(r["date"] for r in daily if r.get("fy_quarter") == cq["quarter"]))
         daily_avg = float(cq["total_rev"]) / max(days_so_far, 1)
         # All non-transaction revenue (other operating revenue + non-operating
         # income) per ₹ of transaction revenue, from the ratio model.
         other_income_ratio = 0.4714
         if model:
             other_income_ratio = model["other_operating_revenue_ratio"] + model["non_operating_income_ratio"]
-        txn_rev_extrap = round(daily_avg * expected_days, 2)
+        # The daily files cover equity F&O and cash only; NSE's reported
+        # transaction charges (the ratio model's base) also hold its MF,
+        # currency and NSEIX charges, carried here per session.
+        other = nse_other_txn_charges(pnl, daily, special_sessions)
+        other_per_day = other["per_day"] if other else 0.0
+        segments_extrap = round(daily_avg * expected_days, 2)
+        other_txn_rev = round(other_per_day * expected_days, 2)
+        # This quarter's special sessions (Muhurat, DR tests) are in NSE's
+        # reported charges but kept out of the session average: add them as
+        # banked, at today's rates like every row here.
+        special_rev = round(sum(_num(d, "total_rev") for d in (special_sessions or [])
+                                if d.get("fy_quarter") == cq["quarter"]), 2)
+        txn_rev_extrap = round(segments_extrap + special_rev + other_txn_rev, 2)
         total_rev_pred = txn_rev_extrap * (1 + other_income_ratio)
         enriched["pnl_predictor"] = {
             "quarter": cq["quarter"],
             "daily_avg_rev": round(daily_avg, 4),
             "trading_days_so_far": days_so_far,
             "expected_trading_days": expected_days,
+            "expected_days_basis": days_basis,
+            "segments_rev_extrapolated": segments_extrap,
+            "special_rev": special_rev,
+            "other_txn_per_day": other_per_day,
+            "other_txn_rev": other_txn_rev,
+            "other_txn_basis": other["quarters"] if other else [],
             "transaction_rev_extrapolated": txn_rev_extrap,
             "other_income_ratio": round(other_income_ratio, 4),
             "total_revenue_predicted": round(total_rev_pred, 2),
@@ -1117,7 +1274,7 @@ def build_outputs(all_daily, pnl, pnl_fy, cost_ratios):
 
     take_rates = {"futures": TR_FUT, "options": TR_OPT, "cash": TR_CASH}
 
-    enriched = compute_enriched(all_daily, quarterly, pnl)
+    enriched = compute_enriched(all_daily, quarterly, pnl, special)
 
     dashboard_json = build_dashboard_json(
         all_daily, quarterly, monthly, weekly, dow_avg, summary_obj,
@@ -1301,27 +1458,15 @@ def main():
     still = [r["date"] for r in all_daily if missing_detail(r)]
     print(f"Activity detail filled on {len(detail_filled)} row(s); still missing on {len(still)}"
           + (f" ({still[0]} … {still[-1]})" if still else ""))
-    to_rewrite = detail_filled | set(corrected)
+    # Fill missing VIX and re-check the last 10 days (yfinance sometimes returns
+    # the previous day's close)
+    vix_changed = apply_vix(all_daily)
+
+    to_rewrite = detail_filled | set(corrected) | set(vix_changed)
     if supabase and to_rewrite:
         upsert_daily_records(supabase, [r for r in all_daily if r["date"] in to_rewrite])
 
     print(f"Total daily records: {len(all_daily)}")
-
-    # Apply VIX to any records that are missing it (vix == 0)
-    missing_vix = [d for d in all_daily if not float(d.get("vix", 0) or 0)]
-    if missing_vix:
-        vix_start = missing_vix[0]["date"]
-        vix_end   = missing_vix[-1]["date"]
-        print(f"Fetching VIX for {len(missing_vix)} records missing it ({vix_start} to {vix_end})")
-        vix_map = fetch_indiavix_map(vix_start, vix_end)
-        if vix_map:
-            for rec in all_daily:
-                if not float(rec.get("vix", 0) or 0):
-                    rec["vix"] = vix_map.get(rec["date"], 0)
-            filled = sum(1 for r in all_daily if float(r.get("vix", 0) or 0) > 0)
-            print(f"VIX applied: {filled}/{len(all_daily)} records now have VIX data")
-    else:
-        print("All records already have VIX data")
 
     # Steps 5-6: Recompute aggregates and enriched data (at today's rates)
     out = build_outputs(all_daily, pnl, pnl_fy, cost_ratios)
@@ -1344,6 +1489,11 @@ def main():
     # Step 8: Write local JSON files (for git commit → Vercel deploy)
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     dashboard_json = out["dashboard"]
+    # The run's count: days whose published row is new, corrected or gone,
+    # against the file as last committed (not the days NSE's fetch returned)
+    previous_path = DATA_DIR / "dashboard_data.json"
+    previous = json.loads(previous_path.read_text()) if previous_path.exists() else {}
+    changed = trading_calendar.changed_days(previous, dashboard_json)
 
     with open(DATA_DIR / "dashboard_data.json", "w") as f:
         json.dump(dashboard_json, f, separators=(',', ':'))
@@ -1367,12 +1517,12 @@ def main():
     print(f"  Latest date: {summary_obj.get('last_date', 'N/A')}")
     print(f"  Total daily records: {len(all_daily)}")
     print(f"  Current quarter: {summary_obj.get('current_quarter', 'N/A')}")
-    new_count_final = len(to_insert) if supabase and 'to_insert' in dir() else len(new_parsed)
-    print(f"  New days this run: {new_count_final}")
+    print(f"  New or changed days this run: {len(changed)}"
+          + (f" ({changed[0]} … {changed[-1]})" if changed else ""))
     print("=" * 60)
 
-    # Return count for GitHub Actions to decide if commit is needed
-    return new_count_final
+    # The workflow runs the share analysis and the Excel sync only when this is non-zero
+    return len(changed)
 
 
 if __name__ == "__main__":

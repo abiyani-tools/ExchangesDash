@@ -67,15 +67,39 @@ class VercelIgnoreBuild(unittest.TestCase):
     def test_bot_data_commits_skip(self):
         for msg in ["📊 NSE update: 2026-10-19 — 1 new day(s)",
                     "📊 BSE update: 2026-10-19 — 1 new day(s)",
+                    "📊 NSE update: 2026-11-04 — 2 new or changed day(s)",
                     "📊 MCX update: 2026-10-19 — 0 new day(s)",
+                    "📊 MTF update: 2026-10-19 — 2 new day(s)",
+                    "📊 Participants update: 2026-11-12 — 14 new day(s)",
                     "📈 NSE share analysis: 2026-10-19",
                     "📈 BSE share analysis: 2026-10-19",
                     "📈 MCX share analysis: 2026-10-19",
                     "📡 Live update: 2026-10-19 09:15 UTC",
                     "📡 BSE Live update: 2026-10-19 09:15 UTC",
-                    "📡 MCX Live update: 2026-10-19 09:15 UTC"]:
+                    "📡 MCX Live update: 2026-10-19 09:15 UTC",
+                    "📈 Intraday prices: 2026-11-23 — 1 session(s)",
+                    "📈 Options history: 2026-11-25 — 1 day(s)",
+                    "📅 Results calendar: 2026-11-30 — 2 announced"]:
             with self.subTest(msg=msg):
                 self.assertEqual(self.run_script(self.data_commit(msg)), SKIP)
+
+    def test_intraday_prices_over_undeployed_bot_data_skips(self):
+        # The day's exchange data waits for the [deploy] commit; a later intraday-prices
+        # commit (repo-root data/intraday only) must not deploy it early.
+        self.data_commit("📊 NSE update: 2026-11-23 — 1 new day(s)")
+        msg = "📈 Intraday prices: 2026-11-23 — 1 session(s)"
+        self.commit(msg, **{"data/intraday/5m/2026-11.csv": "ts,symbol\n"})
+        self.assertEqual(self.run_script(msg), SKIP)
+        # Without the bot message the undeployed exchange data would go out with it.
+        self.assertEqual(self.run_script("Save intraday prices"), BUILD)
+
+    def test_options_history_over_undeployed_bot_data_skips(self):
+        # options-history.yml commits at 13:30 UTC, when the 12:30 UTC slot's exchange data
+        # is usually still waiting for the 15:30 UTC [deploy]: it must not deploy it early.
+        self.data_commit("📊 NSE update: 2026-11-25 — 1 new day(s)")
+        msg = "📈 Options history: 2026-11-25 — 1 day(s)"
+        self.commit(msg, **{"data/options/MCX/2026-11.csv": "date,type\n"})
+        self.assertEqual(self.run_script(msg), SKIP)
 
     def test_deploy_marker_builds(self):
         self.data_commit("📊 NSE update: 2026-10-19 — 1 new day(s)")

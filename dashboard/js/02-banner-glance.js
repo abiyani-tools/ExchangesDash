@@ -7,12 +7,11 @@
 
 // An exchange's dashboard file at today's rates, the basis of the live polls and
 // /api/revenue: the banner's last resort, and what live figures are compared
-// with (actual close, QTD average) whatever the Fees toggle. The preloaded
-// MARKET_RAW copy serves unless it is the _eff variant, whose BSE cash is
-// priced at the calibrated rate instead.
+// with (actual close, QTD average). The preloaded MARKET_RAW copy serves when
+// there is one; otherwise the file is fetched.
 const TODAY_RATES_DATA = {};    // exchange → { json, at } at-today's-rates file
 async function todayRatesData(ex) {
-  if (MARKET_RAW[ex] && !MARKET_EFF[ex]) return MARKET_RAW[ex];
+  if (MARKET_RAW[ex]) return MARKET_RAW[ex];
   const c = TODAY_RATES_DATA[ex];
   if (c && Date.now() - c.at < DATA_MAX_AGE_MS) return c.json;
   try {
@@ -148,9 +147,9 @@ async function updateLatestRevBanner() {
 // GLANCE VIEW (phones)
 // ========================
 // The default screen at ≤640 px: one card stack per exchange (today's live
-// revenue and its age, predicted end of day, last 5 days vs the 5 before,
-// quarter to date with QoQ / YoY, a weekday strip, share price against the
-// regression fair value), with its own exchange switch and a link to the full
+// revenue and its age, predicted end of day, the Revenue Summary block at its
+// default rows per segment, share price against the regression fair value),
+// with its own exchange switch and a link to the full
 // dashboard. It reads the preloaded MARKET_DATA / MARKET_RAW caches and the
 // live files, so it never waits for the full view's tabs to build. A viewer
 // who picks "Full view" keeps it on later visits (localStorage).
@@ -171,7 +170,7 @@ function setGlancePref(v) {
 function glanceActive() { return document.body.classList.contains('glance-mode'); }
 
 function enterGlance(remember) {
-  if (isBrokerKey(currentExchange)) return;   // the glance covers exchanges only
+  if (isViewKey(currentExchange)) return;   // the glance covers exchanges only
   if (remember) setGlancePref('glance');
   if (COMBINED_VIEWS[currentExchange] == null) GLANCE_EX = currentExchange;
   document.body.classList.add('glance-mode');
@@ -265,11 +264,21 @@ function glanceTodayCard(ex, live, hourly, raw) {
   const hhmm = parseUtcTs(live.updated_at).toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' });
   const samples = hourly && hourly.date === todayIST ? (hourly.samples || []) : [];
   const lastS = samples[samples.length - 1];
-  const pred = lastS && lastS.predicted_eod;
-  const method = lastS && lastS.pred_method ? (lastS.pred_method.startsWith('historical') ? 'from past sessions\' intraday curves' : 'straight-line') : '';
+  // The figure the banner and live cards show (liveCardModel: the latest hourly
+  // sample), so the phone never shows two "today" numbers on one screen
+  const cardS = samples.filter(s => s.elapsed_minutes > 0 && s.total_revenue != null).slice(-1)[0];
+  const booked = cardS ? cardS.total_revenue : rev.total_revenue;
+  // The live card's predicted close (the share-of-day estimate), so the phone
+  // shows what the full view shows; the poll's own model when the card has none
+  const card = typeof liveCardFor === 'function' ? liveCardFor(ex) : null;
+  const useCard = card && card.sessDate === todayIST && card.pred != null;
+  const pred = useCard ? card.pred : lastS && lastS.predicted_eod;
+  const method = useCard && card.predSource === 'share'
+    ? `share of the close past sessions had reached by now${card.range ? ` · range ₹${fmtNum(card.range.lo, 1)}–${fmtNum(card.range.hi, 1)} Cr` : ''}`
+    : lastS && lastS.pred_method ? (lastS.pred_method.startsWith('historical') ? 'from past sessions\' intraday curves' : 'straight-line') : '';
   const partial = rev.options_pending ? '<div class="glance-note">Partial: BSE has not posted options premium yet — cash only.</div>' : '';
   return glanceCard(`Today <span class="glance-live">LIVE</span>`, `
-      <div class="glance-big">₹${fmtNum(rev.total_revenue, 1)}<span class="glance-unit"> Cr</span></div>
+      <div class="glance-big">₹${fmtNum(booked, 1)}<span class="glance-unit"> Cr</span></div>
       <div class="glance-sub">as of ${hhmm} IST · ${glanceAge(live.updated_at)}</div>
       ${partial}
       <div class="glance-row"><span>Predicted end of day</span><strong>${pred != null ? '₹' + fmtNum(pred, 1) + ' Cr' : '—'}</strong></div>
@@ -315,6 +324,86 @@ function glanceShareCard(ex, share) {
     ${fv}`);
 }
 
+// The desktop Revenue Summary block at its default rows (rsPhoneSummary,
+// 10-revenue-summary.js), with Total / Options / Futures / Cash pills. The
+// segment is remembered per viewer; a pill redraws only this card.
+const GLANCE_SEG_KEY = 'exchangesdash.glanceSeg';
+const GLANCE_SEG_LABELS = { total: 'Total', options: 'Options', futures: 'Futures', cash: 'Cash' };
+let GLANCE_SEG = (() => {
+  try { const v = localStorage.getItem(GLANCE_SEG_KEY); return GLANCE_SEG_LABELS[v] ? v : 'total'; } catch (e) { return 'total'; }
+})();
+
+function glanceSumVal(v, flags) {
+  return `<span class="xl-num">${wireVal(v, 2)}</span>${flagTags(flags)}`;
+}
+
+function glanceSumChg(v, na) {
+  return na ? CMP_MODELLED_SPAN : wireChg(v);
+}
+
+function glanceSummaryCard(ex, raw, enr) {
+  // A segment with no data, or only zeros (MCX's file carries an empty cash segment), gets no pill
+  const avail = Object.keys(GLANCE_SEG_LABELS).filter(k => {
+    const s = rsPhoneSummary(ex, raw, enr, k);
+    return s && [...s.fy, ...s.q, ...s.m, ...s.week].some(r => r.value);
+  });
+  if (!avail.length) return '';
+  const seg = avail.includes(GLANCE_SEG) ? GLANCE_SEG : avail[0];
+  const m = rsPhoneSummary(ex, raw, enr, seg);
+  const pills = avail.length > 1 ? `<div class="glance-seg" role="group" aria-label="Segment">${avail.map(k =>
+    `<button type="button" class="glance-seg-btn${k === seg ? ' active' : ''}" data-glance-seg="${k}" aria-pressed="${k === seg}">${GLANCE_SEG_LABELS[k]}</button>`).join('')}</div>` : '';
+
+  const hdr = (cells) => `<tr class="glance-sum-hdr">${cells.map(c => `<th>${c}</th>`).join('')}</tr>`;
+  const l5Chip = m.l5Repeats.length
+    ? `<span class="l5-glance-note">${m.l5Repeats.map(r => `${r.n}× ${r.day.slice(0, 3)}`).join(', ')}${m.l5Missing.length ? `, no ${m.l5Missing.map(d => d.slice(0, 3)).join('/')}` : ''}</span>` : '';
+  const row = r => `<tr class="${r.cur ? 'glance-sum-cur' : ''}${r.muted ? ' glance-sum-muted' : ''}">
+      <td>${r.label}${r.l5 ? l5Chip : ''}</td>
+      <td>${glanceSumVal(r.value, r.flags)}</td>
+      <td>${r.cur && !r.l5 ? '' : (r.chg !== undefined || r.na ? glanceSumChg(r.chg, r.na) : '')}</td>
+      <td>${r.chg2 !== undefined || r.na2 ? glanceSumChg(r.chg2, r.na2) : ''}</td>
+    </tr>`;
+  const section = (title, cols, rows) => `<tbody>${hdr([title, ...cols])}${rows.map(row).join('')}</tbody>`;
+
+  const dayRows = m.days.map(d => `<tr>
+      <td>${d.day.slice(0, 3)}</td>
+      <td class="glance-sum-strong">${wireVal(d.latest, 1)}${flagTags(d.flags)}</td>
+      <td>${wireVal(d.avg3, 1)}</td>
+      <td>${wireVal(d.avg10, 1)}</td>
+      <td>${glanceSumChg(d.do3d, d.na3)}</td>
+      <td>${glanceSumChg(d.do10d, d.na10)}</td>
+    </tr>`).join('');
+
+  const unit = `₹ Cr · daily avg · ${FEE_BASIS_SHORT[feeBasisOf(ex)]}`;
+  return `<section class="glance-card glance-sum">
+    ${pills}
+    <div class="glance-sum-title">${GLANCE_SEG_LABELS[seg]} revenue <span>${unit}</span></div>
+    <table class="glance-sum-table">
+      <colgroup><col><col class="glance-sum-c-val"><col class="glance-sum-c-chg"><col class="glance-sum-c-chg"></colgroup>
+      ${section('Financial Year', ['Total', '% chg', ''], m.fy)}
+      ${section('Quarter', ['Val', '% chg', ''], m.q)}
+      ${section('Month', ['Val', '% chg', ''], m.m)}
+      ${section('Week', ['Val', 'WoW', 'vs 45D'], m.week)}
+    </table>
+    <table class="glance-sum-table glance-sum-days">
+      <thead>${hdr(['Day', 'Latest', 'Avg 3', 'Avg 10', 'Do 3D', 'Do 10D'])}</thead>
+      <tbody>${dayRows}</tbody>
+    </table>
+    <div class="glance-sub">Do 3D / Do 10D: the latest day against the average of the last 3 / 10 of that weekday.</div>
+  </section>`;
+}
+
+function attachGlanceSegHandlers(el) {
+  el.querySelectorAll('[data-glance-seg]').forEach(b => b.addEventListener('click', () => {
+    GLANCE_SEG = b.dataset.glanceSeg;
+    try { localStorage.setItem(GLANCE_SEG_KEY, GLANCE_SEG); } catch (e) { /* not remembered */ }
+    const box = document.getElementById('glanceSummary');
+    const ex = GLANCE_EX;
+    if (!box || !MARKET_DATA[ex] || !MARKET_RAW[ex]) return;
+    box.innerHTML = glanceSummaryCard(ex, MARKET_RAW[ex], MARKET_DATA[ex]);
+    attachGlanceSegHandlers(box);
+  }));
+}
+
 async function renderGlance() {
   const el = document.getElementById('glanceView');
   if (!el || !glanceActive()) return;
@@ -340,42 +429,13 @@ async function renderGlance() {
     return;
   }
 
-  const F = reportFlagsFor(raw);
-  const tg = f => reportTags(f, false);
-  const s = enr.summary_total || {};
-  const l5 = s.weekly?.last5 || {}, p5 = s.weekly?.prev5 || {};
-  const qc = s.quarterly?.current || {}, qp = s.quarterly?.previous || {}, q2 = s.quarterly?.prev2 || {};
-  const qRow = (raw.quarterly || []).find(q => q.quarter === qc.label);
-  const f5 = F.tail(-5, undefined, 'total'), fp5 = F.tail(-10, -5, 'total');
-  const fqc = F.q(qc.label, 'total'), fqp = F.q(qp.label, 'total'), fq2 = F.q(q2.label, 'total');
-
-  const weekCard = glanceCard('Last 5 trading days', `
-    <div class="glance-big">₹${fmtNum(l5.value, 1)}<span class="glance-unit"> Cr/day</span>${tg(f5)}</div>
-    <div class="glance-row"><span>Previous 5 days</span><strong>₹${fmtNum(p5.value, 1)}${tg(fp5)}</strong></div>
-    <div class="glance-row"><span>Change</span>${glanceBadge(l5.wow, anyModelled(f5, fp5))}</div>`);
-
-  const qtdCard = glanceCard(`Quarter to date · ${qc.label || '—'}`, `
-    <div class="glance-big">₹${fmtNum(qc.value, 1)}<span class="glance-unit"> Cr/day</span>${tg(fqc)}</div>
-    <div class="glance-sub">${qRow ? (qRow.days || qRow.trading_days) + ' trading days' : ''}</div>
-    <div class="glance-row"><span>vs ${qp.label || 'previous quarter'} (QoQ)</span>${glanceBadge(qc.qoq, anyModelled(fqc, fqp))}</div>
-    <div class="glance-row"><span>vs ${q2.label || 'a year earlier'} (YoY)</span>${glanceBadge(qc.yoy, anyModelled(fqc, fq2))}</div>`);
-
-  const dow = s.day_of_week || {};
-  const strip = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'].map(d => {
-    const v = dow[d] || {};
-    const f3 = F.weekday(d, 3, 'total');
-    return `<div class="glance-dow-cell"><div class="glance-dow-day">${d.slice(0, 3)}</div>
-      <div class="glance-dow-val">${fmtNum(v.latest, 1)}</div>${glanceBadge(v.do3d, anyModelled(f3))}</div>`;
-  }).join('');
-  const dowCard = glanceCard('Day of week · latest ₹ Cr, vs last 3', `<div class="glance-dow">${strip}</div>`);
-
   const feeLine = hasFeeVariant(ex)
-    ? (MARKET_EFF[ex] ? 'Fees as charged (rates in force each day).' : 'Fees at today\'s rates.')
+    ? 'Fees at today\'s rates.'
     : 'MCX: source values.';
 
   el.innerHTML = switcher
     + glanceTodayCard(ex, lf.live, lf.hourly, raw)
-    + weekCard + qtdCard + dowCard
+    + `<div id="glanceSummary">${glanceSummaryCard(ex, raw, enr)}</div>`
     + glanceShareCard(ex, share)
     + `<p class="glance-foot">${feeLine} Data to ${fmtTradeDate((raw.daily_all || []).slice(-1)[0]?.date, true)}. <button type="button" class="glance-link" data-glance-full>Open the full dashboard</button></p>`;
   attachGlanceHandlers(el);
@@ -388,6 +448,7 @@ function attachGlanceHandlers(el) {
     renderGlance();
   }));
   el.querySelectorAll('[data-glance-full]').forEach(b => b.addEventListener('click', () => exitGlance(true)));
+  attachGlanceSegHandlers(el);
   el.querySelectorAll('[data-glance-retry]').forEach(b => b.addEventListener('click', () => renderGlance()));
 }
 
@@ -405,15 +466,17 @@ function rebuildAll() {
     const sources = DATA.components.map(c => ({ ex: c.exchange, date: lastTradeDate(c.daily_all) }));
     (EXCHANGE_TABS[currentExchange] || []).forEach(t => { VIEW_SOURCES[t.id] = sources; });
   }
-  const common = [updateSnapshotNotice, updateFeeNotice, updateFeeToggle, buildFeeNote, buildRevenueSummary, buildLiveCards];
+  // buildNseCommodityMemo hides itself outside the NSE view
+  const common = [updateSnapshotNotice, buildFeeNote, buildRevenueSummary, buildLiveCards, buildNseCommodityMemo];
   const byExchange = {
-    nsebse: [() => buildMarketSharePanel(['nse', 'bse']), buildMarketShareTrend],
-    all:    [() => buildMarketSharePanel(['nse', 'bse', 'mcx'])],
-    nse:    [() => buildRevenuePredictor('nse'), () => buildValuation('nse'), () => buildShareAnalysis('nse'),
-             () => buildLivePredictor('nse')],
-    bse:    [() => buildRevenuePredictor('bse'), () => buildShareAnalysis('bse'), () => buildValuation('bse'),
-             () => buildLivePredictor('bse')],
-    mcx:    [() => buildRevenuePredictor('mcx'), () => buildShareAnalysis('mcx'), () => buildValuation('mcx')],
+    nsebse: [() => buildMarketSharePanel(['nse', 'bse']), buildMarketShareTrend, buildContractsPremium],
+    all:    [() => buildMarketSharePanel(['nse', 'bse', 'mcx']), buildContractsPremium, buildSignals],
+    nse:    [() => buildRevenuePredictor('nse'), () => buildValuation('nse'), () => buildLogicTree('nse'), () => buildShareAnalysis('nse'),
+             () => buildLivePredictor('nse'), buildContractsPremium, () => buildParticipants('nse')],
+    bse:    [() => buildRevenuePredictor('bse'), () => buildShareAnalysis('bse'), () => buildValuation('bse'), () => buildLogicTree('bse'),
+             () => buildLivePredictor('bse'), buildContractsPremium, () => buildParticipants('bse')],
+    mcx:    [() => buildRevenuePredictor('mcx'), () => buildShareAnalysis('mcx'), () => buildValuation('mcx'), () => buildLogicTree('mcx'),
+             buildMcxCompetition],
   };
   runSections(common.concat(byExchange[currentExchange] || []));
 }

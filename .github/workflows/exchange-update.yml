@@ -1,13 +1,30 @@
 name: Exchange Daily Update
 
 on:
+  # Vercel Cron starts each slot on time (dashboard/api/trigger-scheduled.js
+  # dispatches with the slot as the `cron` input). GitHub runs this schedule
+  # hours late, so it is only the fallback: a repeat run of a slot finds no new
+  # days and commits nothing. Keep these crons equal to that file's SLOTS.
   schedule:
     # 6:00 AM IST = 00:30 UTC — picks up yesterday's confirmed data
     - cron: '30 0 * * 1-5'
+    # 7:15 AM IST Tue–Sat = 01:45 UTC — MCX only: the previous session's contracts,
+    # which mcx-vercel writes to mcx_commodity_daily from 05:30 IST once MCX's report
+    # is complete (retries to 06:55, backstop 07:00); Saturday's run carries Friday's.
+    # Other jobs skip this slot.
+    - cron: '45 1 * * 2-6'
+    # 6:00 AM IST Sat–Sun = 00:30 UTC — MCX only: Friday's contracts on Saturday at the
+    # weekday 00:30 time, and on Sunday when mcx-vercel only loaded them that morning
+    # (20 Nov 2026's landed Sun 05:30 IST). Other jobs skip this slot.
+    - cron: '30 0 * * 0,6'
     # 6:00 PM IST = 12:30 UTC — picks up today's data after market close (3:30 PM IST)
     - cron: '30 12 * * 1-5'
     # 9:00 PM IST = 15:30 UTC — late retry in case MCX Supabase data arrives after 6 PM run
     - cron: '30 15 * * 1-5'
+    # 12:45 AM IST Tue–Sat = 19:15 UTC Mon–Fri — MTF only, and deploys: NSE posts a
+    # day's margin trading file (mrg_trading_DDMMYY.zip) at 18:26–18:27 UTC on the
+    # next trading day, after the 15:30 slot. Other jobs skip this slot.
+    - cron: '15 19 * * 1-5'
   workflow_dispatch:
     inputs:
       exchange:
@@ -20,6 +37,14 @@ on:
           - nse
           - bse
           - mcx
+          - mtf
+          - participants
+          - nse-commodity
+      cron:
+        description: 'Set by Vercel Cron: the schedule slot this run stands in for. Leave empty for a manual run.'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: write
@@ -31,7 +56,7 @@ concurrency:
 
 jobs:
   nse-update:
-    if: ${{ github.event_name == 'schedule' || github.event.inputs.exchange == 'all' || github.event.inputs.exchange == 'nse' }}
+    if: ${{ (github.event_name == 'schedule' && github.event.schedule != '45 1 * * 2-6' && github.event.schedule != '30 0 * * 0,6' && github.event.schedule != '15 19 * * 1-5') || github.event.inputs.exchange == 'all' || github.event.inputs.exchange == 'nse' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
@@ -67,23 +92,31 @@ jobs:
           PIPELINE_SOURCE: ${{ vars.PIPELINE_SOURCE }}
         run: python scripts/nse_pipeline.py
 
+      # India VIX's last 10 years of daily closes, mean and σ (Revenue Summary's
+      # mean ± σ chart); rewritten only when the closes change, and never holds back NSE's data
+      - name: India VIX history
+        continue-on-error: true
+        run: python scripts/india_vix_history.py
+
       - name: Check if new data was added
         id: check_new
         run: |
           NEW_DAYS=$(cat .new_days_count 2>/dev/null || echo "0")
           echo "new_days=$NEW_DAYS" >> $GITHUB_OUTPUT
-          echo "NSE new trading days: $NEW_DAYS"
+          echo "NSE new or changed days: $NEW_DAYS"
 
       - name: Commit NSE data
-        # Manual runs always publish, so a code fix can regenerate the JSON without a new trading day
-        if: steps.check_new.outputs.new_days != '0' || github.event_name == 'workflow_dispatch'
+        # Every run commits whatever changed (never an empty commit): new days, corrections and
+        # history rebuilt by a code fix all publish. The new-or-changed-days count from the
+        # pipeline only decides whether the share analysis and the Excel sync run.
         run: |
           git config user.name "Research-Tusk"
           git config user.email "research@tuskinvest.com"
           git remote set-url origin https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git
           git add data/dashboard_data.json data/enriched_data.json dashboard/data/nse_dashboard_data.json dashboard/data/nse_enriched_data.json \
             dashboard/data/nse_dashboard_data_eff.json dashboard/data/nse_enriched_data_eff.json
-          git diff --cached --quiet || git commit -m "📊 NSE update: $(date +%Y-%m-%d) — ${{ steps.check_new.outputs.new_days }} new day(s)"
+          if [ -f dashboard/data/india_vix_history.json ]; then git add dashboard/data/india_vix_history.json; fi
+          git diff --cached --quiet || git commit -m "📊 NSE update: $(date +%Y-%m-%d) — ${{ steps.check_new.outputs.new_days }} new or changed day(s)"
           for i in 1 2 3 4 5; do
             git push && exit 0
             echo "Push rejected (concurrent job likely pushed first) — retrying with rebase, attempt $i…"
@@ -98,7 +131,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     needs: [nse-update]
-    if: ${{ always() && (github.event_name == 'schedule' || github.event.inputs.exchange == 'all' || github.event.inputs.exchange == 'bse') }}
+    if: ${{ always() && ((github.event_name == 'schedule' && github.event.schedule != '45 1 * * 2-6' && github.event.schedule != '30 0 * * 0,6' && github.event.schedule != '15 19 * * 1-5') || github.event.inputs.exchange == 'all' || github.event.inputs.exchange == 'bse') }}
     outputs:
       new_days: ${{ steps.check_new.outputs.new_days }}
 
@@ -137,18 +170,19 @@ jobs:
         run: |
           NEW_DAYS=$(cat .new_bse_days_count 2>/dev/null || echo "0")
           echo "new_days=$NEW_DAYS" >> $GITHUB_OUTPUT
-          echo "BSE new trading days: $NEW_DAYS"
+          echo "BSE new or changed days: $NEW_DAYS"
 
       - name: Commit BSE data
-        # Manual runs always publish, so a code fix can regenerate the JSON without a new trading day
-        if: steps.check_new.outputs.new_days != '0' || github.event_name == 'workflow_dispatch'
+        # Every run commits whatever changed (never an empty commit): new days, corrections and
+        # history rebuilt by a code fix all publish. The new-or-changed-days count from the
+        # pipeline only decides whether the share analysis and the Excel sync run.
         run: |
           git config user.name "Research-Tusk"
           git config user.email "research@tuskinvest.com"
           git remote set-url origin https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git
           git add data/bse_dashboard_data.json data/bse_enriched_data.json dashboard/data/bse_dashboard_data.json dashboard/data/bse_enriched_data.json \
             dashboard/data/bse_dashboard_data_eff.json dashboard/data/bse_enriched_data_eff.json
-          git diff --cached --quiet || git commit -m "📊 BSE update: $(date +%Y-%m-%d) — ${{ steps.check_new.outputs.new_days }} new day(s)"
+          git diff --cached --quiet || git commit -m "📊 BSE update: $(date +%Y-%m-%d) — ${{ steps.check_new.outputs.new_days }} new or changed day(s)"
           for i in 1 2 3 4 5; do
             git push && exit 0
             echo "Push rejected (concurrent job likely pushed first) — retrying with rebase, attempt $i…"
@@ -163,9 +197,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     needs: [bse-update]
-    if: ${{ always() && (github.event_name == 'schedule' || github.event.inputs.exchange == 'all' || github.event.inputs.exchange == 'mcx') }}
+    if: ${{ always() && ((github.event_name == 'schedule' && github.event.schedule != '15 19 * * 1-5') || github.event.inputs.exchange == 'all' || github.event.inputs.exchange == 'mcx' || github.event.inputs.exchange == 'nse-commodity') }}
     outputs:
       new_days: ${{ steps.check_new.outputs.new_days }}
+      com_days: ${{ steps.check_com.outputs.com_days }}
 
     steps:
       - name: Checkout repository
@@ -198,17 +233,39 @@ jobs:
         run: |
           NEW_DAYS=$(cat .new_mcx_days_count 2>/dev/null || echo "0")
           echo "new_days=$NEW_DAYS" >> $GITHUB_OUTPUT
-          echo "MCX new trading days: $NEW_DAYS"
+          echo "MCX new or changed days: $NEW_DAYS"
+
+      # NSE's commodity bhavcopy against MCX's per-commodity rows (the MCX view's
+      # Competition tab). After the MCX pipeline, which has just written the
+      # commodity trading days it reads; the 01:45 UTC slot carries the day MCX's
+      # per-commodity rows landed. A failure here never holds back MCX's own data.
+      - name: Run NSE commodity pipeline
+        id: nse_com
+        continue-on-error: true
+        env:
+          MCX_SUPABASE_KEY: ${{ secrets.MCX_SUPABASE_KEY }}
+          EVENT: ${{ github.event_name }}
+          SLOT: ${{ github.event.schedule || inputs.cron }}
+        run: python scripts/nse_commodity_pipeline.py
+
+      - name: Check NSE commodity changes
+        id: check_com
+        run: |
+          COM_DAYS=$(cat .new_nse_com_days_count 2>/dev/null || echo "0")
+          echo "com_days=$COM_DAYS" >> $GITHUB_OUTPUT
+          echo "NSE commodity new or changed days: $COM_DAYS"
+          if [ "${{ steps.nse_com.outcome }}" = "failure" ]; then echo "::warning::NSE commodity pipeline failed; MCX data still published"; fi
 
       - name: Commit MCX data
         # Manual runs always publish, so a code fix can regenerate the JSON without a new trading day
-        if: steps.check_new.outputs.new_days != '0' || github.event_name == 'workflow_dispatch'
+        if: steps.check_new.outputs.new_days != '0' || steps.check_com.outputs.com_days != '0' || (github.event_name == 'workflow_dispatch' && inputs.cron == '')
         run: |
           git config user.name "Research-Tusk"
           git config user.email "research@tuskinvest.com"
           git remote set-url origin https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git
           git add data/mcx_dashboard_data.json data/mcx_enriched_data.json dashboard/data/mcx_dashboard_data.json dashboard/data/mcx_enriched_data.json
-          git diff --cached --quiet || git commit -m "📊 MCX update: $(date +%Y-%m-%d) — ${{ steps.check_new.outputs.new_days }} new day(s)"
+          if [ -f dashboard/data/nse_commodity_daily.json ]; then git add dashboard/data/nse_commodity_daily.json; fi
+          git diff --cached --quiet || git commit -m "📊 MCX update: $(date +%Y-%m-%d) — ${{ steps.check_new.outputs.new_days }} new or changed day(s), NSE commodity ${{ steps.check_com.outputs.com_days }}"
           for i in 1 2 3 4 5; do
             git push && exit 0
             echo "Push rejected (concurrent job likely pushed first) — retrying with rebase, attempt $i…"
@@ -223,7 +280,7 @@ jobs:
     needs: [nse-update, bse-update]
     # Off until the repository variable ENABLE_EXCEL_SYNC is 'true' — set it only
     # after the old repo's sync is disabled, or rows are appended to OneDrive twice.
-    if: ${{ always() && vars.ENABLE_EXCEL_SYNC == 'true' && (github.event_name == 'workflow_dispatch' || needs.nse-update.outputs.new_days != '0' || needs.bse-update.outputs.new_days != '0') }}
+    if: ${{ always() && vars.ENABLE_EXCEL_SYNC == 'true' && ((github.event_name == 'workflow_dispatch' && inputs.cron == '') || (needs.nse-update.outputs.new_days || '0') != '0' || (needs.bse-update.outputs.new_days || '0') != '0') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
 
@@ -259,7 +316,7 @@ jobs:
 
   bse-share-analysis:
     needs: [bse-update]
-    if: ${{ always() && (github.event_name == 'workflow_dispatch' || needs.bse-update.outputs.new_days != '0') }}
+    if: ${{ always() && ((github.event_name == 'workflow_dispatch' && inputs.cron == '') || (needs.bse-update.outputs.new_days || '0') != '0') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
 
@@ -306,7 +363,7 @@ jobs:
 
   nse-share-analysis:
     needs: [nse-update]
-    if: ${{ always() && (github.event_name == 'workflow_dispatch' || needs.nse-update.outputs.new_days != '0') }}
+    if: ${{ always() && ((github.event_name == 'workflow_dispatch' && inputs.cron == '') || (needs.nse-update.outputs.new_days || '0') != '0') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
 
@@ -353,7 +410,7 @@ jobs:
 
   mcx-share-analysis:
     needs: [mcx-update]
-    if: ${{ always() && (github.event_name == 'workflow_dispatch' || needs.mcx-update.outputs.new_days != '0') }}
+    if: ${{ always() && ((github.event_name == 'workflow_dispatch' && inputs.cron == '') || (needs.mcx-update.outputs.new_days || '0') != '0') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
 
@@ -398,13 +455,178 @@ jobs:
           echo "::error::Push still rejected after 5 attempts — data was NOT published"
           exit 1
 
+  mtf-update:
+    # NSE and BSE margin trading (MTF) disclosures → dashboard/data/mtf_daily.json
+    # (every reporting date) and mtf_stocks_latest.json (per security, latest day);
+    # nse_mtf_daily.json (NSE's book, {date, book_cr}) is the brokers engine's feed.
+    # Runs after the NSE and BSE jobs, whose dashboard JSON lists the trading days
+    # (before it starts, 2023-04-03, scripts/trading_calendar.py does). An exchange
+    # publishes a day's file the next trading day; every run re-reads the last 10
+    # trading days (NSE revises late submissions) and backfills older days back to
+    # 1 Apr 2021 (40 a run, 600 on a manual run, about 20 minutes). A failed
+    # exchange still lets the other one's data be committed; the job then fails at
+    # its last step.
+    needs: [nse-update, bse-update]
+    if: ${{ always() && ((github.event_name == 'schedule' && github.event.schedule != '45 1 * * 2-6' && github.event.schedule != '30 0 * * 0,6') || github.event.inputs.exchange == 'all' || github.event.inputs.exchange == 'mtf') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    outputs:
+      new_days: ${{ steps.check_new.outputs.new_days }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Cache pip packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-${{ hashFiles('requirements.txt') }}
+          restore-keys: ${{ runner.os }}-pip-
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      # Supabase writes (mtf.exchange_daily, daily totals) are off until the repository
+      # variable ENABLE_MTF_WRITES is 'true'; MTF_WRITE_STOCKS = 'true' adds the
+      # per-security rows (mtf.stock_daily, ~4,000 a day).
+      - name: Run MTF pipeline
+        id: run
+        continue-on-error: true
+        env:
+          SUPABASE_URL: ${{ vars.ENABLE_MTF_WRITES == 'true' && secrets.SUPABASE_URL || '' }}
+          SUPABASE_KEY: ${{ vars.ENABLE_MTF_WRITES == 'true' && secrets.SUPABASE_SERVICE_KEY || '' }}
+          MTF_WRITE_STOCKS: ${{ vars.MTF_WRITE_STOCKS }}
+          EVENT: ${{ github.event_name }}
+          SLOT: ${{ github.event.schedule || inputs.cron }}
+        run: python scripts/mtf_pipeline.py
+
+      - name: Check if new data was added
+        id: check_new
+        run: |
+          NEW_DAYS=$(cat .new_mtf_days_count 2>/dev/null || echo "0")
+          echo "new_days=$NEW_DAYS" >> $GITHUB_OUTPUT
+          echo "MTF new or revised days: $NEW_DAYS"
+
+      - name: Commit MTF data
+        run: |
+          git config user.name "Research-Tusk"
+          git config user.email "research@tuskinvest.com"
+          git remote set-url origin https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git
+          for f in dashboard/data/mtf_daily.json dashboard/data/mtf_stocks_latest.json dashboard/data/nse_mtf_daily.json dashboard/data/mtf_brokers.json dashboard/data/mtf_broker_live.json; do
+            if [ -f "$f" ]; then git add "$f"; fi
+          done
+          git diff --cached --quiet || git commit -m "📊 MTF update: $(date +%Y-%m-%d) — ${{ steps.check_new.outputs.new_days }} new day(s)"
+          for i in 1 2 3 4 5; do
+            git push && exit 0
+            echo "Push rejected (concurrent job likely pushed first) — retrying with rebase, attempt $i…"
+            git fetch origin main
+            git rebase origin/main || { git rebase --abort; echo "::error::Rebase conflict with origin/main"; exit 1; }
+            sleep $((RANDOM % 5 + 1))
+          done
+          echo "::error::Push still rejected after 5 attempts — data was NOT published"
+          exit 1
+
+      - name: Fail if an exchange could not be read
+        if: steps.run.outcome == 'failure'
+        run: |
+          echo "::error::The MTF pipeline failed (see 'Run MTF pipeline'); whatever it fetched was committed above."
+          exit 1
+
+  participants-update:
+    # Participant-wise data (FII / DII / Pro / Client / Retail …) from NSE, BSE and NSDL →
+    # dashboard/data/participants_<source>.json, each source as published, and the monthly
+    # comparison participants_monthly.json (scripts/participants_report.py, also in the job
+    # summary). Every run re-reads the latest 5 trading days and backfills older ones within
+    # an 8-minute budget; a manual run with exchange 'participants' gets 75 minutes, enough
+    # to fill the 3 years from 1 Oct 2023 in one go (and asks again for days marked
+    # unavailable). In deploy's needs, so the 15:30 UTC [deploy] commit carries the day's
+    # participants_monthly.json / participants_daily.json (the Participants tab reads them);
+    # the slot runs' 8-minute budget keeps that wait short.
+    needs: [nse-update, bse-update]
+    if: ${{ always() && ((github.event_name == 'schedule' && github.event.schedule != '45 1 * * 2-6' && github.event.schedule != '30 0 * * 0,6' && github.event.schedule != '15 19 * * 1-5') || github.event.inputs.exchange == 'all' || github.event.inputs.exchange == 'participants') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    outputs:
+      new_days: ${{ steps.check_new.outputs.new_days }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Cache pip packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-${{ hashFiles('requirements.txt') }}
+          restore-keys: ${{ runner.os }}-pip-
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run participants pipeline
+        id: run
+        continue-on-error: true
+        env:
+          PARTICIPANTS_FULL: ${{ github.event.inputs.exchange == 'participants' }}
+        run: python scripts/participants_pipeline.py
+
+      - name: Monthly report
+        continue-on-error: true
+        run: python scripts/participants_report.py
+
+      - name: Check if new data was added
+        id: check_new
+        run: |
+          NEW_DAYS=$(cat .new_participants_days_count 2>/dev/null || echo "0")
+          echo "new_days=$NEW_DAYS" >> $GITHUB_OUTPUT
+          echo "Participants new or revised days: $NEW_DAYS"
+
+      - name: Commit participants data
+        run: |
+          git config user.name "Research-Tusk"
+          git config user.email "research@tuskinvest.com"
+          git remote set-url origin https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git
+          git add dashboard/data/participants_*.json 2>/dev/null || true
+          git diff --cached --quiet || git commit -m "📊 Participants update: $(date +%Y-%m-%d) — ${{ steps.check_new.outputs.new_days }} new day(s)"
+          for i in 1 2 3 4 5; do
+            git push && exit 0
+            echo "Push rejected (concurrent job likely pushed first) — retrying with rebase, attempt $i…"
+            git fetch origin main
+            git rebase origin/main || { git rebase --abort; echo "::error::Rebase conflict with origin/main"; exit 1; }
+            sleep $((RANDOM % 5 + 1))
+          done
+          echo "::error::Push still rejected after 5 attempts — data was NOT published"
+          exit 1
+
+      - name: Fail if no source could be read
+        if: steps.run.outcome == 'failure'
+        run: |
+          echo "::error::The participants pipeline failed (see 'Run participants pipeline'); whatever it fetched was committed above."
+          exit 1
+
   deploy:
     # Vercel skips the bot data commits above (dashboard/vercel-ignore-build.sh),
-    # so the day's data is deployed once, by an empty "[deploy]" commit after
-    # the last scheduled run (15:30 UTC), and after every manual run. Nothing is
-    # pushed when main's head is not a bot data commit (already deployed).
-    needs: [nse-update, bse-update, mcx-update, nse-share-analysis, bse-share-analysis, mcx-share-analysis]
-    if: ${{ always() && (github.event_name == 'workflow_dispatch' || github.event.schedule == '30 15 * * 1-5') }}
+    # so the day's data is deployed by an empty "[deploy]" commit after the
+    # 15:30 UTC slot and the MTF-only 19:15 UTC slot (run by Vercel Cron, or by
+    # GitHub's late fallback schedule), and after every manual run. Nothing is pushed when main's head
+    # is not a bot data commit (already deployed).
+    needs: [nse-update, bse-update, mcx-update, mtf-update, participants-update, nse-share-analysis, bse-share-analysis, mcx-share-analysis]
+    if: ${{ always() && ((github.event_name == 'workflow_dispatch' && inputs.cron == '') || github.event.schedule == '30 15 * * 1-5' || inputs.cron == '30 15 * * 1-5' || github.event.schedule == '15 19 * * 1-5' || inputs.cron == '15 19 * * 1-5') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
 
@@ -437,19 +659,29 @@ jobs:
           exit 1
 
   summary:
-    needs: [nse-update, bse-update, mcx-update, nse-share-analysis, bse-share-analysis, mcx-share-analysis, deploy]
+    needs: [nse-update, bse-update, mcx-update, mtf-update, participants-update, nse-share-analysis, bse-share-analysis, mcx-share-analysis, deploy]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
 
     steps:
       - name: Summary
+        env:
+          EVENT: ${{ github.event_name }}
+          SLOT: ${{ github.event.schedule || inputs.cron }}
         run: |
           echo "### Exchange Pipeline Run Summary" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "- **Date:** $(date +%Y-%m-%d)" >> $GITHUB_STEP_SUMMARY
-          echo "- **NSE:** ${{ needs.nse-update.result }}, new days ${{ needs.nse-update.outputs.new_days || '0' }}" >> $GITHUB_STEP_SUMMARY
-          echo "- **BSE:** ${{ needs.bse-update.result }}, new days ${{ needs.bse-update.outputs.new_days || '0' }}" >> $GITHUB_STEP_SUMMARY
-          echo "- **MCX:** ${{ needs.mcx-update.result }}, new days ${{ needs.mcx-update.outputs.new_days || '0' }}" >> $GITHUB_STEP_SUMMARY
+          if [ -n "$SLOT" ] && [ "$EVENT" = "schedule" ]; then TRIGGER="GitHub schedule (fallback), slot '$SLOT'"
+          elif [ -n "$SLOT" ]; then TRIGGER="Vercel Cron, slot '$SLOT'"
+          else TRIGGER="manual"; fi
+          echo "- **Trigger:** $TRIGGER" >> $GITHUB_STEP_SUMMARY
+          echo "- **NSE:** ${{ needs.nse-update.result }}, new or changed days ${{ needs.nse-update.outputs.new_days || '0' }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **BSE:** ${{ needs.bse-update.result }}, new or changed days ${{ needs.bse-update.outputs.new_days || '0' }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **MCX:** ${{ needs.mcx-update.result }}, new or changed days ${{ needs.mcx-update.outputs.new_days || '0' }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **NSE commodity:** new or changed days ${{ needs.mcx-update.outputs.com_days || '0' }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **MTF:** ${{ needs.mtf-update.result }}, new or revised days ${{ needs.mtf-update.outputs.new_days || '0' }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **Participants:** ${{ needs.participants-update.result }}, new or revised days ${{ needs.participants-update.outputs.new_days || '0' }}" >> $GITHUB_STEP_SUMMARY
           echo "- **Share analysis:** NSE ${{ needs.nse-share-analysis.result }}, BSE ${{ needs.bse-share-analysis.result }}, MCX ${{ needs.mcx-share-analysis.result }}" >> $GITHUB_STEP_SUMMARY
           echo "- **Vercel deploy marker:** ${{ needs.deploy.result }}" >> $GITHUB_STEP_SUMMARY

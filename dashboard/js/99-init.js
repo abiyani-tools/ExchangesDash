@@ -8,8 +8,8 @@
 async function init() {
   showLoading('nse');
   initExchangeSwitcher();
+  initActiveAria();   // aria-current / aria-pressed follow .active
   initModeSwitch();   // Exchanges | Brokers, shown once a broker view has registered
-  initFeeToggle();
   updateHeaderExchange('nse');
   buildSidebarNav('nse');
   toggleExchangeContent('nse');

@@ -23,6 +23,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="./base.css">
 <link rel="stylesheet" href="./style.css">
+<link rel="stylesheet" href="./brokers.css">
+<link rel="stylesheet" href="./cdsl.css">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
 </head>
 <body>
@@ -41,22 +43,15 @@
   <!-- SIDEBAR -->
   <aside class="sidebar" id="sidebar">
     <div class="sidebar-logo">
-      <svg id="logoSvg" width="36" height="36" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="Exchange Analytics">
-        <rect x="2" y="2" width="32" height="32" rx="8" fill="none" stroke="currentColor" stroke-width="1.5" opacity="0.2"/>
-        <path d="M10 24V16l5 8V16" stroke="var(--color-primary)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-        <path d="M20 20c0-2.2 4-2.2 4 0s-4 2.2-4 4 4 2.2 4 0" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-        <rect x="10" y="10" width="16" height="1.5" rx="0.75" fill="var(--color-primary)" opacity="0.3"/>
-      </svg>
-      <div>
-        <div class="logo-text" id="logoText">NSE Analytics</div>
-        <div class="logo-sub">Trading Intelligence</div>
-      </div>
+      <img src="./tusk-exchange-logo.png" alt="Tusk Exchange Dashboard" width="75" height="60">
     </div>
 
-    <!-- Exchanges | Brokers: hidden until a broker view registers (registerBrokerView, js/00-core.js) -->
-    <div class="mode-pill" id="modeSwitch" role="group" aria-label="Exchanges or brokers" hidden>
+    <!-- Exchanges | Brokers | MTF: hidden until a view registers (registerModeView, js/00-core.js);
+         a mode's button shows only once that mode has a view -->
+    <div class="mode-pill" id="modeSwitch" role="group" aria-label="Exchanges, brokers or margin trading" hidden>
       <button type="button" class="mode-btn active" data-mode="exchanges" aria-pressed="true">Exchanges</button>
       <button type="button" class="mode-btn" data-mode="brokers" aria-pressed="false">Brokers</button>
+      <button type="button" class="mode-btn" data-mode="mtf" aria-pressed="false">MTF</button>
     </div>
 
     <!-- Exchange Switcher Pill -->
@@ -69,10 +64,18 @@
     </div>
     <!-- Broker Switcher Pill: one button per registered broker view (initModeSwitch) -->
     <div class="exchange-pill" id="brokerPill"></div>
+    <!-- MTF Switcher Pill: NSE+BSE / NSE / BSE margin trading views (js/40-mtf.js) -->
+    <div class="exchange-pill" id="mtfPill"></div>
 
     <nav class="sidebar-nav" id="sidebarNav">
       <!-- Nav items populated dynamically per exchange -->
     </nav>
+
+    <!-- Credit: the firm behind the dashboard -->
+    <div class="sidebar-credit" role="img" aria-label="by Tusk Investments">
+      <img src="./tusk-investments-emblem.png" alt="" width="34" height="34">
+      <span aria-hidden="true">by <b>tusk</b><i>investments</i></span>
+    </div>
 
 
   </aside>
@@ -90,16 +93,6 @@
       <h1 class="header-title" id="headerTitle">Revenue Summary</h1>
     </div>
     <div class="header-right">
-      <!-- Fee basis of NSE/BSE revenue: as charged (date-effective) or at today's rates -->
-      <div class="fee-toggle" id="feeToggle" role="group" aria-label="Fee basis for NSE and BSE revenue">
-        <span class="fee-toggle-label">Fees:</span>
-        <button type="button" class="fee-opt active" data-fee-mode="charged" aria-pressed="true" title="Each trading day priced at the transaction fees in force that day (date-effective)">As charged</button>
-        <button type="button" class="fee-opt" data-fee-mode="today" aria-pressed="false" title="Every trading day priced at today's statutory transaction fees">At today's rates</button>
-        <button type="button" class="fee-compact" id="feeCompact" aria-label="Fees: as charged. Switch to today's rates.">
-          <span class="fee-compact-k">Fees</span>
-          <span class="fee-compact-v" id="feeCompactVal">As chg</span>
-        </button>
-      </div>
       <div class="header-meta">
         <span id="currentQuarterSpan">—</span>
         <span style="color:var(--color-text-faint)">|</span>
@@ -124,7 +117,6 @@
     <!-- Shown when a view combines exchanges whose latest data dates differ -->
     <div id="snapshotNotice" class="snapshot-notice" role="status" hidden></div>
     <!-- Shown when "As charged" is selected but the date-effective files are not generated yet -->
-    <div id="feeNotice" class="snapshot-notice fee-notice" role="status" hidden></div>
 
     <!-- ===================== TAB 1: REVENUE SUMMARY ===================== -->
     <section class="tab-content active" id="tab-revenue">
@@ -136,14 +128,24 @@
           <button class="sub-tab" data-subtab="rev-futures">Futures</button>
           <button class="sub-tab" data-subtab="rev-cash">Cash</button>
         </div>
+        <!-- ₹ ADR | Contracts (NSE, BSE and NSE+BSE views; syncRevUnitControls in js/23-contracts-view.js) -->
+        <div id="revUnitToggle" class="rev-unit" hidden></div>
         <div id="liveCards" class="live-cards" aria-live="polite"></div>
       </div>
       <div class="sub-content active" id="subtab-rev-total"></div>
       <div class="sub-content" id="subtab-rev-options"></div>
       <div class="sub-content" id="subtab-rev-futures"></div>
       <div class="sub-content" id="subtab-rev-cash"></div>
-      <!-- Fee basis in use, method, and what "est." / "modelled" mean -->
-      <p class="fee-note" id="feeModeNote" hidden></p>
+      <!-- Week-on-week average daily revenue with holiday-week normalisation: NSE, BSE, MCX and Total in every view (buildWeeklyAdrPanel in js/22-weekly-adr.js) -->
+      <div id="weeklyAdrPanel" class="rx"></div>
+      <!-- India VIX sensitivity and week-on-week VIX: NSE, BSE, MCX and Total in every view (buildVixPanel in js/21-vix.js) -->
+      <div id="vixPanel" class="rx"></div>
+      <!-- India VIX: 10-year daily closes with mean and ±1σ / ±2σ bands, in every view (buildVixHistoryPanel in js/25-vix-history.js) -->
+      <div id="vixHistoryPanel" class="rx"></div>
+      <!-- Fee basis in use, method, and what "modelled" means -->
+      <div class="fee-note" id="feeModeNote" hidden></div>
+      <!-- NSE view only: NSE's commodity charges, a memo kept out of every total (buildNseCommodityMemo in js/19-mcx-competition.js) -->
+      <p class="fee-note" id="nseCommodityMemo" hidden></p>
     </section>
 
     <!-- TAB: Revenue Predictor (buildRevenuePredictor in js/12-revenue-predictor.js fills the current exchange's block) -->
@@ -186,7 +188,7 @@
       </div>
     </section>
 
-    <!-- TAB: NSE / BSE / MCX Valuation Model (BSE mirrors Excel "BSE" sheet, 7-part layout) -->
+    <!-- TAB: NSE / BSE / MCX Valuation Model: the two triangulations (js/14-valuation.js) -->
     <section class="tab-content" id="tab-valuation">
       <div id="nseValuationContent" style="display:none">
         <div class="chart-panel" style="text-align:center;padding:40px;color:var(--color-text-muted)">
@@ -205,6 +207,15 @@
       </div>
     </section>
 
+    <!-- TAB: Logic Tree, the desk's ADR momentum × valuation tree, under the NSE, BSE and MCX views (buildLogicTree in js/26-logic-tree.js) -->
+    <section class="tab-content" id="tab-logictree">
+      <div id="logicTreeContent">
+        <div class="chart-panel" style="text-align:center;padding:40px;color:var(--color-text-muted)">
+          <div style="font-size:14px;font-weight:600;margin-bottom:8px">Loading logic tree…</div>
+        </div>
+      </div>
+    </section>
+
     <!-- TAB: NSE vs BSE Market Share Trend -->
     <section class="tab-content" id="tab-marketshare">
       <div id="marketShareTrendContent">
@@ -212,6 +223,29 @@
           <div style="font-size:14px;font-weight:600;margin-bottom:8px">Loading market share trend…</div>
         </div>
       </div>
+    </section>
+
+    <!-- TAB: Contracts to Premium, NSE + BSE combined, the same under every NSE/BSE view (buildContractsPremium in js/16-contracts-premium.js) -->
+    <section class="tab-content" id="tab-contracts">
+      <div id="contractsPremiumContent">
+        <div class="chart-panel" style="text-align:center;padding:40px;color:var(--color-text-muted)">
+          <div style="font-size:14px;font-weight:600;margin-bottom:8px">Loading contracts to premium…</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="tab-content" id="tab-participants">
+      <div id="participantsContent"></div>
+    </section>
+
+    <!-- TAB: Results Signals, each listed name's activity this quarter against the last, under the All view (buildSignals in js/24-signals.js) -->
+    <section class="tab-content" id="tab-signals">
+      <div id="signalsContent"></div>
+    </section>
+
+    <!-- TAB: Competition, NSE's share of commodity derivatives against MCX, under the MCX view (js/19-mcx-competition.js) -->
+    <section class="tab-content" id="tab-competition">
+      <div id="competitionContent"></div>
     </section>
 
   </main>
@@ -229,7 +263,25 @@
 <script src="./js/13-regression.js"></script>
 <script src="./js/14-valuation.js"></script>
 <script src="./js/15-live-predictor.js"></script>
+<script src="./js/16-contracts-premium.js"></script>
+<script src="./js/17-participants.js"></script>
+<script src="./js/18-valuation-inputs.js"></script>
+<script src="./js/19-mcx-competition.js"></script>
 <script src="./js/20-reports.js"></script>
+<script src="./js/21-vix.js"></script>
+<script src="./js/22-weekly-adr.js"></script>
+<script src="./js/23-contracts-view.js"></script>
+<script src="./js/24-signals.js"></script>
+<script src="./js/25-vix-history.js"></script>
+<script src="./js/26-logic-tree.js"></script>
+<script src="./js/30-brokers.js"></script>
+<script src="./js/31-brokers-price.js"></script>
+<script src="./js/32-brokers-fo-drivers.js"></script>
+<script src="./js/33-brokers-pat.js"></script>
+<script src="./js/34-brokers-valuation.js"></script>
+<script src="./js/35-cdsl-model.js"></script>
+<script src="./js/35-cdsl.js"></script>
+<script src="./js/40-mtf.js"></script>
 <script src="./js/99-init.js"></script>
 </body>
 </html>

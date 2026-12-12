@@ -20,6 +20,47 @@ function getYoYQuarter(qLabel) {
   return m[1] + ' FY ' + (parseInt(m[2]) - 1);
 }
 
+// ── What the page renders from ───────────────────────────────────────────────
+// Revenue (DATA / ENRICHED_DATA), or in Contracts mode the contracts view of
+// the same exchange(s) (contractsPageView, 23-contracts-view.js), set by each
+// buildRevenueSummary. Only this page reads it: DATA, rawFor and MARKET_RAW
+// stay in revenue for every other tab, the live cards and the banner.
+let RS_VIEW = null;
+
+function rsView() { return RS_VIEW && RS_VIEW.exchange === currentExchange ? RS_VIEW : null; }
+function rsData() { const v = rsView(); return v ? v.data : DATA; }
+function rsEnriched() { const v = rsView(); return v ? v.enriched : ENRICHED_DATA; }
+
+// ── Contracts per ₹ 1 Cr of option premium (Contracts mode, Total and Options)
+// Σ option contracts ÷ Σ option premium over a period's days (contractsRatio);
+// NSE+BSE over the dates both exchanges traded options (contractsViewRows).
+// Whole numbers, beside each period row.
+const RS_RATIO_TITLE = 'Contracts per ₹ 1 Cr of option premium: Σ option contracts ÷ Σ option premium (₹ Cr) over the period\'s days';
+
+function rsRatioShown(segKey) { return !!rsView() && (segKey === 'total' || segKey === 'options'); }
+function rsRatioRows() { const v = rsView(); return v ? contractsViewRows(v) : []; }
+function rsRatioHTML(v) { return `<span class="xl-num">${v == null ? '—' : fmtNum(v, 0)}</span>`; }
+function rsRatioWhere(filter) { return contractsRatio(rsRatioRows(), filter); }
+function rsRatioTail(from, to) { return contractsRatio(rsRatioRows().slice(from, to)); }
+
+// The 125 days ending at a month's last day (as getM6mAvg)
+function rsRatioM6(monthLabel) {
+  const rows = rsRatioRows();
+  const endIdx = rows.reduce((last, r, i) => r.fy_month === monthLabel ? i : last, -1);
+  return endIdx < 0 ? null : contractsRatio(rows.slice(Math.max(0, endIdx - 124), endIdx + 1));
+}
+
+// The latest day of each weekday (the "Mon–Fri Avg (Latest)" row)
+function rsRatioLatestWeekdays() {
+  const rows = rsRatioRows();
+  return contractsRatio(WEEKDAYS.map(d => rows.filter(r => r.day === d).pop()).filter(Boolean));
+}
+
+function rsSetRatio(id, value) {
+  const el = document.getElementById(id);
+  if (el) el.innerHTML = rsRatioHTML(value);
+}
+
 // ── Expiry calendar (NSE & BSE only) ─────────────────────────────────────────
 // Copy of EXPIRY_RULES in scripts/expiry_calendar.py, the source of truth (the
 // circular behind each rule is noted there); scripts/check_expiry_calendar.py
@@ -34,6 +75,22 @@ const EXPIRY_RULES = [
   { exchange: 'bse', effective_from: '2025-09-01', effective_to: null,         weekday: 'Thursday' },
 ];
 const EXPIRY_DOW_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+// NSE / BSE full-day weekday holidays: a JS copy of trading_calendar.EQUITY_HOLIDAYS
+// (scripts/check_expiry_calendar.py checks the two match). They let a week's or
+// month's expiry move off a holiday as soon as the holiday is known, rather than
+// once the data has passed it. A date the daily files show trading always wins.
+const EQUITY_HOLIDAYS = [
+  '2025-02-26', '2025-03-14', '2025-03-31', '2025-04-10', '2025-04-14', '2025-04-18',
+  '2025-05-01', '2025-08-15', '2025-08-27', '2025-10-02', '2025-10-21', '2025-10-22',
+  '2025-11-05', '2025-12-25', '2026-01-15', '2026-01-26', '2026-03-03', '2026-03-26',
+  '2026-03-31', '2026-04-03', '2026-04-14', '2026-05-01', '2026-05-28', '2026-06-26',
+  '2026-09-14', '2026-10-02', '2026-10-20', '2026-11-10', '2026-11-24', '2026-12-25',
+];
+
+function isExchangeHoliday(exchange, dateStr) {
+  return (exchange === 'nse' || exchange === 'bse') && EQUITY_HOLIDAYS.includes(dateStr);
+}
 
 function expiryRuleFor(exchange, dateStr) {
   return EXPIRY_RULES.find(r => r.exchange === exchange
@@ -65,14 +122,27 @@ function monthEndExpiryWeekdayLabel(exchange, dailyAll) {
   return `expiry weekday (${steps.join(' → ')})`;
 }
 
+// Whether `dateStr` can hold an expiry: a date the data shows trading; else not a
+// weekend or listed holiday, and after the data's last date (a weekday the data has
+// passed and lacks was a closure)
+function expiryCanTrade(exchange, dateStr, tradingDates, lastDataDate) {
+  if (tradingDates.has(dateStr)) return true;
+  const wd = new Date(dateStr + 'T00:00:00Z').getUTCDay();
+  if (wd === 0 || wd === 6 || isExchangeHoliday(exchange, dateStr)) return false;
+  return dateStr > lastDataDate;
+}
+
 // ── Month-end expiry comparison (NSE & BSE only) ──────────────────────────────
-// Derived purely from observed trading dates in DATA.daily_all — no separate
-// holiday calendar needed. Expiry = the calendar month's last scheduled expiry
+// Derived from observed trading dates in DATA.daily_all, plus EQUITY_HOLIDAYS for
+// days after the data. Expiry = the calendar month's last scheduled expiry
 // day per EXPIRY_RULES (last Tuesday for NSE since Sep 2025, last Thursday
-// before; see the table for BSE); if that exact date isn't an actual trading
-// day (holiday), walk back one calendar day at a time until landing on one that is.
+// before; see the table for BSE); if that exact date isn't a trading day
+// (expiryCanTrade), walk back one calendar day at a time until landing on one that is.
+// Rows that leave some sessions out carry every session's date as tradingDates
+// (the contracts view, 23-contracts-view.js, drops days without contract counts),
+// so a session without figures is never taken for a holiday; likewise below.
 function computeMonthExpiryDates(dailyAll, exchange) {
-  const tradingDates = new Set(dailyAll.map(r => r.date));
+  const tradingDates = dailyAll.tradingDates || new Set(dailyAll.map(r => r.date));
   const monthsSet = new Set(dailyAll.map(r => r.date.slice(0, 7)));
   const lastDataDate = dailyAll.reduce((mx, r) => (r.date > mx ? r.date : mx), '');
   const pad2 = n => String(n).padStart(2, '0');
@@ -90,17 +160,18 @@ function computeMonthExpiryDates(dailyAll, exchange) {
     while (cursor.getUTCDate() > 1 && !isScheduledExpiry(exchange, toStr(cursor))) cursor.setUTCDate(cursor.getUTCDate() - 1);
     if (!isScheduledExpiry(exchange, toStr(cursor))) return; // no rule covers this month
 
-    // Expiry still in the future (e.g. this month's last Tuesday hasn't happened
-    // yet): skip it. Otherwise the holiday walk-back below would misread the
-    // missing date as a holiday and label an ordinary earlier day as the expiry.
-    if (toStr(cursor) > lastDataDate) return;
-
+    // Walk back off non-trading days: a day the data has passed and lacks, a weekend,
+    // or a listed holiday (EQUITY_HOLIDAYS); a weekday after the data that is not a
+    // listed holiday is taken to trade. An expiry that lands after the data (this
+    // month's last Tuesday hasn't happened yet) is skipped, so a missing future
+    // date is never misread as a holiday.
     let dateStr = toStr(cursor);
     let guard = 10; // holidays cluster at most a few days; bail out rather than loop unbounded
-    while (!tradingDates.has(dateStr) && guard-- > 0) {
+    while (!expiryCanTrade(exchange, dateStr, tradingDates, lastDataDate) && guard-- > 0) {
       cursor.setUTCDate(cursor.getUTCDate() - 1);
       dateStr = toStr(cursor);
     }
+    if (dateStr > lastDataDate) return;
     if (tradingDates.has(dateStr)) results.push({ monthKey, expiryDate: dateStr });
   });
   return results.sort((a, b) => a.monthKey.localeCompare(b.monthKey));
@@ -112,7 +183,7 @@ function computeMonthExpiryDates(dailyAll, exchange) {
 // that's a holiday — bounded to not walk back past that week's own Monday (a
 // holiday-shift never borrows from last week).
 function computeWeekExpiryDates(dailyAll, exchange) {
-  const tradingDates = new Set(dailyAll.map(r => r.date));
+  const tradingDates = dailyAll.tradingDates || new Set(dailyAll.map(r => r.date));
   const pad2 = n => String(n).padStart(2, '0');
   const toStr = d => `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;
   const parseUTC = s => new Date(s + 'T00:00:00Z');
@@ -141,15 +212,16 @@ function computeWeekExpiryDates(dailyAll, exchange) {
       if (isScheduledExpiry(exchange, toStr(c))) target = c;
     }
     if (!target) return;
-    // Same future-expiry guard as computeMonthExpiryDates: this week's expiry
-    // day may not have happened yet.
-    if (toStr(target) > lastDataDate) return;
+    // Same walk-back and future-expiry guard as computeMonthExpiryDates: a listed
+    // holiday moves the expiry at once (Tue 24 Nov 2026 → Mon 23 Nov with data to
+    // the 23rd), but an expiry day still after the data has not happened yet.
     const cursor = new Date(target);
     let dateStr = toStr(cursor);
-    while (!tradingDates.has(dateStr) && cursor.getTime() >= monday.getTime()) {
+    while (!expiryCanTrade(exchange, dateStr, tradingDates, lastDataDate) && cursor.getTime() >= monday.getTime()) {
       cursor.setUTCDate(cursor.getUTCDate() - 1);
       dateStr = toStr(cursor);
     }
+    if (dateStr > lastDataDate) return;
     if (tradingDates.has(dateStr) && cursor.getTime() >= monday.getTime()) {
       results.push({ weekStart: weekStartStr, expiryDate: dateStr });
     }
@@ -172,6 +244,39 @@ function expiryDateSet(dailyAll, exchange) {
   if (!byEx) { byEx = {}; EXPIRY_DATES_CACHE.set(dailyAll, byEx); }
   if (!byEx[exchange]) byEx[exchange] = new Set(computeWeekExpiryDates(dailyAll, exchange).map(e => e.expiryDate));
   return byEx[exchange];
+}
+
+// Pre-expiry sessions: in each Mon–Sun week, the session on the scheduled
+// pre-expiry weekday (the expiry rule's weekday − 1, the rule in force that
+// week), counted only when it traded before the week's expiry as
+// computeWeekExpiryDates finds it (moved earlier for a holiday). When a holiday
+// moved the expiry onto that day, the week has no pre-expiry session (the day
+// is the expiry). A week whose expiry is still ahead of the data keeps its
+// pre-expiry session. Cached per daily_all array, as expiryDateSet.
+const PRE_EXPIRY_DATES_CACHE = new WeakMap();
+
+function preExpiryDateSet(dailyAll, exchange) {
+  let byEx = PRE_EXPIRY_DATES_CACHE.get(dailyAll);
+  if (!byEx) { byEx = {}; PRE_EXPIRY_DATES_CACHE.set(dailyAll, byEx); }
+  if (byEx[exchange]) return byEx[exchange];
+  const out = new Set();
+  byEx[exchange] = out;
+  if (!EXPIRY_RULES.some(r => r.exchange === exchange)) return out;
+  const trading = dailyAll.tradingDates || new Set(dailyAll.map(r => r.date));
+  const lastDataDate = dailyAll.reduce((mx, r) => (r.date > mx ? r.date : mx), '');
+  const expiryByWeek = new Map(computeWeekExpiryDates(dailyAll, exchange).map(e => [e.weekStart, e.expiryDate]));
+  const day = (iso, n) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  const mondays = new Set(dailyAll.map(r => { const wd = new Date(r.date + 'T00:00:00Z').getUTCDay(); return day(r.date, wd === 0 ? -6 : 1 - wd); }));
+  mondays.forEach(monday => {
+    let target = null;
+    for (let i = 4; i >= 0 && !target; i--) if (isScheduledExpiry(exchange, day(monday, i))) target = day(monday, i);
+    if (!target || target === monday) return;
+    const pre = day(target, -1);
+    if (!trading.has(pre)) return;
+    const expiry = expiryByWeek.get(monday);
+    if (expiry ? pre < expiry : target > lastDataDate) out.add(pre);
+  });
+  return out;
 }
 
 // Expiry days among `rows` (rows of dailyAll); null for an exchange with no expiry rule (MCX)
@@ -208,9 +313,9 @@ function getExpiryDateForMonthLabel(exchange, monthLabel, dailyAll) {
 }
 
 function getExpiryValueForMonthIdx(mIdx, exchange, segKey) {
-  const m = DATA.monthly?.[mIdx];
+  const m = rsData().monthly?.[mIdx];
   if (!m) return null;
-  const dailyAll = DATA.daily_all || [];
+  const dailyAll = rsData().daily_all || [];
   const expiryDate = getExpiryDateForMonthLabel(exchange, m.month, dailyAll);
   const rec = expiryDate ? dailyAll.find(r => r.date === expiryDate) : null;
   if (!rec) return null;
@@ -220,7 +325,7 @@ function getExpiryValueForMonthIdx(mIdx, exchange, segKey) {
 
 function getExpiryValueForQuarterLabel(quarterLabel, exchange, segKey) {
   if (!quarterLabel) return null;
-  const dailyAll = DATA.daily_all || [];
+  const dailyAll = rsData().daily_all || [];
   const rf = getRevFieldObj(segKey);
   const byDate = new Map(dailyAll.map(r => [r.date, r]));
   const recs = computeMonthExpiryDates(dailyAll, exchange)
@@ -232,7 +337,7 @@ function getExpiryValueForQuarterLabel(quarterLabel, exchange, segKey) {
 }
 
 function getExpiryValueForQuarterIdx(qIdx, exchange, segKey) {
-  const q = DATA.quarterly?.[qIdx];
+  const q = rsData().quarterly?.[qIdx];
   return q ? getExpiryValueForQuarterLabel(q.quarter, exchange, segKey) : null;
 }
 
@@ -250,7 +355,7 @@ function renderExpiryMonthRow(rowNum, mIdx, exchange, segKey) {
 
 function renderExpiryQuarterRow(rowNum, qIdx, exchange, segKey) {
   const cur   = getExpiryValueForQuarterIdx(qIdx, exchange, segKey);
-  const q     = DATA.quarterly?.[qIdx];
+  const q     = rsData().quarterly?.[qIdx];
   const valEl = document.getElementById(`expiryQVal${rowNum}-${segKey}`);
   const chgEl = document.getElementById(`expiryQChg${rowNum}-${segKey}`);
   const yoyEl = document.getElementById(`expiryQYoy${rowNum}-${segKey}`);
@@ -283,7 +388,8 @@ function syncExpiryQ(rowNum, qIdx) {
 }
 
 function buildExpiryComparisonHTML(exchange, segKey, mOpts, qOpts) {
-  const dailyAll = DATA.daily_all || [];
+  const dailyAll = rsData().daily_all || [];
+  const u = revUnit();
   if (!dailyAll.length) return '';
 
   const mkSel = (id, opts) => `<select class="xl-row-sel" id="${id}">${opts}</select>`;
@@ -309,17 +415,17 @@ function buildExpiryComparisonHTML(exchange, segKey, mOpts, qOpts) {
   const expiryWeekday = monthEndExpiryWeekdayLabel(exchange, dailyAll);
   return `
   <div style="margin-top:var(--space-4)">
-    <div class="xl-seg-header">${exchange.toUpperCase()} Month-End Expiry Comparison <span class="xl-seg-unit">last trading day on/before the month's last ${expiryWeekday} · ₹ Cr</span></div>
+    <div class="xl-seg-header">${exchange.toUpperCase()} Month-End Expiry Comparison <span class="xl-seg-unit">last trading day on/before the month's last ${expiryWeekday} · ${u.unit}</span></div>
     <div style="display:flex;gap:16px;flex-wrap:wrap;margin-top:var(--space-3)">
       <div class="wire-table-scroll" style="flex:1;min-width:260px">
         <table class="wire-table expiry-month-table">
-          <thead><tr><th>Month</th><th>Val (In Cr)</th><th>MoM</th></tr></thead>
+          <thead><tr><th>Month</th><th>Val (${u.short})</th><th>MoM</th></tr></thead>
           <tbody>${monthRowsHTML}</tbody>
         </table>
       </div>
       <div class="wire-table-scroll" style="flex:1;min-width:260px">
         <table class="wire-table expiry-quarter-table">
-          <thead><tr><th>Quarter</th><th>Val (In Cr)</th><th>QoQ</th><th>YoY</th></tr></thead>
+          <thead><tr><th>Quarter</th><th>Val (${u.short})</th><th>QoQ</th><th>YoY</th></tr></thead>
           <tbody>${quarterRowsHTML}</tbody>
         </table>
       </div>
@@ -332,7 +438,7 @@ function buildExpiryComparisonHTML(exchange, segKey, mOpts, qOpts) {
 // the month-end one itself) and compares against the month-end figure.
 function buildWeeklyVsMonthEndHTML(exchange, segKey) {
   const rf = getRevFieldObj(segKey);
-  const dailyAll = DATA.daily_all || [];
+  const dailyAll = rsData().daily_all || [];
   if (!dailyAll.length) return '';
   const byDate = new Map(dailyAll.map(r => [r.date, r]));
 
@@ -394,7 +500,7 @@ function buildWeeklyVsMonthEndHTML(exchange, segKey) {
 
   return `
   <div style="margin-top:var(--space-4)">
-    <div class="xl-seg-header">${exchange.toUpperCase()} Weekly vs Month-End Expiry <span class="xl-seg-unit">avg of that month's other weekly expiries vs the month-end one · ₹ Cr</span></div>
+    <div class="xl-seg-header">${exchange.toUpperCase()} Weekly vs Month-End Expiry <span class="xl-seg-unit">avg of that month's other weekly expiries vs the month-end one · ${revUnit().unit}</span></div>
     <div class="wire-table-scroll" style="margin-top:var(--space-3)">
       <table class="wire-table wvm-table">
         <thead><tr><th>Month</th><th>Avg Weekly Expiry</th><th>Month-End Expiry</th><th>Difference</th></tr></thead>
@@ -439,7 +545,16 @@ function wireDeltaTd(val) {
 // sum is just that exchange's figure. An exchange with no rows for the
 // period adds nothing (e.g. MCX alone before NSE/BSE data starts in FY 2024).
 function revenueSources() {
-  return DATA.components || [{ exchange: currentExchange, quarterly: DATA.quarterly || [], monthly: DATA.monthly || [], daily_all: DATA.daily_all || [] }];
+  const data = rsData();
+  return data.components || [{ exchange: currentExchange, quarterly: data.quarterly || [], monthly: data.monthly || [], daily_all: data.daily_all || [] }];
+}
+
+// The exchanges behind segment segKey's figures. In the NSE+BSE contracts view
+// Futures are NSE's alone (fut_note: BSE's one F&O contract count is all under Options), so its
+// expiry counts and "Last 5 Days" breakdown leave BSE out; otherwise every source.
+function segSources(segKey) {
+  const srcs = revenueSources();
+  return segKey === 'futures' && rsView()?.fut_note ? srcs.filter(src => src.exchange === 'nse') : srcs;
 }
 
 function sumOverSources(perSource) {
@@ -473,9 +588,8 @@ function tailFlags(from, to, segKey) {
 // The 125 trading days ending at a month's last trading day (as getM6mAvg)
 function m6Flags(monthLabel, segKey) {
   return sourcesFlags(src => {
-    const daily = src.daily_all;
-    const endIdx = daily.reduce((last, r, i) => r.fy_month === monthLabel ? i : last, -1);
-    return endIdx < 0 ? NO_FLAGS : rowsFlags(daily.slice(Math.max(0, endIdx - 124), endIdx + 1), segKey);
+    const window = m6WindowOf(src.daily_all, monthLabel);
+    return window ? rowsFlags(window, segKey) : NO_FLAGS;
   });
 }
 
@@ -489,37 +603,158 @@ function weekdayQuarterFlags(weekday, qLabel, segKey) {
 }
 
 // Expiry days and trading days behind a period, per exchange with an expiry
-// rule that has rows in it: [{ exchange, expiries, days }] (see expiryCountHTML)
-function sourcesExpiryCounts(rowsOf) {
-  return revenueSources().map(src => {
+// rule that has rows in it: [{ exchange, expiries, days }] (see expiryCountHTML),
+// over segment segKey's exchanges (segSources)
+function sourcesExpiryCounts(rowsOf, segKey) {
+  return segSources(segKey).map(src => {
     const rows = rowsOf(src);
     const n = rows.length ? countExpiryDays(rows, src.daily_all, src.exchange) : null;
     return n == null ? null : { exchange: src.exchange, expiries: n, days: rows.length };
   }).filter(Boolean);
 }
 
-// Exchanges behind the view that have expiry counts (NSE, BSE; not MCX)
-function viewExpiryExchanges() {
-  return revenueSources().map(src => src.exchange).filter(ex => EXPIRY_RULES.some(r => r.exchange === ex));
+// Exchanges behind the view's segKey figures that have expiry counts (NSE, BSE; not MCX)
+function viewExpiryExchanges(segKey) {
+  return segSources(segKey).map(src => src.exchange).filter(ex => EXPIRY_RULES.some(r => r.exchange === ex));
 }
 
-function quarterExpiryCounts(label) { return sourcesExpiryCounts(src => src.daily_all.filter(r => r.fy_quarter === label)); }
-function monthExpiryCounts(label)   { return sourcesExpiryCounts(src => src.daily_all.filter(r => r.fy_month === label)); }
-function fyExpiryCounts(fyStr)      { return sourcesExpiryCounts(src => src.daily_all.filter(r => r.fy === fyStr)); }
-function tailExpiryCounts(from, to) { return sourcesExpiryCounts(src => src.daily_all.slice(from, to)); }
+function quarterExpiryCounts(label, segKey) { return sourcesExpiryCounts(src => src.daily_all.filter(r => r.fy_quarter === label), segKey); }
+function monthExpiryCounts(label, segKey)   { return sourcesExpiryCounts(src => src.daily_all.filter(r => r.fy_month === label), segKey); }
+function fyExpiryCounts(fyStr, segKey)      { return sourcesExpiryCounts(src => src.daily_all.filter(r => r.fy === fyStr), segKey); }
+function tailExpiryCounts(from, to, segKey) { return sourcesExpiryCounts(src => src.daily_all.slice(from, to), segKey); }
+
+// Average daily value of segment segKey over each exchange's trailing rows
+// `from`..`to` (slice indices), summed over the view's exchanges (as the
+// enriched files' weekly windows are combined); null when no exchange has rows.
+// Used for windows the enriched files don't carry ("Last 10 Days").
+function tailAvg(from, to, segKey) {
+  const f = getRevFieldObj(segKey).dField;
+  const avgs = segSources(segKey).map(src => {
+    const rows = src.daily_all.slice(from, to);
+    return rows.length ? rows.reduce((a, r) => a + (+r[f] || 0), 0) / rows.length : null;
+  }).filter(v => v != null);
+  return avgs.length ? avgs.reduce((a, v) => a + v, 0) : null;
+}
 
 // The 125 trading days ending at a month's last trading day (as getM6mAvg)
-function m6ExpiryCounts(monthLabel) {
+function m6ExpiryCounts(monthLabel, segKey) {
   return sourcesExpiryCounts(src => {
     const daily = src.daily_all;
     const endIdx = daily.reduce((last, r, i) => r.fy_month === monthLabel ? i : last, -1);
     return endIdx < 0 ? [] : daily.slice(Math.max(0, endIdx - 124), endIdx + 1);
-  });
+  }, segKey);
 }
 
 // The latest row of each weekday (the "Mon–Fri Avg (Latest)" week)
-function latestWeekdaysExpiryCounts() {
-  return sourcesExpiryCounts(src => WEEKDAYS.map(d => src.daily_all.filter(r => r.day === d).pop()).filter(Boolean));
+function latestWeekdaysExpiryCounts(segKey) {
+  return sourcesExpiryCounts(src => WEEKDAYS.map(d => src.daily_all.filter(r => r.day === d).pop()).filter(Boolean), segKey);
+}
+
+// ── "Last 5 Days" breakdown (hover on the row, chip when a weekday repeats) ───
+// The last 5 trading rows are a plain trailing slice, so a holiday in the
+// window drops one weekday and repeats another (BSE, 4–11 Nov 2026: two
+// Wednesdays, which are pre-expiry days, and no Tuesday). Per source:
+// the 5 sessions tagged expiry / pre-expiry, the weekdays repeated or missing,
+// the holidays inside the window, and the latest row of each weekday with its
+// average (the "Mon–Fri Avg (Latest)" row's figure). `sources` defaults to the
+// exchanges behind the view's segKey figures (segSources: NSE alone for Futures
+// in the NSE+BSE contracts view); callers outside the view pass [{ exchange, daily_all }].
+const L5_DAY_MS = 86400000;
+const l5DayAfter = iso => new Date(Date.parse(iso + 'T00:00:00Z') + L5_DAY_MS).toISOString().slice(0, 10);
+
+function lastFiveBreakdown(segKey, sources) {
+  const field = getRevFieldObj(segKey).dField;
+  return (sources || segSources(segKey)).map(src => {
+    const daily = src.daily_all || [];
+    const hasExpiry = EXPIRY_RULES.some(r => r.exchange === src.exchange);
+    const exp = hasExpiry ? expiryDateSet(daily, src.exchange) : new Set();
+    const tagAt = i => {
+      const r = daily[i];
+      if (!hasExpiry) return '';
+      if (exp.has(r.date)) return 'expiry';
+      const next = daily[i + 1];
+      if (next ? exp.has(next.date) : isScheduledExpiry(src.exchange, l5DayAfter(r.date))) return 'pre-expiry';
+      return '';
+    };
+    const item = i => ({ date: daily[i].date, day: daily[i].day, value: daily[i][field] || 0, tag: tagAt(i) });
+    const start = Math.max(0, daily.length - 5);
+    const last5 = daily.slice(start).map((_, k) => item(start + k));
+    const counts = {};
+    last5.forEach(s => { counts[s.day] = (counts[s.day] || 0) + 1; });
+    const repeats = WEEKDAYS.filter(d => counts[d] > 1).map(d => ({ day: d, n: counts[d] }));
+    const missing = WEEKDAYS.filter(d => !counts[d]);
+    const holidays = [];
+    if (last5.length > 1) {
+      const have = new Set(last5.map(s => s.date));
+      for (let d = l5DayAfter(last5[0].date); d < last5[last5.length - 1].date; d = l5DayAfter(d)) {
+        const dow = new Date(d + 'T00:00:00Z').getUTCDay();
+        if (dow >= 1 && dow <= 5 && !have.has(d)) holidays.push(d);
+      }
+    }
+    const latest = WEEKDAYS.map(d => {
+      for (let i = daily.length - 1; i >= 0; i--) if (daily[i].day === d) return item(i);
+      return null;
+    }).filter(Boolean);
+    const avg = list => list.length ? list.reduce((a, s) => a + s.value, 0) / list.length : null;
+    return { exchange: src.exchange, last5, avgLast5: avg(last5), repeats, missing, holidays, latest, avgLatest: avg(latest) };
+  });
+}
+
+// "Wed 11 Nov"
+function l5Date(iso) {
+  const d = new Date(iso + 'T00:00:00Z');
+  return `${EXPIRY_DOW_NAMES[d.getUTCDay()].slice(0, 3)} ${d.getUTCDate()} ${MONTHS_SHORT[d.getUTCMonth()]}`;
+}
+
+// "Wednesday twice, no Tuesday (10 Nov holiday)", or '' when one of each
+function l5MixNote(b) {
+  if (!b.repeats.length) return '';
+  const times = n => (n === 2 ? 'twice' : `${n} times`);
+  const hol = b.holidays.map(d => l5Date(d).slice(4)).join(', ');
+  return `${b.repeats.map(r => `${r.day} ${times(r.n)}`).join(', ')}`
+    + `${b.missing.length ? `, no ${b.missing.join(' or ')}` : ''}`
+    + `${hol ? ` (${hol} holiday${b.holidays.length > 1 ? 's' : ''})` : ''}`;
+}
+
+// Plain-text tooltip for the "Last 5 Days" row: the 5 sessions and the latest
+// Mon–Fri. `amount` formats an average (revUnit().amount; ₹ Cr by default).
+function lastFiveTitle(list, amount = v => `₹${fmtNum(v, 2)} Cr`) {
+  const multi = list.length > 1;
+  const sess = s => `${l5Date(s.date)} · ${fmtNum(s.value, 2)}${s.tag ? ` (${s.tag})` : ''}`;
+  const blocks = list.map(b => {
+    const pre = multi ? `${b.exchange.toUpperCase()} — ` : '';
+    const note = l5MixNote(b);
+    return [
+      `${pre}Last 5 sessions (avg ${amount(b.avgLast5)}):`,
+      ...b.last5.map(s => '  ' + sess(s)),
+      ...(note ? [`  → ${note}`] : []),
+      `${pre}One of each weekday (latest Mon–Fri):`,
+      ...b.latest.map(s => '  ' + sess(s)),
+      `  → avg ${amount(b.avgLatest)}`,
+    ].join('\n');
+  });
+  if (multi) {
+    const sum = list.reduce((a, b) => a + (b.avgLatest || 0), 0);
+    blocks.push(`Mon–Fri latest avg, ${list.map(b => b.exchange.toUpperCase()).join(' + ')}: ${amount(sum)}`);
+  }
+  return blocks.join('\n\n');
+}
+
+// Amber chip beside the label when a weekday repeats: "2× Wed". Combined views
+// show it once when every exchange repeats the same, else per exchange ("B 2× Wed").
+function lastFiveChip(list, title) {
+  const rep = b => b.repeats.map(r => `${r.n}× ${r.day.slice(0, 3)}`).join(', ');
+  const hit = list.filter(b => b.repeats.length);
+  if (!hit.length) return '';
+  const same = hit.length === list.length && hit.every(b => rep(b) === rep(hit[0]));
+  const text = same ? rep(hit[0])
+    : hit.map(b => `${list.length > 1 ? (EXPIRY_LETTER[b.exchange] || b.exchange.toUpperCase()) + ' ' : ''}${rep(b)}`).join(' · ');
+  return `<span class="l5-mix" title="${escHtml(title)}">${text}</span>`;
+}
+
+// The "Last 5 Days" label with its tooltip
+function lastFiveLabel(title, text = 'Last 5 Days') {
+  return `<span class="l5-hover" title="${escHtml(title)}">${text}<span class="l5-i" aria-hidden="true">ⓘ</span></span>`;
 }
 
 // A % change between periods, one of which contains modelled MCX days, is not shown
@@ -527,32 +762,49 @@ const CMP_MODELLED_SPAN = `<span class="xl-chg xl-neu cmp-na" title="${MCX_MODEL
 const CMP_MODELLED_TD = `<td class="wire-delta neutral cmp-na" title="${MCX_MODELLED_TITLE}">—</td>`;
 
 // ── Simple avg getters (no derived comparisons) ───────────────────────────────
+// Pure cores over one exchange's rows (rf = getRevFieldObj(segKey)), shared by
+// the getters below and the phone glance's summary (rsPhoneSummary)
+function fyAvgOf(quarterly, fyStr, rf) {
+  const quarters = quarterly.filter(q => q.quarter.endsWith(fyStr));
+  if (!quarters.length) return null;
+  const rev  = quarters.reduce((s, q) => s + (q[rf.qField] || 0), 0);
+  const days = quarters.reduce((s, q) => s + (q.days || q.trading_days || 1), 0);
+  return rev / days;
+}
+
+function qAvgOf(q, rf) {
+  return q ? q[rf.qField] / (q.days || q.trading_days || 1) : null;
+}
+
+function mAvgOf(m, rf) {
+  return m ? m[rf.mField] / (m.trading_days || m.days || 1) : null;
+}
+
+// The 125 trading days ending at the month's last trading day (null without one)
+function m6WindowOf(daily, monthLabel) {
+  const endIdx = daily.reduce((last, r, i) => r.fy_month === monthLabel ? i : last, -1);
+  return endIdx < 0 ? null : daily.slice(Math.max(0, endIdx - 124), endIdx + 1);
+}
+
+function m6AvgOf(daily, monthLabel, rf) {
+  const window = m6WindowOf(daily, monthLabel);
+  return window ? window.reduce((s, r) => s + (r[rf.dField] || 0), 0) / window.length : null;
+}
+
 function getFYAvg(fyStr, segKey) {
   const rf = getRevFieldObj(segKey);
-  const value = sumOverSources(src => {
-    const quarters = src.quarterly.filter(q => q.quarter.endsWith(fyStr));
-    if (!quarters.length) return null;
-    const rev  = quarters.reduce((s, q) => s + (q[rf.qField] || 0), 0);
-    const days = quarters.reduce((s, q) => s + (q.days || q.trading_days || 1), 0);
-    return rev / days;
-  });
+  const value = sumOverSources(src => fyAvgOf(src.quarterly, fyStr, rf));
   return value == null ? null : { label: fyStr, value };
 }
 
 function getQAvg(qIdx, segKey) {
-  const rf = getRevFieldObj(segKey);
-  const q  = DATA.quarterly[qIdx];
-  if (!q) return null;
-  const days = q.days || q.trading_days || 1;
-  return { label: q.quarter, value: q[rf.qField] / days };
+  const q = rsData().quarterly[qIdx];
+  return q ? { label: q.quarter, value: qAvgOf(q, getRevFieldObj(segKey)) } : null;
 }
 
 function getMAvg(mIdx, segKey) {
-  const rf = getRevFieldObj(segKey);
-  const m  = DATA.monthly[mIdx];
-  if (!m) return null;
-  const days = m.trading_days || m.days || 1;
-  return { label: m.month, value: m[rf.mField] / days };
+  const m = rsData().monthly[mIdx];
+  return m ? { label: m.month, value: mAvgOf(m, getRevFieldObj(segKey)) } : null;
 }
 
 // "Avg 6M (125 days)": average of the last 125 trading days ending at the
@@ -564,15 +816,9 @@ const AVG_6M_LABEL = 'Avg 6M (125 days)';
 
 function getM6mAvg(mIdx, segKey) {
   const rf = getRevFieldObj(segKey);
-  const m  = DATA.monthly[mIdx];
+  const m  = rsData().monthly[mIdx];
   if (!m) return null;
-  return sumOverSources(src => {
-    const daily  = src.daily_all;
-    const endIdx = daily.reduce((last, r, i) => r.fy_month === m.month ? i : last, -1);
-    if (endIdx < 0) return null;
-    const window = daily.slice(Math.max(0, endIdx - 124), endIdx + 1);
-    return window.reduce((s, r) => s + (r[rf.dField] || 0), 0) / window.length;
-  });
+  return sumOverSources(src => m6AvgOf(src.daily_all, m.month, rf));
 }
 
 // ── Per-row render functions ──────────────────────────────────────────────────
@@ -586,7 +832,8 @@ function renderFYRow(rowNum, fyStr, segKey) {
   const chgEl = document.getElementById('xlFYChg' + rowNum + '-' + segKey);
   const expEl = document.getElementById('xlFYExp' + rowNum + '-' + segKey);
   if (valEl) valEl.innerHTML = xlValPlain(cur?.value, 2) + flagTags(flags);
-  if (expEl) expEl.innerHTML = cur ? expiryCountHTML(fyExpiryCounts(fyStr)) : '';
+  if (expEl) expEl.innerHTML = cur ? expiryCountHTML(fyExpiryCounts(fyStr, segKey)) : '';
+  if (rsRatioShown(segKey)) rsSetRatio('xlFYRat' + rowNum + '-' + segKey, rsRatioWhere(r => r.fy === fyStr));
   if (chgEl) {
     if (rowNum === 0) { chgEl.innerHTML = ''; return; }
     const refFY = document.getElementById('xlFY0-' + segKey)?.value;
@@ -603,7 +850,8 @@ function renderQRow(rowNum, qIdx, segKey) {
   const chgEl = document.getElementById('xlQChg' + rowNum + '-' + segKey);
   const expEl = document.getElementById('xlQExp' + rowNum + '-' + segKey);
   if (valEl) valEl.innerHTML = xlValPlain(cur?.value, 2) + flagTags(flags);
-  if (expEl) expEl.innerHTML = cur ? expiryCountHTML(quarterExpiryCounts(cur.label)) : '';
+  if (expEl) expEl.innerHTML = cur ? expiryCountHTML(quarterExpiryCounts(cur.label, segKey)) : '';
+  if (rsRatioShown(segKey)) rsSetRatio('xlQRat' + rowNum + '-' + segKey, cur ? rsRatioWhere(r => r.fy_quarter === cur.label) : null);
   if (chgEl) {
     if (rowNum === 0) { chgEl.innerHTML = ''; return; }
     const ref = getQAvg(parseInt(document.getElementById('xlQ0-' + segKey)?.value), segKey);
@@ -619,7 +867,8 @@ function renderMRow(rowNum, mIdx, segKey) {
   const chgEl = document.getElementById('xlMChg' + rowNum + '-' + segKey);
   const expEl = document.getElementById('xlMExp' + rowNum + '-' + segKey);
   if (valEl) valEl.innerHTML = xlValPlain(cur?.value, 2) + flagTags(flags);
-  if (expEl) expEl.innerHTML = cur ? expiryCountHTML(monthExpiryCounts(cur.label)) : '';
+  if (expEl) expEl.innerHTML = cur ? expiryCountHTML(monthExpiryCounts(cur.label, segKey)) : '';
+  if (rsRatioShown(segKey)) rsSetRatio('xlMRat' + rowNum + '-' + segKey, cur ? rsRatioWhere(r => r.fy_month === cur.label) : null);
   if (chgEl) {
     if (rowNum === 0) {
       chgEl.innerHTML = '';
@@ -631,7 +880,8 @@ function renderMRow(rowNum, mIdx, segKey) {
       const avgChgEl = document.getElementById('xlMAvgChg-' + segKey);
       const avgExpEl = document.getElementById('xlMAvgExp-' + segKey);
       if (avgValEl) avgValEl.innerHTML = xlValPlain(avg, 2) + flagTags(avgFlags);
-      if (avgExpEl) avgExpEl.innerHTML = cur ? expiryCountHTML(m6ExpiryCounts(cur.label)) : '';
+      if (avgExpEl) avgExpEl.innerHTML = cur ? expiryCountHTML(m6ExpiryCounts(cur.label, segKey)) : '';
+      if (rsRatioShown(segKey)) rsSetRatio('xlMAvgRat-' + segKey, cur ? rsRatioM6(cur.label) : null);
       if (avgChgEl) avgChgEl.innerHTML = anyModelled(flags, avgFlags) ? CMP_MODELLED_SPAN
         : wireChg(avg && cur ? (cur.value - avg) / avg : null);
       return;
@@ -676,7 +926,7 @@ function syncXLQ(rowNum, qIdx) {
 // only ever computed it for the fixed current/prev/YoY trio).
 function getWeekdayQAvg(weekday, qIdx, segKey) {
   const rf = getRevFieldObj(segKey);
-  const q  = DATA.quarterly[qIdx];
+  const q  = rsData().quarterly[qIdx];
   if (!q) return null;
   return sumOverSources(src => {
     const rows = src.daily_all.filter(r => r.day === weekday && r.fy_quarter === q.quarter);
@@ -687,8 +937,8 @@ function getWeekdayQAvg(weekday, qIdx, segKey) {
 
 function renderWireQRow(weekday, rowNum, qIdx, segKey) {
   const valEl = document.getElementById(`wireQVal-${weekday}-${rowNum}-${segKey}`);
-  const q = DATA.quarterly[qIdx];
-  if (valEl) valEl.innerHTML = wireVal(getWeekdayQAvg(weekday, qIdx, segKey), 1)
+  const q = rsData().quarterly[qIdx];
+  if (valEl) valEl.innerHTML = wireVal(getWeekdayQAvg(weekday, qIdx, segKey), revUnit().wireDp)
     + (q ? flagTags(weekdayQuarterFlags(weekday, q.quarter, segKey)) : '');
 }
 
@@ -706,10 +956,19 @@ function syncXLM(rowNum, mIdx) {
     if (sel && parseInt(sel.value) !== mIdx) sel.value = mIdx;
     renderMRow(rowNum, mIdx, sk);
     if (rowNum === 0) {
-      const r1 = parseInt(document.getElementById('xlM1-' + sk)?.value);
-      if (!isNaN(r1)) renderMRow(1, r1, sk);
+      [1, 2].forEach(r => {
+        const ri = parseInt(document.getElementById('xlM' + r + '-' + sk)?.value);
+        if (!isNaN(ri)) renderMRow(r, ri, sk);
+      });
     }
   });
+}
+
+// Month rows' defaults: the latest three months (current, previous, the month
+// before), newest first. DATA.monthly runs oldest first, so a calendar- or
+// FY-year boundary needs no special case.
+function defaultMonthIdxs(nM) {
+  return [0, 1, 2].map(k => Math.max(0, nM - 1 - k));
 }
 
 // ── Segment block template ────────────────────────────────────────────────────
@@ -733,27 +992,40 @@ function xlSegmentBlock(segData, label, segKey, fyOpts, qOpts, mOpts) {
 
   // Fee-basis / modelled flags of the trailing windows behind each figure
   const fl5 = tailFlags(-5, undefined, segKey), flp5 = tailFlags(-10, -5, segKey);
+  const fl10 = tailFlags(-10, undefined, segKey);
   const fl20 = tailFlags(-20, undefined, segKey), fl45 = tailFlags(-45, undefined, segKey);
   const flDow = mergeFlags(dayFull.map(d => weekdayFlags(d, 1, segKey)));
   const chgOrNA = (val, ...flags) => anyModelled(...flags) ? CMP_MODELLED_SPAN : wireChg(val);
   const tdOrNA = (val, ...flags) => anyModelled(...flags) ? CMP_MODELLED_TD : wireDeltaTd(val);
 
   // Expiry-day counts column (views with NSE or BSE; MCX has no expiry rule)
-  const expExchanges = viewExpiryExchanges();
+  const expExchanges = viewExpiryExchanges(segKey);
   const showExp = expExchanges.length > 0;
   const expTd = (id, html) => showExp ? `<td class="xl-exp"${id ? ` id="${id}"` : ''}>${html || ''}</td>` : '';
   const expHdr = showExp ? '<td title="Expiry days in the period: each exchange\'s weekly index expiry (N = NSE, B = BSE)"><span class="exp-hdr-long">Expiries</span><span class="exp-hdr-short">Exp</span></td>' : '';
 
+  // Unit labels (₹ Cr, or crore contracts in Contracts mode) and, in Contracts
+  // mode on Total and Options, the contracts-per-premium column (RS_RATIO_TITLE)
+  const u = revUnit();
+  const showRatio = rsRatioShown(segKey);
+  const ratioTd = (id, html) => showRatio ? `<td class="xl-ratio"${id ? ` id="${id}"` : ''}>${html || ''}</td>` : '';
+  const ratioHdr = showRatio ? `<td title="${RS_RATIO_TITLE}">Ctr/₹Cr</td>` : '';
+
+  // Hover on "Last 5 Days": its 5 sessions and the latest Mon–Fri; a chip when a weekday repeats
+  const l5List = lastFiveBreakdown(segKey);
+  const l5Title = lastFiveTitle(l5List, u.amount);
+
   const wRows = [
-    `<tr class="xl-r-cur"><td>Last 5 Days</td><td>${xlValPlain(wl5.value, 2)}${flagTags(fl5)}</td><td>${chgOrNA(wl5.wow, fl5, flp5)}</td><td>${chgOrNA(wl5.wo10w, fl45)}</td>${expTd('', showExp && expiryCountHTML(tailExpiryCounts(-5)))}</tr>`,
-    `<tr><td>Prev 5 Days</td><td>${xlValPlain(wp5.value, 2)}${flagTags(flp5)}</td><td></td><td></td>${expTd('', showExp && expiryCountHTML(tailExpiryCounts(-10, -5)))}</tr>`,
-    `<tr><td>Last 20 Days</td><td>${xlValPlain(w20.value, 2)}${flagTags(fl20)}</td><td></td><td></td>${expTd('', showExp && expiryCountHTML(tailExpiryCounts(-20)))}</tr>`,
-    `<tr><td>Last 45 Days</td><td>${xlValPlain(w50.value, 2)}${flagTags(fl45)}</td><td></td><td></td>${expTd('', showExp && expiryCountHTML(tailExpiryCounts(-45)))}</tr>`,
-    `<tr><td>Mon–Fri Avg (Latest)</td><td>${xlValPlain(dowLatestAvg, 2)}${flagTags(flDow)}</td><td></td><td></td>${expTd('', showExp && expiryCountHTML(latestWeekdaysExpiryCounts()))}</tr>`,
+    `<tr class="xl-r-cur"><td>${lastFiveLabel(l5Title)}${lastFiveChip(l5List, l5Title)}</td><td>${xlValPlain(wl5.value, 2)}${flagTags(fl5)}</td><td>${chgOrNA(wl5.wow, fl5, flp5)}</td><td>${chgOrNA(wl5.wo10w, fl45)}</td>${ratioTd('', showRatio && rsRatioHTML(rsRatioTail(-5)))}${expTd('', showExp && expiryCountHTML(tailExpiryCounts(-5, undefined, segKey)))}</tr>`,
+    `<tr><td>Prev 5 Days</td><td>${xlValPlain(wp5.value, 2)}${flagTags(flp5)}</td><td></td><td></td>${ratioTd('', showRatio && rsRatioHTML(rsRatioTail(-10, -5)))}${expTd('', showExp && expiryCountHTML(tailExpiryCounts(-10, -5, segKey)))}</tr>`,
+    `<tr><td>Last 10 Days</td><td>${xlValPlain(tailAvg(-10, undefined, segKey), 2)}${flagTags(fl10)}</td><td></td><td></td>${ratioTd('', showRatio && rsRatioHTML(rsRatioTail(-10)))}${expTd('', showExp && expiryCountHTML(tailExpiryCounts(-10, undefined, segKey)))}</tr>`,
+    `<tr><td>Last 20 Days</td><td>${xlValPlain(w20.value, 2)}${flagTags(fl20)}</td><td></td><td></td>${ratioTd('', showRatio && rsRatioHTML(rsRatioTail(-20)))}${expTd('', showExp && expiryCountHTML(tailExpiryCounts(-20, undefined, segKey)))}</tr>`,
+    `<tr><td>Last 45 Days</td><td>${xlValPlain(w50.value, 2)}${flagTags(fl45)}</td><td></td><td></td>${ratioTd('', showRatio && rsRatioHTML(rsRatioTail(-45)))}${expTd('', showExp && expiryCountHTML(tailExpiryCounts(-45, undefined, segKey)))}</tr>`,
+    `<tr><td>Mon–Fri Avg (Latest)</td><td>${xlValPlain(dowLatestAvg, 2)}${flagTags(flDow)}</td><td></td><td></td>${ratioTd('', showRatio && rsRatioHTML(rsRatioLatestWeekdays()))}${expTd('', showExp && expiryCountHTML(latestWeekdaysExpiryCounts(segKey)))}</tr>`,
   ].join('');
 
   const wireDetailRow = (label, val, flags) => label
-    ? `<tr class="wire-detail"><td>${label}</td><td class="wire-value">${wireVal(val, 1)}${flagTags(flags)}</td><td></td><td></td></tr>` : '';
+    ? `<tr class="wire-detail"><td>${label}</td><td class="wire-value">${wireVal(val, u.wireDp)}${flagTags(flags)}</td><td></td><td></td></tr>` : '';
   const wireSpacerRow = '<tr class="wire-day-spacer"><td colspan="4"></td></tr>';
 
   const mkSel = (id, opts) => `<select class="xl-row-sel" id="${id}">${opts}</select>`;
@@ -763,7 +1035,7 @@ function xlSegmentBlock(segData, label, segKey, fyOpts, qOpts, mOpts) {
     const f1 = weekdayFlags(d, 1, segKey), f3 = weekdayFlags(d, 3, segKey), f10 = weekdayFlags(d, 10, segKey);
     return `<tr class="wire-day-main">
       <td>${d}</td>
-      <td class="wire-value">${wireVal(dd.latest, 1)}${flagTags(f1)}</td>
+      <td class="wire-value">${wireVal(dd.latest, u.wireDp)}${flagTags(f1)}</td>
       ${tdOrNA(dd.do3d, f3)}
       ${tdOrNA(dd.do10d, f10)}
     </tr>
@@ -787,7 +1059,7 @@ function xlSegmentBlock(segData, label, segKey, fyOpts, qOpts, mOpts) {
     const fCur = fq(dd.cur_q_label);
     return `<tr class="wire-day-main">
       <td>${d}</td>
-      <td class="wire-value">${wireVal(dd.latest, 1)}${flagTags(weekdayFlags(d, 1, segKey))}</td>
+      <td class="wire-value">${wireVal(dd.latest, u.wireDp)}${flagTags(weekdayFlags(d, 1, segKey))}</td>
       ${tdOrNA(dd.qoq, fCur, fq(dd.prev_q_label))}
       ${tdOrNA(dd.yoy, fCur, fq(dd.yoy_q_label))}
     </tr>
@@ -803,7 +1075,7 @@ function xlSegmentBlock(segData, label, segKey, fyOpts, qOpts, mOpts) {
       <td id="xlFYVal${r}-${segKey}"></td>
       <td id="xlFYChg${r}-${segKey}"></td>
       <td></td>
-      ${expTd(`xlFYExp${r}-${segKey}`)}
+      ${ratioTd(`xlFYRat${r}-${segKey}`)}${expTd(`xlFYExp${r}-${segKey}`)}
     </tr>`).join('');
 
   // Quarter: 4 independently selectable rows (current, prev1, prev2, same-Q last year)
@@ -813,57 +1085,64 @@ function xlSegmentBlock(segData, label, segKey, fyOpts, qOpts, mOpts) {
       <td id="xlQVal${r}-${segKey}"></td>
       <td id="xlQChg${r}-${segKey}"></td>
       <td></td>
-      ${expTd(`xlQExp${r}-${segKey}`)}
+      ${ratioTd(`xlQRat${r}-${segKey}`)}${expTd(`xlQExp${r}-${segKey}`)}
     </tr>`).join('');
 
-  // Month: 2 selectable rows + 1 Avg 6M (125 days) row
-  const mRows = [0, 1].map(r => `
+  // Month: 3 selectable rows (current, previous, the month before) + 1 Avg 6M (125 days) row
+  const mRows = [0, 1, 2].map(r => `
     <tr${r === 0 ? ' class="xl-r-cur"' : ''}>
       <td>${mkSel('xlM' + r + '-' + segKey, mOpts)}</td>
       <td id="xlMVal${r}-${segKey}"></td>
       <td id="xlMChg${r}-${segKey}"></td>
       <td></td>
-      ${expTd(`xlMExp${r}-${segKey}`)}
+      ${ratioTd(`xlMRat${r}-${segKey}`)}${expTd(`xlMExp${r}-${segKey}`)}
     </tr>`).join('') + `
     <tr>
       <td style="color:var(--color-text-secondary);font-size:11.5px">${AVG_6M_LABEL}</td>
       <td id="xlMAvgVal-${segKey}"></td>
       <td id="xlMAvgChg-${segKey}"></td>
       <td></td>
-      ${expTd(`xlMAvgExp-${segKey}`)}
+      ${ratioTd(`xlMAvgRat-${segKey}`)}${expTd(`xlMAvgExp-${segKey}`)}
     </tr>`;
+
+  // Segment header: ADR as before; Contracts carry no fee basis, explain the
+  // ratio column, and in NSE+BSE say Futures are NSE's alone
+  const unitText = u.key === 'adr' ? `${u.unit} · daily avg · ${feeUnitLabel()}`
+    : `${u.unit} · daily avg${showRatio ? ' · Ctr/₹Cr = contracts per ₹ 1 Cr of option premium' : ''}`;
+  const futNote = u.key !== 'adr' && segKey === 'futures' && rsView()?.fut_note
+    ? ' <span class="rs-unit-note">NSE only: BSE publishes one F&amp;O contract count, all under Options</span>' : '';
 
   return `
     <div class="xl-segment">
-      <div class="xl-seg-header">${label} <span class="xl-seg-unit">₹ Cr · daily avg · ${feeUnitLabel()}</span></div>
+      <div class="xl-seg-header">${label} <span class="xl-seg-unit">${unitText}</span>${futNote}</div>
       <div class="xl-main-row">
 
-        <table class="xl-period-table${showExp ? ' xl-has-exp' : ''}${expExchanges.length > 1 ? ' xl-exp-multi' : ''}">
+        <table class="xl-period-table${showExp ? ' xl-has-exp' : ''}${expExchanges.length > 1 ? ' xl-exp-multi' : ''}${showRatio ? ' xl-has-ratio' : ''}">
           <colgroup>
             <col class="xl-col-period">
             <col class="xl-col-val">
             <col class="xl-col-chg1">
             <col class="xl-col-chg2">
-            ${showExp ? '<col class="xl-col-exp">' : ''}
+            ${showRatio ? '<col class="xl-col-ratio">' : ''}${showExp ? '<col class="xl-col-exp">' : ''}
           </colgroup>
 
           <tbody class="xl-sec">
-            <tr class="xl-col-hdr"><td>Financial Year</td><td>Total</td><td>% chg</td><td></td>${expHdr}</tr>
+            <tr class="xl-col-hdr"><td>Financial Year</td><td>Total</td><td>% chg</td><td></td>${ratioHdr}${expHdr}</tr>
             ${fyRows}
           </tbody>
 
           <tbody class="xl-sec">
-            <tr class="xl-col-hdr"><td>Quarter&gt;&gt;</td><td>Val (In Cr)</td><td>% chg</td><td></td>${expHdr}</tr>
+            <tr class="xl-col-hdr"><td>Quarter&gt;&gt;</td><td>Val (${u.short})</td><td>% chg</td><td></td>${ratioHdr}${expHdr}</tr>
             ${qRows}
           </tbody>
 
           <tbody class="xl-sec">
-            <tr class="xl-col-hdr"><td>Month&gt;&gt;</td><td>Val (In Cr)</td><td>% chg</td><td></td>${expHdr}</tr>
+            <tr class="xl-col-hdr"><td>Month&gt;&gt;</td><td>Val (${u.short})</td><td>% chg</td><td></td>${ratioHdr}${expHdr}</tr>
             ${mRows}
           </tbody>
 
           <tbody class="xl-sec">
-            <tr class="xl-col-hdr"><td>Week&gt;&gt;</td><td>Val (In Cr)</td><td>WoW</td><td title="Last 5 days vs the last 45 days">vs 45D</td>${expHdr}</tr>
+            <tr class="xl-col-hdr"><td>Week&gt;&gt;</td><td>Val (${u.short})</td><td>WoW</td><td title="Last 5 days vs the last 45 days">vs 45D</td>${ratioHdr}${expHdr}</tr>
             ${wRows}
           </tbody>
         </table>
@@ -871,7 +1150,7 @@ function xlSegmentBlock(segData, label, segKey, fyOpts, qOpts, mOpts) {
         <div class="wire-table-scroll">
         <table class="wire-table weekday-wire-table">
           <thead>
-            <tr><th>Week&gt;&gt;</th><th>Val (In Cr)</th><th>Do 3D</th><th>Do 10D</th></tr>
+            <tr><th>Week&gt;&gt;</th><th>Val (${u.short})</th><th>Do 3D</th><th>Do 10D</th></tr>
           </thead>
           <tbody>${dowRows}</tbody>
         </table>
@@ -880,7 +1159,7 @@ function xlSegmentBlock(segData, label, segKey, fyOpts, qOpts, mOpts) {
         <div class="wire-table-scroll">
         <table class="wire-table quarter-wire-table">
           <thead>
-            <tr><th>Quarter</th><th>Val (In Cr)</th><th>QoQ</th><th>YoY</th></tr>
+            <tr><th>Quarter</th><th>Val (${u.short})</th><th>QoQ</th><th>YoY</th></tr>
           </thead>
           <tbody>${qdowRows}</tbody>
         </table>
@@ -897,28 +1176,162 @@ function xlSegmentBlock(segData, label, segKey, fyOpts, qOpts, mOpts) {
 
 const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
 
+// FY labels in the quarterly rows, newest first
+function rsFYList(quarterly) {
+  const fys = [];
+  quarterly.forEach(q => {
+    const m = q.quarter.match(/FY \d{4}/);
+    if (m && !fys.includes(m[0])) fys.push(m[0]);
+  });
+  return fys.reverse();
+}
+
+// The rows the summary opens on (the phone glance shows only these): this FY
+// and the last; the latest three quarters and the same quarter a year earlier;
+// the latest three months. Quarter and month entries are indices into the
+// (oldest-first) quarterly / monthly rows.
+function rsDefaultRows(quarterly, monthly) {
+  const fys = rsFYList(quarterly);
+  const nQ = quarterly.length;
+  const q0 = nQ - 1;
+  const curQNum = (quarterly[q0]?.quarter || '').match(/^Q(\d)/)?.[1];
+  let qYoY = Math.max(0, nQ - 5);
+  if (curQNum) {
+    for (let i = q0 - 1; i >= 0; i--) {
+      if (quarterly[i].quarter.startsWith('Q' + curQNum + ' ')) { qYoY = i; break; }
+    }
+  }
+  return {
+    fy: [fys[0] || 'FY 2027', fys[1] || 'FY 2026'],
+    q: [q0, Math.max(0, nQ - 2), Math.max(0, nQ - 3), qYoY],
+    m: defaultMonthIdxs(monthly.length),
+  };
+}
+
+// ── The phone glance's summary (renderGlance, 02-banner-glance.js) ───────────
+// The desktop block's figures at its default rows, for one exchange's own
+// dashboard and enriched files (MARKET_RAW / MARKET_DATA), so it never depends
+// on the page's DATA or currentExchange. Same cores, comparisons and modelled
+// rules as renderFYRow / renderQRow / renderMRow and xlSegmentBlock: a row's
+// % chg is (row 0 − row) ÷ row; Avg 6M's is row 0's month against it; a
+// comparison touching modelled MCX days is null with `na` set. Null when the
+// segment has no data.
+const RS_PHONE_SEGS = { total: 'summary_total', options: 'seg_options', futures: 'seg_futures', cash: 'seg_cash' };
+
+function rsPhoneSummary(ex, raw, enr, segKey) {
+  const seg = enr && enr[RS_PHONE_SEGS[segKey]];
+  const quarterly = raw?.quarterly || [], monthly = raw?.monthly || [], daily = raw?.daily_all || [];
+  if (!seg || !seg.weekly || !quarterly.length || !monthly.length) return null;
+  const rf = getRevFieldObj(segKey);
+  const defs = rsDefaultRows(quarterly, monthly);
+  const cmp = (cur, ref, flags, refFlags) => anyModelled(flags, refFlags)
+    ? { chg: null, na: true }
+    : { chg: ref != null && cur != null ? (ref - cur) / cur : null, na: false };
+
+  // FY, Quarter, Month: row 0 is the reference for the rows under it
+  const periodRows = list => list.map((p, i) => {
+    const row = { label: p.label, value: p.value, flags: p.flags, cur: i === 0 };
+    if (i > 0) Object.assign(row, cmp(p.value, list[0].value, p.flags, list[0].flags));
+    return row;
+  });
+  const fyRows = periodRows(defs.fy.map(fy => ({
+    label: fy, value: fyAvgOf(quarterly, fy, rf),
+    flags: mergeFlags(quarterly.filter(q => q.quarter.endsWith(fy)).map(q => periodFlags(q, segKey))),
+  })));
+  const qRows = periodRows(defs.q.map(i => quarterly[i]).filter(Boolean).map(q => ({
+    label: q.quarter, value: qAvgOf(q, rf), flags: periodFlags(q, segKey),
+  })));
+  const mRows = periodRows(defs.m.map(i => monthly[i]).filter(Boolean).map(m => ({
+    label: m.month, value: mAvgOf(m, rf), flags: periodFlags(m, segKey),
+  })));
+  const m0 = mRows[0];
+  if (m0) {
+    const win = m6WindowOf(daily, m0.label);
+    const avg = m6AvgOf(daily, m0.label, rf);
+    const avgFlags = win ? rowsFlags(win, segKey) : NO_FLAGS;
+    const na = anyModelled(m0.flags, avgFlags);
+    mRows.push({ label: AVG_6M_LABEL, value: avg, flags: avgFlags, muted: true, na,
+      chg: na || avg == null || m0.value == null ? null : (m0.value - avg) / avg });
+  }
+
+  // Week: the enriched file's trailing windows; Last 20 from the daily rows
+  // when the file lacks it (as buildRevenueSummary fills it)
+  const w = seg.weekly;
+  const l5 = w.last5 || {}, p5 = w.prev5 || {}, w45 = w.last45 || {};
+  let w20 = w.last20 && w.last20.value;
+  if (w20 == null) {
+    const d20 = (raw.daily || []).slice(-20);
+    w20 = d20.length ? Math.round(d20.reduce((a, r) => a + (r[rf.dField] || 0), 0) / d20.length * 10000) / 10000 : 0;
+  }
+  const tail = (from, to) => rowsFlags(daily.slice(from, to), segKey);
+  const f5 = tail(-5), fp5 = tail(-10, -5), f10 = tail(-10), f20 = tail(-20), f45 = tail(-45);
+  const d10 = daily.slice(-10);
+  const w10 = d10.length ? d10.reduce((a, r) => a + (+r[rf.dField] || 0), 0) / d10.length : null;
+  const dow = seg.day_of_week || {};
+  const wdFlags = (d, n) => rowsFlags(daily.filter(r => r.day === d).slice(-n), segKey);
+  const monFriAvg = WEEKDAYS.reduce((a, d) => a + ((dow[d] || {}).latest || 0), 0) / WEEKDAYS.length;
+  const naWow = anyModelled(f5, fp5), na45 = anyModelled(f45);
+  const b = lastFiveBreakdown(segKey, [{ exchange: ex, daily_all: daily }])[0];
+  const weekRows = [
+    { label: 'Last 5 Days', value: l5.value, flags: f5, cur: true, l5: true,
+      chg: naWow ? null : l5.wow, na: naWow, chg2: na45 ? null : l5.wo10w, na2: na45 },
+    { label: 'Prev 5 Days', value: p5.value, flags: fp5 },
+    { label: 'Last 10 Days', value: w10, flags: f10 },
+    { label: 'Last 20 Days', value: w20, flags: f20 },
+    { label: 'Last 45 Days', value: w45.value, flags: f45 },
+    { label: 'Mon–Fri Avg (Latest)', value: monFriAvg, flags: mergeFlags(WEEKDAYS.map(d => wdFlags(d, 1))) },
+  ];
+
+  const days = WEEKDAYS.map(d => {
+    const dd = dow[d] || {};
+    const f3 = wdFlags(d, 3), f10 = wdFlags(d, 10);
+    return { day: d, latest: dd.latest, avg3: dd.avg_3d, avg10: dd.avg_10d, flags: wdFlags(d, 1),
+      flags3: f3, flags10: f10,
+      do3d: anyModelled(f3) ? null : dd.do3d, na3: anyModelled(f3),
+      do10d: anyModelled(f10) ? null : dd.do10d, na10: anyModelled(f10) };
+  });
+
+  return {
+    fy: fyRows, q: qRows, m: mRows, week: weekRows, days,
+    l5Repeats: b ? b.repeats : [], l5Missing: b ? b.missing : [], l5List: b ? [b] : [],
+  };
+}
+
 function buildRevenueSummary() {
-  const ed = ENRICHED_DATA;
+  // The week-on-week ADR and VIX panels below the sub-tabs are cross-exchange and
+  // load their own data (22-weekly-adr.js, 21-vix.js, 25-vix-history.js); not awaited
+  buildWeeklyAdrPanel().catch(err => console.warn('Weekly ADR panel failed:', err));
+  buildVixPanel().catch(err => console.warn('VIX panel failed:', err));
+  buildVixHistoryPanel().catch(err => console.warn('VIX history panel failed:', err));
+  // Revenue, or the contracts view in Contracts mode (cached per exchange and data)
+  RS_VIEW = contractsPageView();
+  syncRevUnitControls();
+  // Contracts mode with no usable contract rows (a file without contract fields):
+  // say so in the sub-tabs rather than leave the last revenue tables under Contracts labels
+  if (contractsModeActive() && !rsView()?.data?.quarterly?.length) {
+    ['total', 'options', 'futures', 'cash'].forEach(key => {
+      const el = document.getElementById('subtab-rev-' + key);
+      if (el) el.innerHTML = '<div class="xl-segment"><p class="rs-unit-empty">No F&amp;O contract data in this file.</p></div>';
+    });
+    return;
+  }
+  const pageData = rsData();   // this page's data (DATA itself in ADR mode)
+  const ed = rsEnriched();
   if (!ed || !ed.summary_total) return;
-  if (!DATA.quarterly?.length || !DATA.monthly?.length) return;
+  if (!pageData.quarterly?.length || !pageData.monthly?.length) return;
 
   // Build option lists (no pre-selected — set via JS after render)
-  const fySet = [];
-  DATA.quarterly.forEach(q => {
-    const m = q.quarter.match(/FY \d{4}/);
-    if (m && !fySet.includes(m[0])) fySet.push(m[0]);
-  });
-  fySet.reverse(); // newest first
+  const fySet = rsFYList(pageData.quarterly);
   const fyOpts = fySet.map(fy => `<option value="${fy}">${fy}</option>`).join('');
 
-  const allQ  = DATA.quarterly;
+  const allQ  = pageData.quarterly;
   const nQ    = allQ.length;
   const qOpts = [...allQ].reverse().map((q, ri) => {
     const idx = nQ - 1 - ri;
     return `<option value="${idx}">${q.quarter}</option>`;
   }).join('');
 
-  const allM  = DATA.monthly;
+  const allM  = pageData.monthly;
   const nM    = allM.length;
   const mOpts = [...allM].reverse().map((m, ri) => {
     const idx = nM - 1 - ri;
@@ -927,7 +1340,7 @@ function buildRevenueSummary() {
 
   // Inject last20 from daily data if pipeline hasn't computed it yet (e.g. NSE)
   const REV_KEYS = { total: 'total_rev', options: 'opt_rev', futures: 'fut_rev', cash: 'cash_rev' };
-  const d20 = (DATA.daily || []).slice(-20);
+  const d20 = (pageData.daily || []).slice(-20);
   [
     { key: 'total',   data: ed.summary_total },
     { key: 'options', data: ed.seg_options   },
@@ -942,34 +1355,30 @@ function buildRevenueSummary() {
   });
 
   // Render each segment into its own sub-tab container
+  const u = revUnit();
   [
-    { key: 'total',   data: ed.summary_total, label: 'Total Revenue' },
-    { key: 'options', data: ed.seg_options,   label: 'Options Revenue' },
-    { key: 'futures', data: ed.seg_futures,   label: 'Futures Revenue' },
-    { key: 'cash',    data: ed.seg_cash,      label: 'Cash Revenue' },
+    { key: 'total',   data: ed.summary_total, label: 'Total ' + u.noun },
+    { key: 'options', data: ed.seg_options,   label: 'Options ' + u.noun },
+    { key: 'futures', data: ed.seg_futures,   label: 'Futures ' + u.noun },
+    { key: 'cash',    data: ed.seg_cash,      label: 'Cash ' + u.noun },
   ].forEach(({ key, data, label }) => {
     const el = document.getElementById('subtab-rev-' + key);
     if (!el) return;
+    // BSE's one F&O contract count is all under Options: "—" rather than an empty tab (Cash is hidden in Contracts)
+    if (!data && u.key !== 'adr' && key === 'futures') {
+      el.innerHTML = `<div class="xl-segment"><div class="xl-seg-header">${label} <span class="xl-seg-unit">${u.unit} · daily avg</span></div>
+        <p class="rs-unit-empty">— ${currentExchange.toUpperCase()} publishes one F&amp;O contract count, futures and options together, so all of it is under Options.</p></div>`;
+      return;
+    }
     if (!data) { el.innerHTML = ''; return; }
     el.innerHTML = xlSegmentBlock(data, label, key, fyOpts, qOpts, mOpts);
   });
 
   // Default row values
-  const defFY0 = fySet[0] || 'FY 2027';
-  const defFY1 = fySet[1] || 'FY 2026';
-  const defQ0  = nQ - 1;
-  const defQ1  = Math.max(0, nQ - 2);
-  const defQ2  = Math.max(0, nQ - 3);
-  // Same Q number as current, one year earlier
-  const curQNum = (allQ[defQ0]?.quarter || '').match(/^Q(\d)/)?.[1];
-  let defQ3 = Math.max(0, nQ - 5);
-  if (curQNum) {
-    for (let i = defQ0 - 1; i >= 0; i--) {
-      if (allQ[i].quarter.startsWith('Q' + curQNum + ' ')) { defQ3 = i; break; }
-    }
-  }
-  const defM0 = nM - 1;
-  const defM1 = Math.max(0, nM - 2);
+  const defs = rsDefaultRows(allQ, allM);
+  const [defFY0, defFY1] = defs.fy;
+  const [defQ0, defQ1, defQ2, defQ3] = defs.q;
+  const [defM0, defM1, defM2] = defs.m;
 
   // Set select values then render data
   XL_SEGS.forEach(sk => {
@@ -982,10 +1391,11 @@ function buildRevenueSummary() {
     document.getElementById('xlQ3-'  + sk).value = defQ3;
     document.getElementById('xlM0-'  + sk).value = defM0;
     document.getElementById('xlM1-'  + sk).value = defM1;
+    document.getElementById('xlM2-'  + sk).value = defM2;
 
     renderFYRow(0, defFY0, sk); renderFYRow(1, defFY1, sk);
     [defQ0, defQ1, defQ2, defQ3].forEach((qi, r) => renderQRow(r, qi, sk));
-    renderMRow(0, defM0, sk); renderMRow(1, defM1, sk);
+    [defM0, defM1, defM2].forEach((mi, r) => renderMRow(r, mi, sk));
 
     // Quarter wire-table's 3 per-weekday selectable rows — same current/prev/
     // same-Q-last-year defaults the fixed trio used to show.
@@ -1009,7 +1419,7 @@ function buildRevenueSummary() {
         syncXLQ(r, parseInt(this.value));
       });
     });
-    [0, 1].forEach(r => {
+    [0, 1, 2].forEach(r => {
       document.getElementById('xlM' + r + '-' + sk).addEventListener('change', function() {
         syncXLM(r, parseInt(this.value));
       });
@@ -1052,7 +1462,9 @@ function buildRevenueSummary() {
 // Live Predictor tab's figures (liveCardModel, 15-live-predictor.js). The top
 // banner shows the same reading (bannerReadingFromCard, 02-banner-glance.js),
 // so both draw on one copy of these files, refreshed together: polls are read
-// again after 5 min, archives after 30 (they change daily).
+// again after 5 min, archives after 30 (they change daily). The India VIX
+// ticker (vixTickerHTML, 21-vix.js) follows the cards, read from the same NSE
+// poll file.
 // ========================
 const LIVE_CARD_EXCHANGES = ['nse', 'bse'];
 const LIVE_CARD_CACHE = {};
@@ -1128,7 +1540,7 @@ function liveCardHTML(ex, m) {
     side = m.pctOfClose != null ? `${Math.round(m.pctOfClose * 100)}% of close` : '';
     footL = m.range
       ? `<span title="Revenue so far ÷ the 10th–90th percentile share of the close past sessions had reached by ${m.rangeAt} · n = ${m.range.n}">typical range ₹${fmtNum(m.range.lo, 1)}–${fmtNum(m.range.hi, 1)} · n ${m.range.n}</span>`
-        + (m.outsideRange ? ` <span class="lvc-warn" title="The predicted close (▲) is ${m.outsideRange} the range: the two are built from different past sessions">▲ ${m.outsideRange} range</span>` : '')
+        + (m.outsideRange ? ` <span class="lvc-warn" title="The live model's close (₹${fmtNum(m.predModel, 1)} Cr) is ${m.outsideRange} the range; the close shown is the share-of-day estimate, the middle of the range">live model ${m.outsideRange} range</span>` : '')
       : m.sessionDone ? 'session complete · official close with the evening data' : 'typical range needs complete past sessions';
   }
   const footR = open ? fmtSessionProgress(m.elapsed) : `last poll ${m.time} IST`;
@@ -1153,7 +1565,13 @@ function liveCardHTML(ex, m) {
 function renderLiveCards() {
   const el = document.getElementById('liveCards');
   if (!el || !LIVE_CARD_EXCHANGES.some(ex => LIVE_CARD_CACHE[ex]?.tried)) return;
-  el.innerHTML = LIVE_CARD_EXCHANGES.map(ex => liveCardHTML(ex, liveCardFor(ex))).join('');
+  // India VIX after the exchange cards, from the NSE poll file just read (21-vix.js).
+  // The VIX ticker and panel sync are each fenced off, so a VIX failure never
+  // takes down the NSE/BSE cards or the banner that buildLiveCards refreshes next.
+  let vix = '';
+  try { vix = vixTickerHTML(vixTickerNow()); } catch (e) { console.warn('VIX ticker failed', e); }
+  el.innerHTML = LIVE_CARD_EXCHANGES.map(ex => liveCardHTML(ex, liveCardFor(ex))).join('') + vix;
+  try { vixPanelSyncToday(); } catch (e) { console.warn('VIX panel sync failed', e); }
 }
 
 // Each view shows the last reading straight away, then refreshes the cards
@@ -1181,17 +1599,39 @@ const MS_SEG_FIELD = {
   seg_cash:      'cash_rev',
 };
 
+// The month before an exchange's previous month, for the market-share panel's
+// third month row: the raw monthly row ahead of the enriched `previous` label,
+// and its daily average (the pipelines' enriched data stops at current and
+// previous). Per exchange, like the quarter rows; null when the raw rows do not
+// reach back that far.
+function msMonthBefore(rawEx, enrSeg, msKey) {
+  const monthly = rawEx?.monthly || [];
+  const i = monthly.findIndex(x => x.month === enrSeg?.monthly?.previous?.label);
+  if (i < 1) return null;
+  const row = monthly[i - 1];
+  return { label: row.month, row, value: (row[MS_SEG_FIELD[msKey]] || 0) / (row.days || row.trading_days || 1) };
+}
+
 function buildMarketSharePanel(exList) {
   const el = document.getElementById('marketSharePanel');
   if (!el) return;
 
+  // Each exchange's files (MARKET_RAW / MARKET_DATA), or in Contracts mode
+  // their contracts views (shares of contracts; contractsViewFor builds or reuses
+  // them in CONTRACTS_STATE.cache), leaving MARKET_RAW / MARKET_DATA as they are
+  let views = contractsModeActive() ? exList.map(contractsViewFor) : null;
+  if (views && views.some(v => !v)) views = null;
+  const u = views ? REV_UNITS.contracts : REV_UNITS.adr;
+  const raw = ex => views ? views[exList.indexOf(ex)].data : MARKET_RAW[ex];
+  const ed  = ex => views ? views[exList.indexOf(ex)].enriched : MARKET_DATA[ex];
+
   for (const ex of exList) {
-    if (!MARKET_DATA[ex] || !MARKET_RAW[ex]) { el.innerHTML = ''; return; }
+    if (!ed(ex) || !raw(ex)) { el.innerHTML = ''; return; }
   }
 
   // Use NSE as label reference (same quarters as the main revenue table dropdowns)
   const refEx  = exList.includes('nse') ? 'nse' : exList[0];
-  const allQ   = MARKET_RAW[refEx].quarterly || [];
+  const allQ   = raw(refEx).quarterly || [];
   const nQ     = allQ.length;
 
   const curQLabel   = allQ[nQ - 1]?.quarter || '';
@@ -1207,24 +1647,30 @@ function buildMarketSharePanel(exList) {
   // Daily avg for a specific quarter from raw data
   const qAvg = (ex, qLabel, segKey) => {
     if (!qLabel) return 0;
-    const q = (MARKET_RAW[ex].quarterly || []).find(x => x.quarter === qLabel);
+    const q = (raw(ex).quarterly || []).find(x => x.quarter === qLabel);
     if (!q) return 0;
     return (q[MS_SEG_FIELD[segKey]] || 0) / (q.days || q.trading_days || 1);
   };
 
   const pct  = (n, d) => d > 0 ? Math.round(n / d * 100) + ' %' : '—';
-  const ed   = ex => MARKET_DATA[ex];
 
   // Fee-basis / modelled flags of each exchange's rows behind a period. A share
   // row with modelled MCX days on any side is not shown (not like for like).
   const SEG_OF_MS_KEY = { summary_total: 'total', seg_options: 'options', seg_futures: 'futures', seg_cash: 'cash' };
-  const raw = ex => MARKET_RAW[ex];
   const qFlags = (label, sk) => mergeFlags(exList.map(ex => periodFlags((raw(ex).quarterly || []).find(x => x.quarter === label), sk)));
   const fyFlagsMS = (label, sk) => mergeFlags(exList.map(ex => mergeFlags((raw(ex).quarterly || []).filter(x => x.quarter.endsWith(label)).map(x => periodFlags(x, sk)))));
   const mFlags = (which, key, sk) => mergeFlags(exList.map(ex => {
     const lbl = ed(ex)[key]?.monthly?.[which]?.label;
     return periodFlags((raw(ex).monthly || []).find(x => x.month === lbl), sk);
   }));
+  // One month for every exchange, named by the reference exchange (as the
+  // quarter rows do), so a lagging exchange never fills the row with its own month
+  const m3 = (ex, key) => {
+    const lbl = msMonthBefore(raw(refEx), ed(refEx)[key], key)?.label;
+    const row = lbl && (raw(ex).monthly || []).find(x => x.month === lbl);
+    return row ? { label: lbl, row, value: (row[MS_SEG_FIELD[key]] || 0) / (row.days || row.trading_days || 1) } : null;
+  };
+  const m3Flags = (key, sk) => mergeFlags(exList.map(ex => periodFlags(m3(ex, key)?.row, sk)));
   const tFlags = (from, to, sk) => mergeFlags(exList.map(ex => rowsFlags((raw(ex).daily_all || []).slice(from, to), sk)));
 
   // Expiry days behind each period, per exchange with an expiry rule (not MCX):
@@ -1240,6 +1686,10 @@ function buildMarketSharePanel(exList) {
   const qExp = label => expCell(d => d.filter(r => r.fy_quarter === label));
   const mExp = (which, key) => expCell((d, ex) => {
     const lbl = ed(ex)[key]?.monthly?.[which]?.label;
+    return lbl ? d.filter(r => r.fy_month === lbl) : [];
+  });
+  const m3Exp = key => expCell((d, ex) => {
+    const lbl = m3(ex, key)?.label;
     return lbl ? d.filter(r => r.fy_month === lbl) : [];
   });
   const tExp = (from, to) => expCell(d => d.slice(from, to));
@@ -1262,8 +1712,9 @@ function buildMarketSharePanel(exList) {
     const showExp = key === expSegKey;
     const refED = ed(refEx)[key];
     const sk = SEG_OF_MS_KEY[key];
+    const m3Label = m3(refEx, key)?.label;
 
-    // Build period rows — quarterly from raw (correct per-exchange days), rest from enriched
+    // Build period rows — quarterly and the third month from raw (correct per-exchange days), rest from enriched
     const periods = [
       ...(curFYLabel  ? [{ lbl: curFYLabel,   vals: exList.map(ex => ed(ex)[key]?.fy?.current         || 0), flags: fyFlagsMS(curFYLabel, sk), exp: fyExp(curFYLabel) }] : []),
       ...(curQLabel   ? [{ lbl: curQLabel,    vals: exList.map(ex => qAvg(ex, curQLabel,   key)), cur: true, flags: qFlags(curQLabel, sk), exp: qExp(curQLabel) }] : []),
@@ -1272,20 +1723,25 @@ function buildMarketSharePanel(exList) {
       ...(yoyQLabel && yoyQLabel !== prevQLabel && yoyQLabel !== prev2QLabel ? [{ lbl: yoyQLabel, vals: exList.map(ex => qAvg(ex, yoyQLabel, key)), flags: qFlags(yoyQLabel, sk), exp: qExp(yoyQLabel) }] : []),
       { lbl: refED.monthly?.current?.label  || 'Cur Month',  vals: exList.map(ex => ed(ex)[key]?.monthly?.current?.value  || 0), flags: mFlags('current', key, sk), exp: mExp('current', key) },
       { lbl: refED.monthly?.previous?.label || 'Prev Month', vals: exList.map(ex => ed(ex)[key]?.monthly?.previous?.value || 0), flags: mFlags('previous', key, sk), exp: mExp('previous', key) },
+      ...(m3Label ? [{ lbl: m3Label, vals: exList.map(ex => m3(ex, key)?.value || 0), flags: m3Flags(key, sk), exp: m3Exp(key) }] : []),
       { lbl: AVG_6M_LABEL,    vals: exList.map(ex => ed(ex)[key]?.monthly?.avg_6m?.value  || 0), flags: tFlags(-125, undefined, sk), exp: tExp(-125) },
-      { lbl: 'Last 5 Days',   vals: exList.map(ex => ed(ex)[key]?.weekly?.last5?.value    || 0), flags: tFlags(-5, undefined, sk), exp: tExp(-5) },
+      { lbl: 'Last 5 Days',   vals: exList.map(ex => ed(ex)[key]?.weekly?.last5?.value    || 0), flags: tFlags(-5, undefined, sk), exp: tExp(-5), l5: true },
       { lbl: 'Prev 5 Days',   vals: exList.map(ex => ed(ex)[key]?.weekly?.prev5?.value    || 0), flags: tFlags(-10, -5, sk), exp: tExp(-10, -5) },
       { lbl: 'Last 45 Days',  vals: exList.map(ex => ed(ex)[key]?.weekly?.last45?.value   || 0), flags: tFlags(-45, undefined, sk), exp: tExp(-45) },
     ];
 
-    const rows = periods.map(({ lbl, vals, cur, flags, exp }) => {
+    // "Last 5 Days": per-exchange sessions and latest Mon–Fri on hover (as the Week table)
+    const l5List = lastFiveBreakdown(sk, exList.map(ex => ({ exchange: ex, daily_all: raw(ex).daily_all || [] })));
+    const l5Title = lastFiveTitle(l5List, u.amount);
+    const rows = periods.map(({ lbl, vals, cur, flags, exp, l5 }) => {
       const total = vals.reduce((a, b) => a + b, 0);
       const na = anyModelled(flags);
       const cells = exList.map((ex, i) => na
         ? `<td><span class="ms-pct cmp-na" title="${MCX_MODELLED_TITLE}">—</span></td>`
         : `<td><span class="ms-pct ${MS_META[ex].cls}">${pct(vals[i], total)}</span></td>`
       ).join('');
-      return `<tr${cur ? ' class="xl-r-cur"' : ''}><td>${lbl}${flagTags(flags)}</td>${cells}${showExp ? `<td>${exp}</td>` : ''}</tr>`;
+      const lblHTML = l5 ? lastFiveLabel(l5Title, lbl) + lastFiveChip(l5List, l5Title) : lbl;
+      return `<tr${cur ? ' class="xl-r-cur"' : ''}><td>${lblHTML}${flagTags(flags)}</td>${cells}${showExp ? `<td>${exp}</td>` : ''}</tr>`;
     }).join('');
 
     return `<div class="ms-seg${showExp ? ' ms-seg--exp' : ''}">
@@ -1299,7 +1755,7 @@ function buildMarketSharePanel(exList) {
 
   const title = exList.map(ex => MS_META[ex].label).join(' + ') + ' Market Share';
   el.innerHTML = `<div class="ms-panel">
-    <div class="ms-header">${title} <span class="xl-seg-unit">% of combined daily avg rev · ${feeUnitLabel()}</span></div>
+    <div class="ms-header">${title} <span class="xl-seg-unit">${views ? '% of combined daily avg F&amp;O contracts' : `% of combined daily avg rev · ${feeUnitLabel()}`}</span></div>
     <div class="ms-segs-row">${segHTML}</div>
   </div>`;
 }

@@ -1,9 +1,49 @@
 {
   "ignoreCommand": "bash vercel-ignore-build.sh",
+  "functions": {
+    "api/brokers.js": {
+      "regions": ["bom1"]
+    },
+    "api/cdsl.js": {
+      "regions": ["bom1"]
+    }
+  },
   "crons": [
     {
       "path": "/api/trigger-live-polls",
       "schedule": "*/5 3-11 * * 1-5"
+    },
+    {
+      "path": "/api/trigger-scheduled",
+      "schedule": "30 0 * * 1-5"
+    },
+    {
+      "path": "/api/trigger-scheduled",
+      "schedule": "45 1 * * 2-6"
+    },
+    {
+      "path": "/api/trigger-scheduled",
+      "schedule": "30 0 * * 0,6"
+    },
+    {
+      "path": "/api/trigger-scheduled",
+      "schedule": "30 12 * * 1-5"
+    },
+    {
+      "path": "/api/trigger-scheduled",
+      "schedule": "30 15 * * 1-5"
+    },
+    {
+      "path": "/api/trigger-scheduled",
+      "schedule": "15 19 * * 1-5"
+    },
+    {
+      "path": "/api/trigger-scheduled",
+      "schedule": "2 15 * * 1-5"
+    },
+    {
+      "path": "/api/trigger-scheduled",
+      "schedule": "32 23 * * 1-5"
     }
   ],
   "rewrites": [
@@ -32,7 +72,25 @@
       ]
     },
     {
+      "source": "/api/brokers",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=60, s-maxage=300, stale-while-revalidate=3600"
+        }
+      ]
+    },
+    {
       "source": "/api/trigger-live-polls",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store"
+        }
+      ]
+    },
+    {
+      "source": "/api/trigger-scheduled",
       "headers": [
         {
           "key": "Cache-Control",

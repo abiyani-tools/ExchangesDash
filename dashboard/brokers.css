@@ -1,0 +1,242 @@
+/* dashboard/brokers.css — Brokers views (js/30-brokers.js onward). Reuses the
+   Revenue Summary's Excel tables (.xl-segment, .xl-period-table, .wire-table
+   in style.css); this file adds only the section's layout, run bar and tags. */
+
+.brk-wrap { padding: var(--space-3) var(--space-2) var(--space-6); }
+
+/* Run bar: which published run the figures come from */
+.brk-runbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-bottom: var(--space-3);
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+.brk-runbar b { color: var(--color-text); font-weight: 600; }
+.brk-runbar code { font-size: 11px; }
+.brk-mode { display: inline-flex; border: 1px solid var(--color-border); border-radius: 6px; overflow: hidden; }
+.brk-mode button {
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+.brk-mode button.active { background: var(--color-primary); color: #fff; }
+.brk-legend { flex-basis: 100%; font-size: 11px; }
+
+/* No published run for the broker on show */
+.brk-norun { padding: 16px 18px; font-size: 13px; color: var(--color-text-muted); }
+.brk-norun b { color: var(--color-text); font-size: 14px; }
+.brk-norun p { margin: 8px 0 0; }
+
+/* Panels two per row on wide screens, like the workbook's Summary sheet */
+.brk-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+@media (max-width: 1280px) { .brk-grid { grid-template-columns: minmax(0, 1fr); } }
+
+.brk-panel .xl-period-table { flex: 0 0 57%; width: 57%; }
+.brk-panel .xl-main-row > .wire-table-scroll { padding-right: 0; border-right: 0; }
+.brk-panel .xl-col-period { width: 43%; }
+.brk-panel .xl-col-val    { width: 23%; }
+.brk-panel .xl-col-chg1,
+.brk-panel .xl-col-chg2   { width: 17%; }
+.brk-panel .xl-period-table tr:not(.xl-col-hdr) td:first-child { white-space: normal; line-height: 1.25; }
+.brk-panel .xl-period-table tr.xl-col-hdr td { padding-left: 3px; padding-right: 3px; }
+.brk-panel .weekday-wire-table { font-size: 12px; }
+.brk-panel .weekday-wire-table col:nth-child(1) { width: 38%; }
+.brk-panel .weekday-wire-table col:nth-child(2) { width: 28%; }
+.brk-panel .weekday-wire-table col:nth-child(3),
+.brk-panel .weekday-wire-table col:nth-child(4) { width: 17%; }
+.brk-panel .weekday-wire-table th { padding: 3px 2px; }
+.brk-panel .weekday-wire-table td.wire-value { white-space: nowrap; padding-right: 4px; }
+.brk-panel .weekday-wire-table td.wire-delta { padding: 3px 2px; font-size: 11.5px; }
+@media (max-width: 900px) {
+  .brk-panel .xl-period-table { flex: none; width: 100%; }
+}
+/* Phones: narrower period column, so both comparison columns fit */
+@media (max-width: 480px) {
+  .brk-panel .xl-period-table { min-width: 0; }
+  .brk-panel .xl-col-period { width: 34%; }
+  .brk-panel .xl-col-val    { width: 24%; }
+  .brk-panel .xl-col-chg1,
+  .brk-panel .xl-col-chg2   { width: 21%; }
+  .brk-panel .xl-period-table tr:not(.xl-col-hdr) td:first-child { font-size: 12px; }
+}
+
+/* Actual / Estimate tags beside each value */
+.brk-tag {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 3px;
+  border: 1px solid currentColor;
+  border-radius: 2px;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1.35;
+  vertical-align: 1px;
+  cursor: help;
+}
+.brk-tag--act { color: #08711e; }
+.brk-tag--est { color: #b45309; }
+/* Hidden until the viewer turns them on (the run bar's toggle sets body.brk-tags-on) */
+.brk-tag, .brk-tag-key { display: none; }
+body.brk-tags-on .brk-tag { display: inline-block; }
+body.brk-tags-on .brk-tag-key { display: inline; }
+.brk-tag-toggle {
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  margin-right: 8px;
+  padding: 2px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 2px;
+  background: var(--color-surface, #fff);
+  color: var(--color-text-muted);
+  cursor: pointer;
+  vertical-align: 1px;
+}
+.brk-tag-toggle:hover { color: var(--color-text); border-color: var(--color-text-muted); }
+.brk-tag-toggle[aria-pressed="true"] { color: var(--color-text); background: #F1F1EE; }
+.brk-tag-toggle:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
+@media (max-width: 640px) { .brk-tag-toggle { min-height: 32px; padding: 4px 10px; } }
+.xl-period-table td:has(> .brk-tag) { overflow: visible; }
+
+/* Note markers (why a value is missing) and the panel's note list */
+.brk-note-ref { font-size: 9px; font-weight: 700; color: var(--color-primary); vertical-align: super; margin-left: 2px; cursor: help; }
+.brk-notes {
+  margin: 0;
+  padding: 6px 12px 8px 28px;
+  border-top: 1px solid var(--color-border);
+  font-size: 11px;
+  color: var(--color-text-muted);
+}
+.brk-notes li { margin: 2px 0; }
+.brk-empty { padding: 10px 12px; font-size: 12px; color: var(--color-text-muted); }
+
+/* Daily ADR and calibration */
+.brk-chart { position: relative; height: 360px; }
+.brk-controls { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; font-size: 12px; color: var(--color-text-muted); }
+.brk-table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+.brk-table th, .brk-table td { padding: 4px 8px; border-bottom: 1px solid #eef0f3; text-align: right; white-space: nowrap; }
+.brk-table th { background: #050505; color: #fff; font-weight: 500; border: 1px solid #e31b23; text-align: center; }
+.brk-table td:first-child, .brk-table th:first-child { text-align: left; }
+.brk-table-scroll { overflow-x: auto; }
+.brk-calib-seg { margin-bottom: var(--space-4); }
+
+/* What a broker's figures measure, where it differs from the others (BRK_BROKER_BASIS) */
+.brk-basis { flex-basis: 100%; max-width: none; margin: 0; padding: 6px 10px; border-left: 3px solid #b45309; background: #fdf6ec; color: var(--color-text); font-size: 12px; }
+.brk-basis--panel { margin: 6px 8px 0; font-size: 11.5px; }
+
+/* A segment whose data ends before the run's as-of date (brkLag): run bar text,
+   its note, and a badge on each panel it holds back */
+.brk-runbar .brk-lag, .brk-runbar .brk-lag b { color: #b45309; }
+.brk-lag-note { flex-basis: 100%; margin: 0; padding: 6px 10px; border-left: 3px solid #b45309; background: #fdf6ec; color: var(--color-text); font-size: 12px; }
+.brk-lag-badge { margin-left: auto; padding: 1px 6px; border-radius: 4px; background: #fdf6ec; color: #b45309; font-weight: 700; letter-spacing: 0.02em; text-transform: none; white-space: nowrap; cursor: help; }
+
+/* Price vs ADR (js/31-brokers-price.js): the basis / DMA / period controls */
+.brk-price-controls { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: flex-end; margin-bottom: 6px; }
+.brk-price-controls .rx-lbl { margin-bottom: 4px; }
+.brk-dma-in { margin-left: 6px; width: 64px; vertical-align: middle; }
+.brk-price-foot { margin: 0 0 var(--space-3); }
+
+/* F&O vs Exchanges (js/32-brokers-fo-drivers.js) */
+.brk-fo-identity { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; padding: 4px 0 2px; }
+.brk-fo-identity > div { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-left: 3px solid var(--color-border, #CFCFC8); }
+.brk-fo-identity > div:last-child { border-left-color: #2B5CC8; }
+.brk-fo-identity b { font-size: 13px; }
+.brk-fo-read p { margin: 0 0 8px; }
+.brk-fo-ab-lbl { font-size: 12px; color: var(--color-text-muted, #62656D); margin: 10px 0 2px; }
+.brk-fo-ab-lbl b { display: inline-block; min-width: 18px; padding: 0 5px; margin-right: 6px; color: #FFFFFF; background: #16181D; text-align: center; }
+.rx-table caption { caption-side: top; padding: 6px 0 2px; }
+@media (max-width: 760px) { .brk-fo-identity { grid-template-columns: 1fr; } }
+
+/* PAT Predictor (js/33-brokers-pat.js) */
+.brk-pat-pl td.brk-pat-fy, .brk-pat-pl th.brk-pat-fy,
+.brk-pat-val td.brk-pat-fy, .brk-pat-val th.brk-pat-fy { border-left: 1px solid var(--rx-rule, #e5e5e0); }
+.brk-pat-pl td.brk-pat-proj { color: #6b4a12; }
+.brk-pat-pl tr.rx-sub td.brk-pat-proj { color: #4a3208; }
+.brk-pat-pl tr.brk-pat-sec td { padding-top: 10px; font-size: 10.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--color-text-muted); background: transparent; }
+.brk-pat-pl tr.brk-pat-memo td { font-style: italic; color: var(--color-text-muted); }
+.brk-pat-pl th .brk-tag { margin-left: 3px; }
+.brk-pat-rules td.rx-wrap { white-space: normal; min-width: 220px; font-size: 11.5px; line-height: 1.35; }
+.rx-kpi-v small { font-size: 11px; font-weight: 500; color: var(--color-text-muted); }
+
+/* PAT Predictor, editable layout: ADR build-up, the predictor (rx-xl, as the workbook) and its inputs */
+.brk-pat .rx-xl .rx-xl-w .rx-num-in { width: 64px; }
+.brk-pat-build td.rx-xl-w, .brk-pat-build th.rx-xl-w { padding-left: 12px; color: var(--rx-ink-2); }
+.brk-pat-build tr.brk-pat-ref td { color: var(--rx-muted); font-style: italic; }
+.rx-table.rx-xl.brk-pat-build td.brk-pat-note { font-size: 12px; color: var(--rx-muted); white-space: normal; min-width: 110px; line-height: 1.3; }
+.brk-pat-est { font-weight: 400; font-size: 11.5px; color: var(--rx-muted); }
+.brk-pat-pred { display: flex; flex-wrap: wrap; gap: var(--space-4); align-items: flex-start; padding: 10px 12px; }
+.brk-pat-pred-t { flex: 0 1 auto; min-width: 0; max-width: 100%; }
+.brk-pat-inputs { flex: 1 1 220px; max-width: 320px; }
+.brk-pat-inputs .rx-btn { margin-top: 8px; }
+.brk-pat-inputs .rx-btn:disabled { opacity: .5; cursor: default; }
+.brk-pat-inputs .rx-foot { margin: 8px 0 0; }
+:root { --brk-pat-shade: #E7E7E3; }
+:root:not([data-theme="light"]) { --brk-pat-shade: #2C2E33; }
+.rx-table.rx-xl tr.brk-pat-shade td:not(.rx-xl-gut):not(.rx-xl-w) { background: var(--brk-pat-shade); color: var(--rx-xl-fill-ink); }
+.rx-in:disabled { opacity: .55; cursor: not-allowed; }
+/* a figure recalculated on the page from the reader's inputs */
+.rx-table td.brk-pat-chg { box-shadow: inset 0 -2px 0 #D9A54A; }
+.rx-table td.rx-wrap.brk-pat-chg { color: #8a5a00; box-shadow: none; }
+@media (max-width: 640px) {
+  .brk-pat-pred { padding: 8px 0; }
+  .brk-pat-inputs { max-width: none; }
+  /* the predictor fits a phone: wrapping labels, narrower scenario columns */
+  .rx-scroll .rx-table.rx-xl.brk-pat-xl .rx-xl-lab { white-space: normal; min-width: 104px; line-height: 1.25; }
+  .rx-table.rx-xl.brk-pat-xl td, .rx-table.rx-xl.brk-pat-xl th { min-width: 0; padding: 4px 6px; }
+  .rx-table.rx-xl.brk-pat-xl .rx-num-in { width: 52px; }
+  .rx-table.rx-xl.brk-pat-build td, .rx-table.rx-xl.brk-pat-build th { min-width: 0; padding: 4px 6px; }
+  .rx-scroll .rx-table.rx-xl.brk-pat-build .rx-xl-lab { min-width: 0; }
+  .rx-table.rx-xl.brk-pat-build td.brk-pat-note { min-width: 72px; font-size: 11px; }
+}
+.brk-pat-inputs .rx-in { background: var(--rx-xl-key); border-color: var(--rx-xl-key-rule); color: var(--rx-xl-fill-ink); }
+/* the build-up's two growth inputs, broking and MTF (AB, 13 Nov 2026) */
+/* .rx-xl and .brk-pat-build are on the same <table> (review on #91) */
+.brk-pat .rx-xl.brk-pat-build .rx-xl-key-in .rx-num-in { width: 64px; }
+.brk-pat-build .brk-pat-note { font-size: 11.5px; color: var(--rx-muted); font-weight: 400; white-space: nowrap; }
+@media (max-width: 640px) {
+  /* a phone keeps both growth inputs in view: the "(x % a yr)" notes go under them, narrower inputs and figures */
+  .brk-pat .rx-xl.brk-pat-build .rx-xl-key-in .rx-num-in { width: 48px; }
+  .rx-table.rx-xl.brk-pat-build .rx-xl-key-in .brk-pat-note { display: block; }
+  .rx-table.rx-xl.brk-pat-build td, .rx-table.rx-xl.brk-pat-build th { font-size: 12px; }
+}
+.brk-pat-inputs .rx-in.is-edited { border-color: #D9A54A; }
+
+/* Valuation: the method weights as inputs (js/34-brokers-valuation.js, brkValWeightInputs) */
+.rx-table.brk-val-table td.brk-val-w { white-space: nowrap; }
+.rx-table.brk-val-table .brk-val-w .rx-num-in { width: 58px; }
+.brk-val-unit { margin-left: 4px; color: var(--rx-muted); }
+.rx-table.brk-val-table td.brk-val-off { color: #8a5a00; box-shadow: inset 0 -2px 0 #D9A54A; }
+.brk-val-wbar { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; padding: 8px 12px 0; }
+.brk-val-wbar .rx-foot { margin: 0; }
+.brk-val-wbar .rx-btn:disabled { opacity: .5; cursor: default; }
+/* the ADR the regression and ratio methods use (AB, 14 Nov 2026) */
+.brk-val-adr { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 18px; padding: 10px 12px 12px; }
+.brk-val-adr .rx-lbl { display: block; margin-bottom: 4px; }
+.brk-val-adr-in { white-space: nowrap; }
+.brk-val-adr .rx-num-in { width: 76px; background: var(--rx-xl-key, #FFF2CC); }
+.brk-val-adr .rx-num-in.is-edited { border-color: #D9A54A; }
+.brk-val-adr .rx-btn:disabled { opacity: .5; cursor: default; }
+.brk-val-adr .rx-foot { margin: 0; flex-basis: 100%; }
+/* each Valuation chart's own Timeline */
+.brk-val-cw { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--rx-muted); letter-spacing: .02em; }
+.brk-val-cw select.rx-in { width: auto; text-align: left; padding: 2px 6px; font-size: 12px; cursor: pointer; }
+@media (max-width: 640px) {
+  /* the weight inputs keep the table within a phone's width */
+  .rx-table.brk-val-table td, .rx-table.brk-val-table th { padding-left: 4px; padding-right: 4px; }
+  .rx-table.brk-val-table .brk-val-w .rx-num-in { width: 40px; padding: 3px 4px; }
+  .brk-val-unit { margin-left: 2px; }
+  .brk-val-wbar { padding: 8px 0 0; }
+  .brk-val-adr { padding: 10px 0 12px; }
+}

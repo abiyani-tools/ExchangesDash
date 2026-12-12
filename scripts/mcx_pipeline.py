@@ -429,7 +429,8 @@ def compute_enriched(daily, quarterly):
     cq = quarterly[-1] if quarterly else None
     if cq:
         days_so_far    = cq["days"]
-        expected_days  = 62
+        expected_days, days_basis = trading_calendar.quarter_sessions(
+            "mcx", cq["quarter"], days_so_far, max(r["date"] for r in daily if r.get("fy_quarter") == cq["quarter"]))
         daily_avg      = float(cq["total_rev"]) / max(days_so_far, 1)
         other_income_ratio = 0.0  # MCX: minimal non-F&O income at this scale
         txn_rev_extrap = daily_avg * expected_days
@@ -438,6 +439,7 @@ def compute_enriched(daily, quarterly):
             "daily_avg_rev":                round(daily_avg,      4),
             "trading_days_so_far":          days_so_far,
             "expected_trading_days":        expected_days,
+            "expected_days_basis":          days_basis,
             "transaction_rev_extrapolated": round(txn_rev_extrap, 2),
             "other_income_ratio":           round(other_income_ratio, 4),
             "total_revenue_predicted":      round(total_rev_pred, 2),
@@ -473,15 +475,13 @@ def main():
         print("ERROR: MCX_SUPABASE_KEY is not set (GitHub secret).")
         sys.exit(1)
 
-    # Read existing latest date before overwriting
-    existing_latest = None
+    # The file as last committed, read before it is overwritten: the run's count
+    # compares against it
     existing_json = DASHBOARD_DIR / "mcx_dashboard_data.json"
-    if existing_json.exists():
-        try:
-            with open(existing_json) as f:
-                existing_latest = json.load(f).get("summary", {}).get("last_date")
-        except Exception:
-            pass
+    try:
+        previous = json.loads(existing_json.read_text())
+    except (OSError, ValueError):
+        previous = {}
 
     print("Fetching MCX daily revenue from Supabase…")
     try:
@@ -525,15 +525,6 @@ def main():
     print(f"  Total daily records: {len(daily)}")
     print(f"  Current quarter: {summary['current_quarter']}")
 
-    # Count new days added vs previous run
-    new_count = 0
-    if existing_latest and new_latest > existing_latest:
-        # Approximate count by date comparison
-        new_count = sum(1 for d in daily if d["date"] > existing_latest)
-    elif not existing_latest:
-        new_count = len(daily)
-    print(f"  New days this run: {new_count}")
-
     # dashboard_data.json
     dashboard_data = {
         "daily":     daily,
@@ -544,6 +535,17 @@ def main():
         "modelled_history": modelled_history(daily),
         "special_sessions": special,
     }
+
+    # The run's count, which decides whether the workflow commits: days whose
+    # published row is new, changed or gone (as for NSE and BSE). A day's
+    # contracts reach mcx_commodity_daily a run after its revenue, so counting
+    # only new dates left a Friday's count unpublished until Monday's revenue
+    # (6 Nov 2026), and the brokers engine's as-of date stops at the last day
+    # with MCX contracts.
+    changed = trading_calendar.changed_days(previous, dashboard_data)
+    new_count = len(changed)
+    print(f"  New or changed days this run: {new_count}"
+          + (f" ({', '.join(changed[-5:])}{', …' if new_count > 5 else ''})" if changed else ""))
 
     for out_dir in [DATA_DIR, DASHBOARD_DIR]:
         write_json(out_dir / "mcx_dashboard_data.json", dashboard_data)

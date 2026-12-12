@@ -404,10 +404,21 @@ def get_supabase_client():
     from supabase import create_client
     return create_client(SUPABASE_URL, SUPABASE_KEY)
 
-def get_existing_dates(supabase):
-    """Get all existing dates from bse_daily table."""
-    result = supabase.table("bse_daily").select("date").execute()
-    return {row["date"] for row in result.data}
+def get_existing_dates(supabase, batch_size=1000):
+    """Every date stored in bse_daily, read in pages: the API returns at most
+    1,000 rows a request, so a single select would miss dates once the table
+    holds more."""
+    dates, offset = set(), 0
+    while True:
+        result = (supabase.table("bse_daily")
+                  .select("date")
+                  .order("date")
+                  .range(offset, offset + batch_size - 1)
+                  .execute())
+        dates.update(row["date"] for row in result.data)
+        if len(result.data) < batch_size:
+            return dates
+        offset += batch_size
 
 # ── Incomplete days ─────────────────────────────────────────────────────────
 # BSE posts the derivatives and the cash files separately. A day stored with
@@ -751,7 +762,8 @@ def compute_enriched(daily, quarterly):
     cq = quarterly[-1] if quarterly else None
     if cq:
         days_so_far = cq["days"]
-        expected_days = 62
+        expected_days, days_basis = trading_calendar.quarter_sessions(
+            "bse", cq["quarter"], days_so_far, max(r["date"] for r in daily if r.get("fy_quarter") == cq["quarter"]))
         daily_avg = float(cq["total_rev"]) / max(days_so_far, 1)
         other_income_ratio = 0.15  # BSE ~15% other income
         txn_rev_extrap = daily_avg * expected_days
@@ -760,6 +772,7 @@ def compute_enriched(daily, quarterly):
             "daily_avg_rev": round(daily_avg, 4),
             "trading_days_so_far": days_so_far,
             "expected_trading_days": expected_days,
+            "expected_days_basis": days_basis,
             "transaction_rev_extrapolated": round(txn_rev_extrap, 2),
             "other_income_ratio": round(other_income_ratio, 4),
             "total_revenue_predicted": round(total_rev_pred, 2),
@@ -1022,6 +1035,12 @@ def main():
     # Step 8: Write local JSON files (for git commit → Vercel deploy)
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     dashboard_json = out["dashboard"]
+    # The run's count: days whose published row is new, corrected or gone (a
+    # deleted holiday row counts), against the file as last committed, not
+    # the days BSE's fetch returned
+    previous_path = DATA_DIR / "bse_dashboard_data.json"
+    previous = json.loads(previous_path.read_text()) if previous_path.exists() else {}
+    changed = trading_calendar.changed_days(previous, dashboard_json)
 
     with open(DATA_DIR / "bse_dashboard_data.json", "w") as f:
         json.dump(dashboard_json, f, separators=(',', ':'))
@@ -1047,17 +1066,19 @@ def main():
     write_json(dash_data_dir / "bse_dashboard_data_eff.json", eff["dashboard"])
     write_json(dash_data_dir / "bse_enriched_data_eff.json", eff["enriched"])
 
-    # Summary — include holiday deletions so the workflow commits the cleaned JSON
-    new_count_final = (len(to_insert) if supabase else len(new_parsed) + len(cash_merged)) + holidays_deleted
     print("\n" + "=" * 60)
     print(f"Pipeline complete.")
     print(f"  Latest date: {summary_obj.get('last_date', 'N/A')}")
     print(f"  Total daily records: {len(all_daily)}")
     print(f"  Current quarter: {summary_obj.get('current_quarter', 'N/A')}")
-    print(f"  New days this run: {new_count_final}")
+    if holidays_deleted:
+        print(f"  Holiday rows deleted from Supabase: {holidays_deleted}")
+    print(f"  New or changed days this run: {len(changed)}"
+          + (f" ({changed[0]} … {changed[-1]})" if changed else ""))
     print("=" * 60)
 
-    return new_count_final
+    # The workflow runs the share analysis and the Excel sync only when this is non-zero
+    return len(changed)
 
 
 if __name__ == "__main__":

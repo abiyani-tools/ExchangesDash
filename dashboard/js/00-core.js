@@ -311,6 +311,16 @@ const RX = {
 };
 const RX_FONT = "'IBM Plex Sans', Arial, sans-serif";
 
+// `color` (#RGB or #RRGGBB) at opacity `a` (0–1) as rgba(); any other colour
+// string comes back unchanged (drawn solid rather than as an invalid colour)
+function rxAlpha(color, a) {
+  const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(String(color || '').trim());
+  if (!m) return color;
+  const h = m[1].length === 3 ? m[1].replace(/./g, c => c + c) : m[1];
+  const [r, g, b] = [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16));
+  return `rgba(${r}, ${g}, ${b}, ${a})`;
+}
+
 // Called after a redesigned tab becomes visible, so its charts are drawn at
 // their real size (Chart.js mis-sizes some charts built while display:none).
 // Keyed by tab id; rebuildAll clears it, each builder sets its own entry.
@@ -389,8 +399,11 @@ function rxLegend(items) {
 // Signed percentage of a ratio change (0.039 → "▲ +3.9 %"), with its class
 function rxChange(frac, digits = 1) {
   if (frac == null || !isFinite(frac)) return { text: '—', cls: '' };
-  const up = frac >= 0;
-  return { text: `${up ? '▲ +' : '▼ −'}${Math.abs(frac * 100).toFixed(digits)} %`, cls: up ? 'rx-up' : 'rx-dn' };
+  // a change that rounds to 0 at the digits shown is no change: no arrow, no colour (never a red "−0.0 %")
+  const r = +(frac * 100).toFixed(digits);
+  if (r === 0) return { text: `${(0).toFixed(digits)} %`, cls: '' };
+  const up = r > 0;
+  return { text: `${up ? '▲ +' : '▼ −'}${Math.abs(r).toFixed(digits)} %`, cls: up ? 'rx-up' : 'rx-dn' };
 }
 
 function rxChangeHTML(frac, digits = 1) {
@@ -464,6 +477,99 @@ function rxCanvas(id, cls = '') {
   return `<div class="chart-wrapper ${cls}"><canvas id="${id}"></canvas></div>`;
 }
 
+// ── Side drawer (rx) ─────────────────────────────────────────────────────────
+// One drawer for the page: a dialog on the right (a full-screen sheet on phones)
+// over a scrim. openRxDrawer({ title, body, onClose }) fills and shows it;
+// rxDrawerBody() is its content element, for the caller's handlers. Esc, the
+// scrim and the X close it; Tab stays inside while it is open, and focus goes
+// back to whatever opened it. A tab or exchange switch closes it.
+let RX_DRAWER = null;
+function rxDrawerEl() {
+  if (RX_DRAWER) return RX_DRAWER;
+  const scrim = document.createElement('div');
+  scrim.className = 'rx-drawer-scrim';
+  scrim.hidden = true;
+  const box = document.createElement('aside');
+  box.className = 'rx-drawer rx';
+  box.setAttribute('role', 'dialog');
+  box.setAttribute('aria-modal', 'true');
+  box.setAttribute('aria-labelledby', 'rxDrawerTitle');
+  box.hidden = true;
+  box.innerHTML = `<div class="rx-drawer-head"><h2 id="rxDrawerTitle"></h2>
+      <button type="button" class="rx-drawer-x" aria-label="Close">×</button></div>
+    <div class="rx-drawer-body"></div>`;
+  document.body.append(scrim, box);
+  scrim.addEventListener('click', () => closeRxDrawer());
+  box.querySelector('.rx-drawer-x').addEventListener('click', () => closeRxDrawer());
+  box.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { e.preventDefault(); closeRxDrawer(); return; }
+    if (e.key !== 'Tab') return;
+    const f = [...box.querySelectorAll('button, [href], input, select, textarea, summary, [tabindex]:not([tabindex="-1"])')]
+      .filter(n => !n.disabled && n.offsetParent !== null);
+    if (!f.length) return;
+    const first = f[0], last = f[f.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  });
+  RX_DRAWER = { scrim, box, body: box.querySelector('.rx-drawer-body'), title: box.querySelector('#rxDrawerTitle'), opener: null, onClose: null };
+  return RX_DRAWER;
+}
+function rxDrawerOpen() { return !!RX_DRAWER && !RX_DRAWER.box.hidden; }
+function rxDrawerBody() { return rxDrawerEl().body; }
+function openRxDrawer({ title, body = '', onClose = null } = {}) {
+  const d = rxDrawerEl();
+  if (rxDrawerOpen() && d.onClose) d.onClose();
+  d.opener = rxDrawerOpen() ? d.opener : document.activeElement;
+  d.onClose = onClose;
+  d.title.innerHTML = title;
+  // A fresh body each time, so the last opener's listeners go with the old one
+  const nb = d.body.cloneNode(false);
+  d.body.replaceWith(nb);
+  d.body = nb;
+  d.body.innerHTML = body;
+  d.scrim.hidden = false;
+  d.box.hidden = false;
+  document.body.classList.add('rx-drawer-on');
+  requestAnimationFrame(() => {
+    d.box.classList.add('is-open');
+    d.scrim.classList.add('is-open');
+    const target = d.body.querySelector('input, select, button') || d.box.querySelector('.rx-drawer-x');
+    if (target) target.focus({ preventScroll: true });
+  });
+  return d.body;
+}
+function closeRxDrawer() {
+  if (!rxDrawerOpen()) return;
+  const d = RX_DRAWER;
+  const cb = d.onClose;
+  d.onClose = null;
+  d.box.classList.remove('is-open');
+  d.scrim.classList.remove('is-open');
+  d.box.hidden = true;
+  d.scrim.hidden = true;
+  d.body.innerHTML = '';
+  document.body.classList.remove('rx-drawer-on');
+  if (cb) cb();
+  let back = d.opener;
+  d.opener = null;
+  // The opener re-rendered while the drawer was open (the tab behind redraws on each
+  // edit): its replacement, found by the opener's first data- attribute, takes focus
+  if (back && !back.isConnected) {
+    const attr = [...back.attributes].find(a => a.name.startsWith('data-'));
+    back = attr ? [...document.querySelectorAll(`[${attr.name}]`)].find(n => n.offsetParent !== null) : null;
+  }
+  if (back && back.focus) back.focus({ preventScroll: true });
+}
+
+// Buttons that jump to another tab (e.g. "value it →" on the predictor)
+document.addEventListener('click', e => {
+  const go = e.target.closest && e.target.closest('[data-rx-goto]');
+  if (!go) return;
+  closeRxDrawer();
+  const nav = document.querySelector(`.nav-item[data-tab="${go.dataset.rxGoto}"]`);
+  if (nav) nav.click();
+});
+
 // Date `n` weekdays after `iso` (holidays not counted)
 function rxAddWeekdays(iso, n) {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || '');
@@ -511,39 +617,73 @@ const NAV_ICONS = {
   prediction: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>',
   advanced: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>',
   share: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg>',
+  inputs: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>',
+  ratio: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="6" r="1.5"/><line x1="5" y1="12" x2="19" y2="12"/><circle cx="12" cy="18" r="1.5"/></svg>',
+  // One icon per kind of tab, so no two tabs in a menu look alike
+  glance: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>',
+  live: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49M7.76 16.24a6 6 0 0 1 0-8.49M19.07 4.93a10 10 0 0 1 0 14.14M4.93 19.07a10 10 0 0 1 0-14.14"/></svg>',
+  users: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.3a6.5 6.5 0 0 1 3.5 5.7"/></svg>',
+  versus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M5 21h14"/><path d="M5 7h14"/><path d="M5 7l-3 7a3 3 0 0 0 6 0z"/><path d="M19 7l-3 7a3 3 0 0 0 6 0z"/></svg>',
+  pie: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.2 15.9A10 10 0 1 1 8 2.8"/><path d="M22 12A10 10 0 0 0 12 2v10z"/></svg>',
+  book: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg>',
+  calendar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>',
+  list: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13"/><circle cx="3.5" cy="6" r="1"/><circle cx="3.5" cy="12" r="1"/><circle cx="3.5" cy="18" r="1"/></svg>',
+  tree: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="5"/><rect x="2" y="17" width="6" height="5"/><rect x="16" y="17" width="6" height="5"/><path d="M12 7v5M5 17v-5h14v5"/></svg>',
+  briefcase: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>',
 };
 
 // ========================
 // TAB DEFINITIONS PER EXCHANGE
 // ========================
 
+// Contracts to Premium (js/16-contracts-premium.js) is market-wide, NSE + BSE
+// combined: the same tab under every view that has NSE or BSE data (not MCX).
+// Participants (js/17-participants.js) is under the NSE and BSE views, each with
+// its own exchange's participant data and NSDL's market-wide FPI flows
+// Valuation inputs are a drawer on the Valuation Model tab (js/18-valuation-inputs.js),
+// not a tab of their own
+// Logic Tree (js/26-logic-tree.js): the desk's ADR momentum × valuation tree, live,
+// under each exchange's own view
+// Results Signals (js/24-signals.js) reads NSE, BSE and MCX together, so it is
+// under the All view only
 const EXCHANGE_TABS = {
   nse: [
     { id: 'revenue',    label: 'Revenue Summary',    icon: 'revenue' },
     { id: 'prediction', label: 'Revenue Predictor',   icon: 'prediction' },
-    { id: 'intraday',   label: 'Live Predictor',      icon: 'temporal' },
+    { id: 'intraday',   label: 'Live Predictor',      icon: 'live' },
     { id: 'share',      label: 'Regression',          icon: 'share' },
     { id: 'valuation',  label: 'Valuation Model',     icon: 'advanced' },
+    { id: 'logictree',  label: 'Logic Tree',          icon: 'tree' },
+    { id: 'contracts',  label: 'Contracts to Premium', icon: 'ratio' },
+    { id: 'participants', label: 'Participants',      icon: 'users' },
   ],
   bse: [
     { id: 'revenue',    label: 'Revenue Summary',     icon: 'revenue' },
     { id: 'prediction', label: 'Revenue Predictor',    icon: 'prediction' },
-    { id: 'intraday',   label: 'Live Predictor',       icon: 'temporal' },
+    { id: 'intraday',   label: 'Live Predictor',       icon: 'live' },
     { id: 'share',      label: 'Regression',            icon: 'share' },
     { id: 'valuation',  label: 'Valuation Model',       icon: 'advanced' },
+    { id: 'logictree',  label: 'Logic Tree',            icon: 'tree' },
+    { id: 'contracts',  label: 'Contracts to Premium', icon: 'ratio' },
+    { id: 'participants', label: 'Participants',        icon: 'users' },
   ],
   mcx: [
     { id: 'revenue',    label: 'Revenue Summary',     icon: 'revenue' },
     { id: 'prediction', label: 'Revenue Predictor',    icon: 'prediction' },
     { id: 'share',      label: 'Regression',            icon: 'share' },
     { id: 'valuation',  label: 'Valuation Model',       icon: 'advanced' },
+    { id: 'logictree',  label: 'Logic Tree',            icon: 'tree' },
+    { id: 'competition', label: 'Competition',          icon: 'versus' },
   ],
   all: [
     { id: 'revenue',    label: 'Revenue Summary',     icon: 'revenue' },
+    { id: 'contracts',  label: 'Contracts to Premium', icon: 'ratio' },
+    { id: 'signals',    label: 'Results Signals',     icon: 'list' },
   ],
   nsebse: [
     { id: 'revenue',      label: 'Revenue Summary',     icon: 'revenue' },
-    { id: 'marketshare',  label: 'Market Share Trend',  icon: 'share' },
+    { id: 'marketshare',  label: 'Market Share Trend',  icon: 'pie' },
+    { id: 'contracts',    label: 'Contracts to Premium', icon: 'ratio' },
   ],
 };
 
@@ -554,6 +694,9 @@ const TAB_TITLES = {
     intraday: 'Live Predictor',
     share: 'Regression',
     valuation: 'Valuation Model',
+    logictree: 'Logic Tree — ADR momentum × valuation, live',
+    contracts: 'Contracts to Premium — NSE + BSE',
+    participants: 'Participants — FII, DII, Pro, Client (NSE + NSDL)',
   },
   bse: {
     revenue: 'Revenue Summary',
@@ -561,33 +704,45 @@ const TAB_TITLES = {
     intraday: 'Live Predictor',
     share: 'Regression',
     valuation: 'Valuation Model',
+    logictree: 'Logic Tree — ADR momentum × valuation, live',
+    contracts: 'Contracts to Premium — NSE + BSE',
+    participants: 'Participants — FII, DII, Pro, Client (BSE + NSDL)',
   },
   mcx: {
     revenue: 'Revenue Summary',
     prediction: 'Revenue Predictor',
     share: 'Regression',
     valuation: 'Valuation Model',
+    logictree: 'Logic Tree — ADR momentum × valuation, live',
+    competition: 'Competition — NSE against MCX in commodity derivatives',
   },
   all: {
     revenue: 'Combined Revenue — NSE + BSE + MCX',
+    contracts: 'Contracts to Premium — NSE + BSE',
+    signals: 'Results Signals — activity into results',
   },
   nsebse: {
     revenue: 'NSE + BSE Revenue Summary',
     marketshare: 'NSE vs BSE Market Share Trend',
+    contracts: 'Contracts to Premium — NSE + BSE',
   },
 };
 
 // ========================
-// BROKERS MODE: the Exchanges | Brokers switch
+// VIEW MODES: the Exchanges | Brokers | MTF switch
 // ========================
-// Broker views (js/30-*.js onward) register themselves here as they load; the
-// switch above the exchange pill appears once at least one has. A broker is
-// shown through the same path as an exchange (switchExchange), under the key
-// "broker:<id>", so loading, Retry / Back, sidebar tabs and chart clean-up work
-// the same way. Contract, also in docs/BROKERS_INTEGRATION.md:
-//   registerBrokerView({
-//     id: 'angel',                          // [a-z0-9-]+, unique
-//     label: 'Angel One',                   // pill button, header badge, logo
+// Besides the exchanges, the dashboard has modes whose views register
+// themselves here as their files load: Brokers (js/30-*.js, registerBrokerView)
+// and MTF (js/40-mtf.js, registerModeView('mtf', …)). The switch above the
+// exchange pill appears once any view has registered, with a button for each
+// mode that has views. A view is shown through the same path as an exchange
+// (switchExchange), under the key "<prefix><id>" ("broker:angel", "mtf:nse"), so
+// loading, Retry / Back, sidebar tabs and chart clean-up work the same way.
+// Contract, also in docs/BROKERS_INTEGRATION.md:
+//   registerBrokerView({                    // = registerModeView('brokers', {...})
+//     id: 'angel',                          // [a-z0-9-]+, unique within its mode
+//     label: 'Angel One',                   // header badge, logo, loading text
+//     pill: 'Angel',                        // optional: shorter pill button text
 //     tabs: [{ id: 'summary', label: 'Summary', icon: 'revenue' }],   // icon: a NAV_ICONS key
 //     titles: { summary: 'Angel One: Revenue Summary' },              // optional header titles
 //     load: async owns => {},               // fetch data; once owns() is false, touch nothing
@@ -595,31 +750,55 @@ const TAB_TITLES = {
 //     onShow: tab => {},                    // optional: tab shown, charts now have their size
 //     meta: () => ({ quarter, updated }),   // optional: header quarter / "Last Updated" text
 //   });
-const BROKER_KEY_PREFIX = 'broker:';
-const BROKER_VIEWS = {};
-let lastExchangeKey = 'nse';   // restored when switching back to Exchanges
-let lastBrokerKey = null;      // restored when switching back to Brokers
+// prefix: key prefix; tab: sidebar / section id prefix; pill: the mode's pill element
+const VIEW_MODES = {
+  brokers: { prefix: 'broker:', tab: 'brk', pill: 'brokerPill', views: {} },
+  mtf:     { prefix: 'mtf:',    tab: 'mtf', pill: 'mtfPill',    views: {} },
+};
+// The key last shown in each mode, restored when switching back to it
+const LAST_KEY = { exchanges: 'nse', brokers: null, mtf: null };
 
-function isBrokerKey(key) { return typeof key === 'string' && key.startsWith(BROKER_KEY_PREFIX); }
-
-function brokerViewOf(key) {
-  return isBrokerKey(key) ? BROKER_VIEWS[key.slice(BROKER_KEY_PREFIX.length)] || null : null;
+// 'exchanges' for an exchange key ('nse', 'nsebse', …), else the view's mode
+function modeOf(key) {
+  if (typeof key === 'string') {
+    for (const mode of Object.keys(VIEW_MODES)) {
+      if (key.startsWith(VIEW_MODES[mode].prefix)) return mode;
+    }
+  }
+  return 'exchanges';
 }
 
-function brokerKeys() { return Object.keys(BROKER_VIEWS).map(id => BROKER_KEY_PREFIX + id); }
+function isViewKey(key) { return modeOf(key) !== 'exchanges'; }
 
-// A broker tab's sidebar id and section id suffix: namespaced, so it never
-// collides with an exchange tab or another broker's
-function brokerTabId(id, tab) { return `brk-${id}-${tab}`; }
+function viewOf(key) {
+  const mode = modeOf(key);
+  if (mode === 'exchanges') return null;
+  return VIEW_MODES[mode].views[key.slice(VIEW_MODES[mode].prefix.length)] || null;
+}
 
-function brokerSection(id, tab) { return document.getElementById('tab-' + brokerTabId(id, tab)); }
+function modeKeys(mode) {
+  const m = VIEW_MODES[mode];
+  return m ? Object.keys(m.views).map(id => m.prefix + id) : [];
+}
 
-function registerBrokerView(view) {
-  const bad = msg => { throw new Error('registerBrokerView: ' + msg); };
+// A view tab's sidebar id and section id suffix: namespaced by mode and view,
+// so it never collides with an exchange tab or another view's
+function viewTabId(key, tab) {
+  const m = VIEW_MODES[modeOf(key)];
+  return `${m.tab}-${key.slice(m.prefix.length)}-${tab}`;
+}
+
+function viewSection(key, tab) { return document.getElementById('tab-' + viewTabId(key, tab)); }
+
+function registerModeView(mode, view) {
+  const who = mode === 'brokers' ? 'registerBrokerView' : `registerModeView(${JSON.stringify(mode)})`;
+  const bad = msg => { throw new Error(`${who}: ${msg}`); };
+  const m = VIEW_MODES[mode];
+  if (!m) bad('unknown mode');
   if (!view || typeof view !== 'object') bad('expects an object');
   const id = view.id;
   if (typeof id !== 'string' || !/^[a-z0-9-]+$/.test(id)) bad(`id must match [a-z0-9-]+, got ${JSON.stringify(id)}`);
-  if (BROKER_VIEWS[id]) bad(`duplicate id "${id}"`);
+  if (m.views[id]) bad(`duplicate id "${id}"`);
   if (!view.label || typeof view.label !== 'string') bad(`"${id}" needs a label`);
   if (!Array.isArray(view.tabs) || !view.tabs.length) bad(`"${id}" needs at least one tab`);
   const seen = new Set();
@@ -629,80 +808,132 @@ function registerBrokerView(view) {
     seen.add(t.id);
   });
   if (typeof view.load !== 'function' || typeof view.build !== 'function') bad(`"${id}" needs load() and build()`);
-  BROKER_VIEWS[id] = view;
+  m.views[id] = view;
   return view;
 }
 
-// Sidebar tabs of an exchange or broker key
+// The Brokers mode's names, as broker views (js/30-*.js) and docs/BROKERS_INTEGRATION.md use them
+function registerBrokerView(view) { return registerModeView('brokers', view); }
+function isBrokerKey(key) { return modeOf(key) === 'brokers'; }
+function brokerViewOf(key) { return isBrokerKey(key) ? viewOf(key) : null; }
+function brokerKeys() { return modeKeys('brokers'); }
+function brokerTabId(id, tab) { return viewTabId(VIEW_MODES.brokers.prefix + id, tab); }
+function brokerSection(id, tab) { return viewSection(VIEW_MODES.brokers.prefix + id, tab); }
+
+// Sidebar tabs of an exchange or view key
 function tabsFor(key) {
-  const view = brokerViewOf(key);
+  const view = viewOf(key);
   if (!view) return EXCHANGE_TABS[key] || [];
-  return view.tabs.map(t => ({ id: brokerTabId(view.id, t.id), label: t.label, icon: NAV_ICONS[t.icon] ? t.icon : 'revenue' }));
+  return view.tabs.map(t => ({ id: viewTabId(key, t.id), label: t.label, icon: NAV_ICONS[t.icon] ? t.icon : 'revenue' }));
 }
 
 // Header titles by sidebar tab id
 function titlesFor(key) {
-  const view = brokerViewOf(key);
+  const view = viewOf(key);
   if (!view) return TAB_TITLES[key] || {};
   const out = {};
   view.tabs.forEach(t => {
-    out[brokerTabId(view.id, t.id)] = (view.titles && view.titles[t.id]) || `${view.label}: ${t.label}`;
+    out[viewTabId(key, t.id)] = (view.titles && view.titles[t.id]) || `${view.label}: ${t.label}`;
   });
   return out;
 }
 
-// Name of an exchange or broker key for loading and error messages
+// Name of an exchange or view key for loading and error messages
 function viewLabel(key) {
-  const view = brokerViewOf(key);
+  const view = viewOf(key);
   if (view) return view.label;
   return key === 'all' ? 'All Exchanges' : key === 'nsebse' ? 'NSE+BSE' : String(key).toUpperCase();
 }
 
-// One <section class="tab-content"> per broker tab, so broker files need no markup
-function ensureBrokerSections(view) {
+// One <section class="tab-content"> per view tab, so view files need no markup
+function ensureViewSections(key) {
+  const view = viewOf(key);
   const main = document.getElementById('mainContent');
+  if (!view || !main) return;
+  const cls = { brokers: 'broker-tab', mtf: 'mtf-tab' }[modeOf(key)] || '';
   view.tabs.forEach(t => {
-    const id = 'tab-' + brokerTabId(view.id, t.id);
+    const id = 'tab-' + viewTabId(key, t.id);
     if (document.getElementById(id)) return;
     const section = document.createElement('section');
-    section.className = 'tab-content broker-tab';
+    section.className = 'tab-content ' + cls;
     section.id = id;
     main.appendChild(section);
   });
 }
 
-// Builds the broker pill and reveals the switch; without a registered broker
-// view it does nothing and the dashboard stays exchanges-only
+// Builds each mode's pill and reveals the switch, with a button for each mode
+// that has views; without any registered view it does nothing and the
+// dashboard stays exchanges-only
 function initModeSwitch() {
   const sw = document.getElementById('modeSwitch');
-  const pill = document.getElementById('brokerPill');
-  const keys = brokerKeys();
-  if (!sw || !pill || !keys.length) return;
-  pill.innerHTML = keys.map(k =>
-    `<button type="button" class="exchange-btn" data-exchange="${escHtml(k)}">${escHtml(viewLabel(k))}</button>`).join('');
-  pill.querySelectorAll('.exchange-btn').forEach(bindExchangeButton);
+  if (!sw) return;
+  let any = false;
+  Object.keys(VIEW_MODES).forEach(mode => {
+    const keys = modeKeys(mode);
+    const btn = sw.querySelector(`.mode-btn[data-mode="${mode}"]`);
+    const pill = document.getElementById(VIEW_MODES[mode].pill);
+    if (btn) btn.hidden = !keys.length;
+    if (!keys.length || !pill) return;
+    any = true;
+    pill.innerHTML = keys.map(k => {
+      const view = viewOf(k);
+      return `<button type="button" class="exchange-btn" data-exchange="${escHtml(k)}">${escHtml(view.pill || view.label)}</button>`;
+    }).join('');
+    pill.querySelectorAll('.exchange-btn').forEach(bindExchangeButton);
+  });
+  if (!any) return;
   sw.querySelectorAll('.mode-btn').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));
   sw.hidden = false;
   syncModeSwitch();
 }
 
-// body.mode-brokers (style.css hides the exchange-only header parts) and the switch's state
+// body.mode-<mode> (style.css shows that mode's pill and hides the exchange-only
+// header parts) and the switch's state
 function syncModeSwitch() {
-  const brokers = isBrokerKey(currentExchange);
-  document.body.classList.toggle('mode-brokers', brokers);
+  const mode = modeOf(currentExchange);
+  Object.keys(VIEW_MODES).forEach(m => document.body.classList.toggle('mode-' + m, m === mode));
   document.querySelectorAll('#modeSwitch .mode-btn').forEach(b => {
-    const on = (b.dataset.mode === 'brokers') === brokers;
+    const on = b.dataset.mode === mode;
     b.classList.toggle('active', on);
     b.setAttribute('aria-pressed', on ? 'true' : 'false');
   });
 }
 
-// Exchanges → the last exchange shown (NSE at first); Brokers → the last broker, or the first
+// Screen readers: the selected menu item, exchange and segment button carry
+// aria-current / aria-pressed, kept in step with their .active class wherever
+// it is toggled (one observer instead of a call beside every toggle)
+const ACTIVE_ARIA_SEL = '.nav-item, .exchange-btn, .sub-tab';
+function syncActiveAria(el) {
+  const on = el.classList.contains('active');
+  if (el.classList.contains('nav-item')) {
+    if (on) el.setAttribute('aria-current', 'page'); else el.removeAttribute('aria-current');
+  } else {
+    el.setAttribute('aria-pressed', on ? 'true' : 'false');
+  }
+}
+function initActiveAria() {
+  document.querySelectorAll(ACTIVE_ARIA_SEL).forEach(syncActiveAria);
+  new MutationObserver(muts => {
+    for (const m of muts) {
+      if (m.type === 'attributes') {
+        if (m.target.matches(ACTIVE_ARIA_SEL)) syncActiveAria(m.target);
+      } else {
+        m.addedNodes.forEach(n => {
+          if (n.nodeType !== 1) return;
+          if (n.matches(ACTIVE_ARIA_SEL)) syncActiveAria(n);
+          n.querySelectorAll(ACTIVE_ARIA_SEL).forEach(syncActiveAria);
+        });
+      }
+    }
+  }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+}
+
+// Exchanges → the last exchange shown (NSE at first); another mode → the last
+// view shown in it, or its first
 async function setMode(mode) {
-  const brokers = mode === 'brokers';
-  if (brokers === isBrokerKey(currentExchange)) return;
-  const target = !brokers ? lastExchangeKey
-    : (brokerViewOf(lastBrokerKey) ? lastBrokerKey : brokerKeys()[0]);
+  if (mode === modeOf(currentExchange)) return;
+  const target = mode === 'exchanges' ? LAST_KEY.exchanges
+    : VIEW_MODES[mode] ? (viewOf(LAST_KEY[mode]) ? LAST_KEY[mode] : modeKeys(mode)[0]) : null;
   if (!target) return;
   if (glanceActive()) {   // the phone glance view covers exchanges only
     document.body.classList.remove('glance-mode');
@@ -711,15 +942,17 @@ async function setMode(mode) {
   await switchExchange(target);
 }
 
-// Header quarter / "Last Updated" for a broker view, from its meta()
-function updateBrokerHeaderInfo(view) {
+// Header quarter / "Last Updated" for a broker or MTF view, from its meta(): { quarter,
+// updated, updatedExtra (after `updated`, hidden on phones), updatedTitle }
+function updateViewHeaderInfo(view) {
   let m = {};
   try { m = (view.meta && view.meta()) || {}; } catch (err) { console.error(`${view.label} meta() failed:`, err); }
   const quarter = document.getElementById('currentQuarterSpan');
   const span = document.getElementById('lastUpdatedSpan');
   if (quarter) quarter.textContent = m.quarter || '—';
   if (span) {
-    span.innerHTML = '<span class="lu-label">Last Updated: </span>' + escHtml(m.updated || '—');
+    span.innerHTML = '<span class="lu-label">Last Updated: </span>' + escHtml(m.updated || '—')
+      + (m.updatedExtra ? `<span class="lu-extra"> · ${escHtml(m.updatedExtra)}</span>` : '');   // hidden on phones
     span.title = m.updatedTitle || '';
   }
 }
@@ -733,7 +966,7 @@ function buildSidebarNav(exchange) {
   const tabs = tabsFor(exchange);
   // Phones only (CSS hides it above 640 px): back to the glance view
   const glance = `<button class="nav-item nav-item--glance" data-glance="1" aria-label="At a glance">
-      ${NAV_ICONS.temporal}
+      ${NAV_ICONS.glance}
       At a glance
     </button>`;
   nav.innerHTML = glance + tabs.map((t, i) =>
@@ -764,23 +997,25 @@ function attachTabListeners() {
         document.getElementById('glanceView').hidden = true;
         updateHeaderExchange(currentExchange);
       }
+      closeRxDrawer();
       document.querySelectorAll('.nav-item').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
       document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
       const tabEl = document.getElementById('tab-' + tab);
       if (tabEl) tabEl.classList.add('active');
       const titles = titlesFor(currentExchange);
-      document.getElementById('headerTitle').textContent = titles[tab] || tab;
+      // Phones show the menu's short name; the long title wraps nothing useful into an ellipsis there
+      const long = titles[tab] || tab, short = btn.textContent.trim();
+      document.getElementById('headerTitle').innerHTML = short && short !== long
+        ? `<span class="ht-long">${escHtml(long)}</span><span class="ht-short">${escHtml(short)}</span>` : escHtml(long);
       if (glanceActive()) {
         document.getElementById('headerTitle').textContent = 'At a glance';
         updateHeaderExchange(GLANCE_EX);
         btn.classList.remove('active');
         document.querySelector('.nav-item[data-glance]')?.classList.add('active');
       }
-      // Flag mixed snapshots / missing date-effective files for this view, then
-      // refetch anything it uses that has gone stale
+      // Flag mixed snapshots for this view, then refetch anything it uses that has gone stale
       updateSnapshotNotice();
-      updateFeeNotice();
       checkDataFreshness();
       // Close mobile nav
       document.getElementById('sidebar').classList.remove('open');
@@ -792,10 +1027,10 @@ function attachTabListeners() {
         Object.values(charts).forEach(c => { if (c && c.resize) c.resize(); });
         // Redesigned tabs redraw their charts now that the canvas has its real size
         RX_TAB_REFRESH[tab]?.();
-        // A broker view hears which of its tabs is shown (its own tab id)
-        const view = brokerViewOf(currentExchange);
+        // A broker or MTF view hears which of its tabs is shown (its own tab id)
+        const view = viewOf(currentExchange);
         if (view && view.onShow) {
-          try { view.onShow(tab.slice(brokerTabId(view.id, '').length)); } catch (err) { console.error(`${view.label} onShow failed:`, err); }
+          try { view.onShow(tab.slice(viewTabId(currentExchange, '').length)); } catch (err) { console.error(`${view.label} onShow failed:`, err); }
         }
       }, 50);
     });
@@ -847,7 +1082,7 @@ function bindExchangeButton(btn) {
   btn.addEventListener('click', async () => {
     const exchange = btn.dataset.exchange;
     // In the glance view a single exchange only changes the glance's own switch
-    if (glanceActive() && !COMBINED_VIEWS[exchange] && !isBrokerKey(exchange)) {
+    if (glanceActive() && !COMBINED_VIEWS[exchange] && !isViewKey(exchange)) {
       document.getElementById('sidebar').classList.remove('open');
       document.getElementById('sidebarOverlay').classList.remove('open');
       GLANCE_EX = exchange;
@@ -883,38 +1118,35 @@ let shownExchange = null;  // last exchange whose views were built, for "Back to
 // to the exchange shown before, instead of spinning forever. Resolves to true
 // once the views are built.
 async function switchExchange(exchange) {
+  closeRxDrawer();
   const seq = ++switchSeq;
   const owns = () => seq === switchSeq;
-  const broker = brokerViewOf(exchange);   // a broker key (Brokers mode) loads through its view
+  const view = viewOf(exchange);   // a broker or MTF key loads through its view
   showLoading(exchange);
   // Destroy all existing charts
   Object.values(charts).forEach(c => { if (c && c.destroy) c.destroy(); });
   Object.keys(charts).forEach(k => delete charts[k]);
   currentExchange = exchange;
-  if (broker) lastBrokerKey = exchange; else lastExchangeKey = exchange;
+  LAST_KEY[modeOf(exchange)] = exchange;
   syncModeSwitch();
-  // Update logo
-  const logoLabels = { nse: 'NSE Analytics', bse: 'BSE Analytics', mcx: 'MCX Analytics', all: 'All Exchanges', nsebse: 'NSE+BSE' };
-  document.getElementById('logoText').textContent = broker ? broker.label
-    : logoLabels[exchange] || exchange.toUpperCase() + ' Analytics';
   document.querySelectorAll('.exchange-btn').forEach(b => b.classList.toggle('active', b.dataset.exchange === exchange));
   updateHeaderExchange(exchange);
   // Update sidebar nav
   buildSidebarNav(exchange);
   // Show/hide exchange-specific content sections
   toggleExchangeContent(exchange);
-  if (broker) {
-    ensureBrokerSections(broker);
+  if (view) {
+    ensureViewSections(exchange);
     try {
-      await broker.load(owns);
+      await view.load(owns);
       if (!owns()) return false;
-      broker.build();
+      view.build();
     } catch (err) {
-      console.error(`Loading ${broker.label} failed:`, err);
+      console.error(`Loading ${view.label} failed:`, err);
       if (owns()) showLoadError(exchange, err);
       return false;
     }
-    updateBrokerHeaderInfo(broker);
+    updateViewHeaderInfo(view);
   } else {
     try {
       if (!await loadExchangeData(exchange, owns)) return false;
