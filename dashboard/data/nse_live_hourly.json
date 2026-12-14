@@ -877,12 +877,12 @@
     }
   ],
   "india_vix": {
-    "last": 14.95,
+    "last": 14.97,
     "previous_close": 14.85,
-    "change": 0.1,
-    "pct_change": 0.7,
-    "as_of": "2026-12-14T09:40:31Z",
-    "source": "nse",
-    "trade_date": "2026-12-14"
+    "change": 0.12,
+    "pct_change": 0.79,
+    "as_of": "2026-12-14T09:45:39Z",
+    "source": "yfinance",
+    "trade_date": null
   }
 }
