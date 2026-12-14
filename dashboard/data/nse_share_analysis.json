@@ -1,66 +1,66 @@
 {
-  "updated_at": "2026-12-03T15:14:34Z",
+  "updated_at": "2026-12-14T14:43:10Z",
   "ticker": "NSE.BO",
   "ma_window": 45,
   "regression_start": "2026-09-24",
-  "n_days": 47,
+  "n_days": 54,
   "ma_window_comparison": {
     "20": {
-      "r_squared": 0.6216,
-      "pearson_r": 0.7884,
-      "n": 47
+      "r_squared": 0.5957,
+      "pearson_r": 0.7718,
+      "n": 54
     },
     "30": {
-      "r_squared": 0.7295,
-      "pearson_r": 0.8541,
-      "n": 47
+      "r_squared": 0.7463,
+      "pearson_r": 0.8639,
+      "n": 54
     },
     "45": {
-      "r_squared": 0.8381,
-      "pearson_r": 0.9155,
-      "n": 47
+      "r_squared": 0.8744,
+      "pearson_r": 0.9351,
+      "n": 54
     },
     "50": {
-      "r_squared": 0.8618,
-      "pearson_r": 0.9283,
-      "n": 47
+      "r_squared": 0.9058,
+      "pearson_r": 0.9517,
+      "n": 54
     },
     "60": {
-      "r_squared": 0.9013,
-      "pearson_r": 0.9494,
-      "n": 47
+      "r_squared": 0.9363,
+      "pearson_r": 0.9676,
+      "n": 54
     },
     "90": {
-      "r_squared": 0.9345,
-      "pearson_r": 0.9667,
-      "n": 47
+      "r_squared": 0.9571,
+      "pearson_r": 0.9783,
+      "n": 54
     }
   },
   "regression": {
-    "slope": 26.9394,
-    "intercept": 474.95,
-    "r_squared": 0.8381,
-    "pearson_r": 0.9155,
-    "equation": "Price = 26.94 \u00d7 Rev_MA45[t-1] + 474.95",
+    "slope": 29.6755,
+    "intercept": 340.56,
+    "r_squared": 0.8744,
+    "pearson_r": 0.9351,
+    "equation": "Price = 29.68 \u00d7 Rev_MA45[t-1] + 340.56",
     "fit": "strong"
   },
   "methodology": {
     "revenue_lag_days": 1,
     "ma_basis": "all revenue trading days",
-    "slope_se_newey_west": 3.831,
-    "t_stat_newey_west": 7.03,
-    "newey_west_lags": 8,
-    "durbin_watson": 0.131,
+    "slope_se_newey_west": 3.1956,
+    "t_stat_newey_west": 9.29,
+    "newey_west_lags": 9,
+    "durbin_watson": 0.122,
     "holdout": {
-      "n_train": 37,
-      "n_test": 10,
-      "mape_pct": 10.94,
-      "naive_mape_pct": 8.44,
+      "n_train": 43,
+      "n_test": 11,
+      "mape_pct": 5.5,
+      "naive_mape_pct": 2.1,
       "beats_naive": false
     },
     "fair_value_supported": false,
     "gate_reasons": [
-      "only 47 observations (needs 60)"
+      "only 54 observations (needs 60)"
     ],
     "thresholds": {
       "min_n": 60,
@@ -70,10 +70,10 @@
     }
   },
   "latest": {
-    "date": "2026-12-03",
-    "revenue_cr": 43.5125,
-    "rev_ma": 67.0033,
-    "price_actual": 2320.75,
+    "date": "2026-12-14",
+    "revenue_cr": 60.954,
+    "rev_ma": 66.3838,
+    "price_actual": 2473.7,
     "price_pred": null,
     "error_pct": null
   },
@@ -405,6 +405,55 @@
       "revenue_cr": 43.5125,
       "rev_ma": 67.0033,
       "price": 2320.75,
+      "price_pred": null
+    },
+    {
+      "date": "2026-12-04",
+      "revenue_cr": 71.8153,
+      "rev_ma": 66.6685,
+      "price": 2322.85,
+      "price_pred": null
+    },
+    {
+      "date": "2026-12-07",
+      "revenue_cr": 59.7001,
+      "rev_ma": 66.7801,
+      "price": 2316.05,
+      "price_pred": null
+    },
+    {
+      "date": "2026-12-08",
+      "revenue_cr": 83.6224,
+      "rev_ma": 66.0592,
+      "price": 2355.3,
+      "price_pred": null
+    },
+    {
+      "date": "2026-12-09",
+      "revenue_cr": 45.5573,
+      "rev_ma": 66.964,
+      "price": 2394.8,
+      "price_pred": null
+    },
+    {
+      "date": "2026-12-10",
+      "revenue_cr": 39.1526,
+      "rev_ma": 66.8672,
+      "price": 2444.35,
+      "price_pred": null
+    },
+    {
+      "date": "2026-12-11",
+      "revenue_cr": 67.6282,
+      "rev_ma": 66.2242,
+      "price": 2456.2,
+      "price_pred": null
+    },
+    {
+      "date": "2026-12-14",
+      "revenue_cr": 60.954,
+      "rev_ma": 66.3838,
+      "price": 2473.7,
       "price_pred": null
     }
   ],
@@ -1200,6 +1249,34 @@
     {
       "date": "2026-12-03",
       "revenue_cr": 43.5125
+    },
+    {
+      "date": "2026-12-04",
+      "revenue_cr": 71.8153
+    },
+    {
+      "date": "2026-12-07",
+      "revenue_cr": 59.7001
+    },
+    {
+      "date": "2026-12-08",
+      "revenue_cr": 83.6224
+    },
+    {
+      "date": "2026-12-09",
+      "revenue_cr": 45.5573
+    },
+    {
+      "date": "2026-12-10",
+      "revenue_cr": 39.1526
+    },
+    {
+      "date": "2026-12-11",
+      "revenue_cr": 67.6282
+    },
+    {
+      "date": "2026-12-14",
+      "revenue_cr": 60.954
     }
   ],
   "status": "collecting",
