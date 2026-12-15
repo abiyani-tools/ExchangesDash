@@ -510,14 +510,27 @@
       "fo_contracts": 211589323,
       "opt_contracts": 211136197,
       "fut_contracts": 453126
+    },
+    {
+      "captured_ist": "2026-12-15T12:35:29",
+      "elapsed_minutes": 200,
+      "total_revenue": 44.53,
+      "cash_revenue": 3.55,
+      "options_revenue": 39.63,
+      "futures_revenue": 1.35,
+      "predicted_eod": 81.3,
+      "pred_method": "historical/expiry/wd1",
+      "fo_contracts": 220075668,
+      "opt_contracts": 219613836,
+      "fut_contracts": 461832
     }
   ],
   "india_vix": {
-    "last": 14.57,
+    "last": 14.42,
     "previous_close": 14.97,
-    "change": -0.4,
-    "pct_change": -2.63,
-    "as_of": "2026-12-15T07:00:30Z",
+    "change": -0.55,
+    "pct_change": -3.67,
+    "as_of": "2026-12-15T07:05:29Z",
     "source": "nse",
     "trade_date": "2026-12-15"
   }
