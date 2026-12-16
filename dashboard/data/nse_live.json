@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-16T10:55:26Z",
+  "updated_at": "2026-12-16T11:00:38Z",
   "market_status": {
     "marketState": [
       {
@@ -54,14 +54,14 @@
         "marketStatus": "Open",
         "tradeDate": "16-Dec-2026",
         "index": "",
-        "last": "92.2525",
+        "last": "92.2450",
         "variation": "",
         "percentChange": "",
         "marketStatusMessage": "Market is Open",
         "expiryDate": "29-Dec-2026",
         "underlying": "USDINR",
-        "updated_time": "16-Dec-2026 16:25",
-        "tradeDateFormatted": "16-Dec-2026 16:25",
+        "updated_time": "16-Dec-2026 16:30",
+        "tradeDateFormatted": "16-Dec-2026 16:30",
         "slickclass": "slick-item"
       }
     ],
@@ -93,16 +93,16 @@
       "status": "CLOSE"
     },
     "giftnifty": {
-      "CONTRACTSTRADED": 38560,
-      "DAYCHANGE": -23.5,
+      "CONTRACTSTRADED": 38601,
+      "DAYCHANGE": -22,
       "EXPIRYDATE": "29-Dec-2026",
       "INSTRUMENTTYPE": "FUTIDX",
-      "LASTPRICE": 25706.5,
+      "LASTPRICE": 25708,
       "OPTIONTYPE": "-",
       "PERCHANGE": -0.09,
       "STRIKEPRICE": 0,
       "SYMBOL": "NIFTY",
-      "TIMESTMP": "16-Dec-2026 16:23",
+      "TIMESTMP": "16-Dec-2026 16:29",
       "id": "1/NIFTYFUTIDX29-Dec-2026--"
     },
     "niftyusd": {
@@ -392,7 +392,7 @@
     "previous_close": 14.25,
     "change": 0.33,
     "pct_change": 2.33,
-    "as_of": "2026-12-16T10:55:26Z",
+    "as_of": "2026-12-16T11:00:38Z",
     "source": "nse",
     "trade_date": "2026-12-16"
   }
