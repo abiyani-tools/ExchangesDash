@@ -81,6 +81,19 @@
       "fo_contracts": 16264769,
       "opt_contracts": 16264769,
       "fut_contracts": null
+    },
+    {
+      "captured_ist": "2026-12-16T09:45:29",
+      "elapsed_minutes": 30,
+      "total_revenue": 4.4,
+      "cash_revenue": 0.14,
+      "options_revenue": 4.27,
+      "futures_revenue": 0.0,
+      "predicted_eod": 39.78,
+      "pred_method": "historical/pre_expiry/wd2",
+      "fo_contracts": 19345088,
+      "opt_contracts": 19345088,
+      "fut_contracts": null
     }
   ]
 }
