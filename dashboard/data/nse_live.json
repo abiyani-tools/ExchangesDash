@@ -1,15 +1,15 @@
 {
-  "updated_at": "2026-12-16T03:30:38Z",
+  "updated_at": "2026-12-16T03:35:32Z",
   "market_status": {
     "marketState": [
       {
         "market": "Capital Market",
         "marketStatus": "Open",
-        "tradeDate": "16-Dec-2026 09:00",
+        "tradeDate": "16-Dec-2026 09:04",
         "index": "NIFTY 50",
-        "last": 25807.5,
-        "variation": -93.09999999999854,
-        "percentChange": -0.36,
+        "last": 25786.7,
+        "variation": -113.89999999999782,
+        "percentChange": -0.44,
         "marketStatusMessage": "Market in Pre-Open session"
       },
       {
@@ -44,10 +44,10 @@
       },
       {
         "index": "NIFTY50 USD",
-        "last": 9722.2,
-        "change": -30.909999999999854,
-        "percentChange": -0.31,
-        "timestamp": "16-Dec-2026 09:00"
+        "last": 9717.8,
+        "change": -35.31000000000131,
+        "percentChange": -0.36,
+        "timestamp": "16-Dec-2026 09:04"
       },
       {
         "market": "currencyfuture",
@@ -60,8 +60,8 @@
         "marketStatusMessage": "Market is Open",
         "expiryDate": "29-Dec-2026",
         "underlying": "USDINR",
-        "updated_time": "16-Dec-2026 09:00",
-        "tradeDateFormatted": "16-Dec-2026 09:00",
+        "updated_time": "16-Dec-2026 09:04",
+        "tradeDateFormatted": "16-Dec-2026 09:04",
         "slickclass": "slick-item"
       }
     ],
@@ -75,24 +75,24 @@
       "underlying": "Market Cap"
     },
     "giftnifty": {
-      "CONTRACTSTRADED": 1593,
-      "DAYCHANGE": 14,
+      "CONTRACTSTRADED": 1726,
+      "DAYCHANGE": -7.5,
       "EXPIRYDATE": "29-Dec-2026",
       "INSTRUMENTTYPE": "FUTIDX",
-      "LASTPRICE": 25907,
+      "LASTPRICE": 25885.5,
       "OPTIONTYPE": "-",
-      "PERCHANGE": 0.05,
+      "PERCHANGE": -0.03,
       "STRIKEPRICE": 0,
       "SYMBOL": "NIFTY",
-      "TIMESTMP": "16-Dec-2026 08:59",
+      "TIMESTMP": "16-Dec-2026 09:03",
       "id": "0/NIFTYFUTIDX29-Dec-2026--"
     },
     "niftyusd": {
       "index": "NIFTY50 USD",
-      "last": 9722.2,
-      "change": -30.909999999999854,
-      "percentChange": -0.31,
-      "timestamp": "16-Dec-2026 09:00"
+      "last": 9717.8,
+      "change": -35.31000000000131,
+      "percentChange": -0.36,
+      "timestamp": "16-Dec-2026 09:04"
     }
   },
   "revenue": {
@@ -374,7 +374,7 @@
     "previous_close": 14.25,
     "change": 0.0,
     "pct_change": -4.82,
-    "as_of": "2026-12-16T03:30:38Z",
+    "as_of": "2026-12-16T03:35:32Z",
     "source": "nse",
     "trade_date": "2026-12-16"
   }
