@@ -30,8 +30,11 @@ g.rxKpis = a => a.join(''); g.rxChip = t => `[${t}]`; g.rxSeg = () => '<seg>'; g
 g.rxHow = (s, h) => h; g.rxLegend = () => ''; g.rxCanvas = () => ''; g.rxSignedPct = v => (v >= 0 ? '+' : '-') + (Math.abs(v) * 100).toFixed(1);
 g.RX = new Proxy({}, { get: () => '#000' });
 const src = ['35-cdsl-model.js', '35-cdsl.js'].map(f => fs.readFileSync(DASH + '/js/' + f, 'utf8')).join('\\n');
-(0, eval)(src + '\\n;globalThis.T = { cdslVLoad, cdslVM1, cdslVG, cdslVChanges, cdslVSetLever, cdslVNiftyPreset, cdslVScenarioRun, cdslVBuildAic, cdslVBuildTxn, cdslVBuildIpo, cdslVBuildCas, cdslVBuildCosts, cdslVBuildPl, cdslVBuildVal, cdslVBuildDcf, cdslVBuildBeta, cdslDRun, cdslDOnInput, cdslDInputs, cdslMDcf, cdslVValWindow, cdslVPlCsv, cdslVLeverVal, cdslWCagr, cdslWGrowth, cdslWBandValue, cdslWOnInput, cdslWPeRate, cdslWWeighted, cdslWSgn, cdslWCr, cdslWCell, cdslWQShift, cdslVBuildCas, cdslWShareHistory, cdslVCasFy, cdslVRegHistory, cdslVRegWindow, cdslVReadInput, cdslVDraftEff, CDSL_V_NOT_V2, cdslVDrawerHtml, cdslVRestore, CDSL_V_DRAWER_COSTS, cdslVAicRegCtl, CDSL_V_REG_WINS, cdslVRegAic, CDSL_V_FIELDS, cdslVSetBlock: cdslVSetLever, CDSL_V_FIELDS, cdslVReset, cdslVSetSwitch, cdslVWbRun, cdslVV2Bridge, cdslVEff, get S() { return CDSL_V; } };');
-global.fetch = async url => ({ ok: true, json: async () => { const v = /view=(\\w+)/.exec(url)[1]; return v === 'valuation' && g.VAL_EMPTY ? {} : rd({ lines: 'model_lines.json', evidence: 'evidence.json', inputs: 'inputs.json', run: 'run.json', valuation: 'valuation.json' }[v]); } });
+(0, eval)(src + '\\n;globalThis.T = { cdslVLoad, cdslVM1, cdslVG, cdslVChanges, cdslVSetLever, cdslVNiftyPreset, cdslVScenarioRun, cdslVBuildAic, cdslVBuildTxn, cdslVBuildIpo, cdslVBuildCas, cdslVBuildCosts, cdslVBuildPl, cdslVBuildVal, cdslVBuildDcf, cdslVBuildBeta, cdslDRun, cdslDOnInput, cdslDInputs, cdslMDcf, cdslVValWindow, cdslVPlCsv, cdslVLeverVal, cdslWCagr, cdslWGrowth, cdslWBandValue, cdslWOnInput, cdslWPeRate, cdslWSaveDefault, cdslWDefParse, cdslWWeights, cdslWSdLevels, cdslWWeighted, cdslWSgn, cdslWCr, cdslWCell, cdslWQShift, cdslVBuildCas, cdslWShareHistory, cdslVCasFy, cdslVRegHistory, cdslVRegWindow, cdslVReadInput, cdslVDraftEff, CDSL_V_NOT_V2, cdslVDrawerHtml, cdslVRestore, CDSL_V_DRAWER_COSTS, cdslVAicRegCtl, CDSL_V_REG_WINS, cdslVRegAic, CDSL_V_FIELDS, cdslVSetBlock: cdslVSetLever, CDSL_V_FIELDS, cdslVReset, cdslVSetSwitch, cdslVWbRun, cdslVV2Bridge, cdslVEff, get S() { return CDSL_V; } };');
+g.POSTS = [];
+global.fetch = async (url, opts = {}) => url.includes('/api/cdsl-defaults') ? (opts.method === 'POST'
+  ? (g.POSTS.push(JSON.parse(opts.body)), { ok: !(g.SAVE_ANSWER && !g.SAVE_ANSWER.ok), status: g.SAVE_ANSWER && !g.SAVE_ANSWER.ok ? 400 : 200, json: async () => g.SAVE_ANSWER || { ok: true, saved: Object.assign({}, JSON.parse(opts.body), { saved_at: '2026-12-17T11:30:00+00:00' }) } })
+  : { ok: true, json: async () => g.DEFAULTS || {} }) : ({ ok: true, json: async () => { const v = /view=(\\w+)/.exec(url)[1]; return v === 'valuation' && g.VAL_EMPTY ? {} : rd({ lines: 'model_lines.json', evidence: 'evidence.json', inputs: 'inputs.json', run: 'run.json', valuation: 'valuation.json' }[v]); } });
 %s
 """
 
@@ -390,6 +393,53 @@ process.stdout.write(JSON.stringify(o));
         self.assertIn("discounted to FY27 at 12% a year for 3 years", h12)
         tp = h12[h12.index("Target price"):]
         self.assertIn(f">{round(b3['mean'] * out['eps'] / 1.12 ** 3):,}<", tp)
+
+    def test_save_as_default(self):
+        # Save as default (AB, 17 Dec 2026): the saved settings are everyone's default; edits stay in the browser until saved
+        out = node("""
+const mem = {}; g.localStorage = { getItem: k => k in mem ? mem[k] : null, setItem: (k, v) => { mem[k] = String(v); }, removeItem: k => { delete mem[k]; } };
+const o = {};
+await T.cdslVLoad(); o.stdRate = T.cdslWPeRate(); o.stdWin = T.S.valWin; o.hStd = T.cdslVBuildVal();
+g.DEFAULTS = { weights: { pe: 100, ps: 0 }, sd_levels: { pe: { base: 0, spread: 1 }, ps: { base: -0.5, spread: 1.5 } }, pe_disc: 0.2, period: '2Y', saved_at: '2026-12-17T11:30:00+00:00' };
+await T.cdslVLoad();
+o.rate = T.cdslWPeRate(); o.win = T.S.valWin; o.w = T.cdslWWeights(); o.lv = T.cdslWSdLevels(); o.hDef = T.cdslVBuildVal();
+T.cdslWOnInput({ dataset: { cdslW: 'disc:pe' }, value: '20' }); o.sameIsNoEdit = mem['cdsl-pe-disc-v1'] === undefined;
+T.cdslWOnInput({ dataset: { cdslW: 'disc:pe' }, value: '15' }); o.hEdit = T.cdslVBuildVal();
+g.SAVE_ANSWER = { ok: false, error: 'Too many saves: try again in 10 minutes' };
+await T.cdslWSaveDefault(); o.hErr = T.cdslVBuildVal(); o.keptEdit = mem['cdsl-pe-disc-v1'];
+g.SAVE_ANSWER = null;
+await T.cdslWSaveDefault(); o.posted = g.POSTS; o.hSaved = T.cdslVBuildVal(); o.memAfter = Object.keys(mem); o.rateAfter = T.cdslWPeRate(); o.defDisc = T.S.valDef.disc;
+o.bad = [T.cdslWDefParse({}), T.cdslWDefParse(Object.assign({}, g.DEFAULTS, { period: '5Y' })), T.cdslWDefParse(Object.assign({}, g.DEFAULTS, { pe_disc: 1 })),
+  T.cdslWDefParse(Object.assign({}, g.DEFAULTS, { sd_levels: { pe: { base: 0.3, spread: 1 }, ps: { base: 0, spread: 1 } } }))];
+process.stdout.write(JSON.stringify(o));
+""")
+        # nothing saved: the standard 18 %, 3Y; Save disabled
+        self.assertEqual((out["stdRate"], out["stdWin"]), (0.18, "3Y"))
+        self.assertIn("No default saved yet", out["hStd"])
+        self.assertIn('data-cdsl="tp-save" disabled', out["hStd"])
+        # a saved default is what the page opens with
+        self.assertEqual((out["rate"], out["win"]), (0.2, "2Y"))
+        self.assertEqual(out["w"], {"pe": 100, "ps": 0})
+        self.assertEqual(out["lv"]["ps"], {"base": -0.5, "spread": 1.5})
+        h = out["hDef"]
+        self.assertIn('data-cdsl-w="disc:pe" value="20"', h)
+        self.assertIn("Default saved", h)
+        self.assertIn('data-cdsl="tp-save" disabled', h)
+        self.assertNotIn('data-cdsl="tp-disc-reset"', h)
+        self.assertTrue(out["sameIsNoEdit"])     # typing the saved rate is no edit
+        # an edit enables Save and offers Reset to the saved default
+        self.assertIn('data-cdsl="tp-save">Save as default', out["hEdit"])
+        self.assertIn("Reset to 20%", out["hEdit"])
+        self.assertIn("Changed: discount rate", out["hEdit"])
+        # a refused Save keeps the edit and says why
+        self.assertIn("Not saved: Too many saves", out["hErr"])
+        self.assertEqual(out["keptEdit"], "0.15")
+        # a good Save posts the settings in use, becomes the default and clears this browser's edits
+        self.assertEqual(out["posted"][-1], {"weights": {"pe": 100, "ps": 0}, "sd_levels": {"pe": {"base": 0, "spread": 1}, "ps": {"base": -0.5, "spread": 1.5}}, "pe_disc": 0.15, "period": "2Y"})
+        self.assertEqual((out["defDisc"], out["rateAfter"]), (0.15, 0.15))
+        self.assertNotIn("cdsl-pe-disc-v1", out["memAfter"])
+        self.assertIn("Saved: everyone now opens with these settings", out["hSaved"])
+        self.assertEqual(out["bad"], [None, None, None, None])
 
     def test_dcf_tab(self):
         # DCF tab (AB, 11 Dec 2026): Bear / Base / Bull growth for years 1-5 and 6-10, shared terminal growth and cost of capital, implied P/Es
