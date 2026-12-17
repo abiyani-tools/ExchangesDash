@@ -2093,10 +2093,11 @@ function cdslSsPx() {
   const l = V.daily[V.daily.length - 1];
   return cdslWOk(l.close) ? { close: l.close, date: l.date } : null;
 }
-function cdslSsTargets(R, latest, px) {
-  const body = R.filter(r => r.tp).map(r => {
-    const cur = latest.includes(r), up = (tp, p) => cdslWSgn(tp / p - 1);
-    return `<tr class="${cur ? '' : 'mut'}"><td class="td l">${escHtml(r.broker)}${cur ? '' : ' <span class="sdk">superseded</span>'}</td><td class="td l">${cdslSsWhen(r)}</td><td class="td l">${escHtml(r.rating)}</td>
+// each broker's latest report with a target only: superseded reports are left out (AB, 17 Dec 2026)
+function cdslSsTargets(latest, px) {
+  const body = latest.map(r => {
+    const up = (tp, p) => cdslWSgn(tp / p - 1);
+    return `<tr><td class="td l">${escHtml(r.broker)}</td><td class="td l">${cdslSsWhen(r)}</td><td class="td l">${escHtml(r.rating)}</td>
       <td class="td num"><b>${cdslWNum(cdslSsInr(r.tp.v), cdslSsSrc(r, r.tp.loc))}</b></td>
       <td class="td num">${r.prevTp ? cdslWNum(cdslSsInr(r.prevTp.v), cdslSsSrc(r, r.prevTp.loc)) : '—'}</td>
       <td class="td num">${cdslWNum(cdslSsInr(r.price.v, r.price.v % 1 ? 2 : 0), `${cdslSsSrc(r, r.price.loc)} (${r.price.asOf})`)}</td>
@@ -2155,8 +2156,8 @@ function cdslVBuildSs() {
     rxKpi('Ratings', latest.map(r => escHtml(r.rating.split(' (')[0])).join(' · '), latest.map(r => escHtml(r.broker)).join(' · ')),
     rxKpi('FY28E EPS, ours vs street', `₹${cdslWCr(o28, 1)} vs ₹${e28.length ? cdslWCr(e28.reduce((a, b) => a + b, 0) / e28.length, 1) : '—'}`, e28.length ? `street ₹${cdslWCr(Math.min(...e28), 1)} to ₹${cdslWCr(Math.max(...e28), 1)}` : ''),
   ], 'CDSL sell side');
-  const t = cdslWSection('Ratings and targets', px ? `upside today at ${cdslSsInr(px.close, 2)} (${cdslWDLong(px.date)})` : 'upside today: no price loaded', cdslSsTargets(R, latest, px)
-    + cdslWFoot('Greyed: superseded by the same broker\'s later report. Reports without a target (sector monitors) are listed below only.'));
+  const t = cdslWSection('Ratings and targets', px ? `upside today at ${cdslSsInr(px.close, 2)} (${cdslWDLong(px.date)})` : 'upside today: no price loaded', cdslSsTargets(latest, px)
+    + cdslWFoot('Each broker\'s latest report with a target; earlier reports and those without a target (sector monitors) are in Reports below.'));
   const e = cdslWSection('Estimates against ours', 'FY27-29E · each broker\'s latest report', cdslSsEstimates(latest)
     + cdslWFoot('Ours is the published run, never a scenario. Our revenue is operating revenue plus other income excluding treasury income, the brokers\' "net revenue".'));
   const cards = cdslWSection('Reports', `${R.length} on file`, '') + R.map(cdslSsCard).join('');
