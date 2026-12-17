@@ -77,7 +77,12 @@ class CdslSellSideTab(unittest.TestCase):
         mean = sum(r["tp"]["v"] for r in latest.values()) / len(latest)
         kpi = re.search(r"<kpi>Street mean target\|₹([\d,]+)\|", self.out["h"]).group(1)
         self.assertEqual(int(kpi.replace(",", "")), round(mean))
-        self.assertEqual(self.out["h"].count("superseded</span>"), sum(1 for r in self.d["reports"] if "tp" in r) - len(latest))
+        # the table lists each broker's latest report only: no superseded rows (AB, 17 Dec 2026)
+        self.assertNotIn("superseded", self.out["h"])
+        table = self.out["h"].split("Ratings and targets", 1)[1].split("</tbody>", 1)[0]
+        self.assertEqual(table.count("<tr><td"), len(latest))
+        for r in latest.values():
+            self.assertIn(r["broker"], table)
 
     def test_ours_is_the_published_run(self):
         h = self.out["h"]
