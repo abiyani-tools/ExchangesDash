@@ -7,8 +7,9 @@ One command, from the repo root:
 
 Serves dashboard/ statically and answers /api/cdsl?view=run|lines|evidence|inputs|valuation from the engine's run folder
 (env CDSL_RUN_DIR; default the engine worktree's out/cdsl/run_2026-12-04): run.json, model_lines.json,
-evidence.json, inputs.json, valuation.json. Every other /api/* answers an empty 200 JSON ({}), so the other views load without a
-database. Binds 127.0.0.1 only."""
+evidence.json, inputs.json, valuation.json. /api/cdsl-defaults keeps the target price "Save as default" in memory for this
+process (GET answers {} until a POST; no checks here: the database function makes them). Every other /api/* answers an empty
+200 JSON ({}), so the other views load without a database. Binds 127.0.0.1 only."""
 
 import http.server
 import json
@@ -21,6 +22,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_RUN = "/Users/abhishekbiyani/Documents/Brokers Dashboard - Final/brokersdashboard-cdsl/out/cdsl/run_2026-12-04"
 RUN_DIR = Path(os.environ.get("CDSL_RUN_DIR", DEFAULT_RUN))
 SITE_DIR = Path(os.environ.get("CDSL_SITE_DIR", ROOT / "dashboard"))   # e.g. deploy/depository-tracking
+SAVED_DEFAULTS = {}   # /api/cdsl-defaults, in memory
 VIEW_FILES = {"run": "run.json", "lines": "model_lines.json", "evidence": "evidence.json", "inputs": "inputs.json", "valuation": "valuation.json"}
 
 
@@ -46,9 +48,21 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             if not path.is_file():
                 return self._json(json.dumps({"error": f"{path} not found (set CDSL_RUN_DIR)"}).encode(), 404)
             return self._json(path.read_bytes())
+        if url.path == "/api/cdsl-defaults":
+            return self._json(json.dumps(SAVED_DEFAULTS).encode())
         if url.path.startswith("/api/"):
             return self._json(b"{}")
         return super().do_GET()
+
+    def do_POST(self):
+        if urllib.parse.urlparse(self.path).path != "/api/cdsl-defaults":
+            return self._json(b'{"error": "Not found"}', 404)
+        import datetime
+        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+        SAVED_DEFAULTS.clear()
+        SAVED_DEFAULTS.update({k: body.get(k) for k in ("weights", "sd_levels", "pe_disc", "period")},
+                              saved_at=datetime.datetime.now(datetime.timezone.utc).isoformat())
+        return self._json(json.dumps({"ok": True, "saved": SAVED_DEFAULTS}).encode())
 
     def end_headers(self):
         self.send_header("Cache-Control", "no-store")

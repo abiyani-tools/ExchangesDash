@@ -10,7 +10,8 @@ A CDSL-only copy of dashboard/ (AB, 5 Dec 2026: "only needs to have the CDSL wor
      scripts/depository/init.js, which drops the non-CDSL broker views and opens the CDSL model.
   2. No /data proxy and none of the exchange data files: data/ holds only KEEP_DATA, the static files the CDSL model reads
      (the High Beta Market Proxy study, AB 11 Dec 2026).
-  3. Only api/brokers.js (set to serve CDSL alone) and api/cdsl.js; no crons, no cron endpoints, no ignoreCommand (CLI deploys).
+  3. Only api/brokers.js (set to serve CDSL alone), api/cdsl.js and api/cdsl-defaults.js (the target price Save as default,
+     AB 17 Dec 2026); no crons, no cron endpoints, no ignoreCommand (CLI deploys).
 Both APIs read Supabase with env BROKERS_SUPABASE_KEY (publishable, read-only). Sign-in middleware is kept as is:
 it enforces nothing unless AUTH_REQUIRED=1 (not set: the site is public, AB's choice).
 """
@@ -27,7 +28,7 @@ INIT = ROOT / 'scripts' / 'depository' / 'init.js'   # the CDSL init(), swapped 
 KEEP_JS = ['00-core.js', '01-data.js', '02-banner-glance.js', '30-brokers.js', '34-brokers-valuation.js',
            '35-cdsl-model.js', '35-cdsl.js',
            '99-init.js']
-KEEP_API = ['brokers.js', 'cdsl.js']
+KEEP_API = ['brokers.js', 'cdsl.js', 'cdsl-defaults.js']   # cdsl-defaults: target price Save as default (AB, 17 Dec 2026)
 KEEP_DATA = ['cdsl_high_beta.json', 'cdsl_sellside.json']   # js/35-cdsl.js fetches ./data/<name>
 SKIP = {'data', 'js', 'api', '.vercel', 'vercel-ignore-build.sh', 'live.html', 'index.html', 'vercel.json',
         'tusk-exchange-logo.png'}   # the logo: BRAND_HTML replaces it
