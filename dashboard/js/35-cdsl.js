@@ -1399,7 +1399,7 @@ function cdslWGrowthTable(rows, { first = '₹ Cr', actual = CDSL_W_ACT_FY, est 
       return `<td class="td num ${cls}">${cdslWNum(cdslWSgn(v), `${g[k].src}. Blank when either end is missing or a loss.`)}</td>`;
     };
     const V = (y, fc) => `<td class="td num${fc ? ' fc' : ''}">${cdslWNum(r.fmt(at(y).v), at(y).src)}</td>`;
-    return `<tr class="${r.memo ? 'memo' : ''}${r.strong ? ' strong' : ''}"><td class="td stick">${r.label}</td>${actual.map(y => V(y, false)).join('')}${G('yoy')}${G('c3')}${G('c5')}${est.map(y => V(y, true)).join('')}${G('cE')}</tr>`;
+    return `<tr class="${r.memo ? 'memo' : ''}${r.strong ? ' strong' : ''}${r.cls ? ` ${r.cls}` : ''}"><td class="td stick">${r.label}</td>${actual.map(y => V(y, false)).join('')}${G('yoy')}${G('c3')}${G('c5')}${est.map(y => V(y, true)).join('')}${G('cE')}</tr>`;
   }).join('');
   return `<div class="cdsl-scroll"><table class="cdsl-wt"><thead>${thead}</thead><tbody>${body}</tbody></table></div>`;
 }
@@ -1665,8 +1665,14 @@ function cdslWPatCheck() {
 }
 function cdslWPatGrowth() {
   const mk = (label, r, dp, strong) => ({ label, strong, cell: p => cdslWCell(r, p), fmt: v => cdslWCr(v, dp) });
-  return cdslWSection('PAT and EPS growth', '₹ Cr · EPS in ₹ · actuals from CDSL\'s filed results · estimates labelled', cdslWGrowthTable([mk('Profit before tax', 45, 0), mk('Net profit (PAT)', 47, 0, true), mk('EPS, ₹', 50, 2)], { first: 'Line' })
-    + cdslWFoot(`${cdslWTag('Actual')} FY21–FY22: StockScans data vendor (consolidated); FY23–FY24: CDSL filings; FY25–FY26: the published run. EPS before the 1:1 bonus (Aug 2024) is halved. ${cdslWTag('Estimate', 'info')} FY27E–FY30E: the published run${CDSL_V.sc ? ', replaced by the open scenario' : ''}. CDSL reports one business, so there is no segment PAT. CAGRs blank when either end is missing or a loss; the 5-year CAGR runs from FY21.`));
+  // EPS growth year on year: each year's EPS ÷ the year before − 1 (bonus-adjusted EPS on both sides)
+  const yoy = r => ({ label: 'YoY', memo: true, noGrowth: true, cls: 'yoy', fmt: v => cdslWSgn(v), cell: p => {
+    const pp = cdslWFyShift(p, -1), a = cdslWCell(r, p), b = cdslWCell(r, pp);
+    const v = cdslWOk(a.v) && cdslWOk(b.v) && b.v > 0 ? a.v / b.v - 1 : null;
+    return { v, est: a.est, src: v === null ? `EPS YoY ${p}: blank — ${pp} or ${p} is missing or not positive` : `EPS YoY ${p}: ${cdslWCr(a.v, 2)} ÷ ${cdslWCr(b.v, 2)} (${pp}) − 1` };
+  } });
+  return cdslWSection('PAT and EPS growth', '₹ Cr · EPS in ₹ · actuals from CDSL\'s filed results · estimates labelled', cdslWGrowthTable([mk('Profit before tax', 45, 0), mk('Net profit (PAT)', 47, 0, true), mk('EPS, ₹', 50, 2), yoy(50)], { first: 'Line' })
+    + cdslWFoot(`${cdslWTag('Actual')} FY21–FY22: StockScans data vendor (consolidated); FY23–FY24: CDSL filings; FY25–FY26: the published run. EPS before the 1:1 bonus (Aug 2024) is halved. ${cdslWTag('Estimate', 'info')} FY27E–FY30E: the published run${CDSL_V.sc ? ', replaced by the open scenario' : ''}. EPS YoY: each year's EPS ÷ the year before − 1. CDSL reports one business, so there is no segment PAT. CAGRs blank when either end is missing or a loss; the 5-year CAGR runs from FY21.`));
 }
 function cdslVBuildVal() {
   const S = CDSL_V, V = S.val;
