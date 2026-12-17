@@ -31,7 +31,7 @@ class DepositorySiteTest(unittest.TestCase):
     def test_vercel_config(self):
         self.assertNotIn('crons', self.cfg)
         self.assertNotIn('rewrites', self.cfg)   # no /data proxy, no /live
-        self.assertEqual(sorted(self.cfg['functions']), ['api/brokers.js', 'api/cdsl.js'])
+        self.assertEqual(sorted(self.cfg['functions']), ['api/brokers.js', 'api/cdsl-defaults.js', 'api/cdsl.js'])
         self.assertTrue(all('trigger' not in h['source'] and '/data' not in h['source'] for h in self.cfg['headers']))
 
     def test_build_swaps_in_the_cdsl_init_only(self):
