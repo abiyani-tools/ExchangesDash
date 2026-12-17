@@ -28,7 +28,7 @@ KEEP_JS = ['00-core.js', '01-data.js', '02-banner-glance.js', '30-brokers.js', '
            '35-cdsl-model.js', '35-cdsl.js',
            '99-init.js']
 KEEP_API = ['brokers.js', 'cdsl.js']
-KEEP_DATA = ['cdsl_high_beta.json']   # js/35-cdsl.js fetches ./data/<name>
+KEEP_DATA = ['cdsl_high_beta.json', 'cdsl_sellside.json']   # js/35-cdsl.js fetches ./data/<name>
 SKIP = {'data', 'js', 'api', '.vercel', 'vercel-ignore-build.sh', 'live.html', 'index.html', 'vercel.json',
         'tusk-exchange-logo.png'}   # the logo: BRAND_HTML replaces it
 

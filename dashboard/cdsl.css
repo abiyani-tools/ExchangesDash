@@ -199,3 +199,11 @@
 .cdsl-w .cdsl-app tr.cdsl-tags { display: none; }
 
 .rx-drawer [hidden], .cdsl-fld[hidden] { display: none !important; }
+
+/* Sell Side tab (AB, 17 Dec 2026): report cards */
+.cdsl-w .cdsl-ss-card { padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.cdsl-w .cdsl-ss-card .cdsl-intro { max-width: none; color: var(--w-text, inherit); }
+.cdsl-w .cdsl-ul { margin: 0; padding-left: 18px; font-size: 12px; line-height: 1.5; }
+.cdsl-w .cdsl-ul li { margin: 2px 0; }
+.cdsl-w .td .sdk { font-size: 10px; opacity: .8; }
+.cdsl-w .td.l { text-align: left; white-space: normal; }

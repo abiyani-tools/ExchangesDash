@@ -1,5 +1,5 @@
 // dashboard/js/35-cdsl.js — Brokers → "CDSL model": the engine's published CDSL run (/api/cdsl) as eight tabs. The tabs: AIC, Transaction income, IPO income,
-// CAS, Cost drivers, Consolidated P&L, Valuation, DCF and High Beta Market Proxy (a static study, data/cdsl_high_beta.json). Every number shown is a published line (sb_cdsl_model_lines),
+// CAS, Cost drivers, Consolidated P&L, Valuation, DCF, High Beta Market Proxy (a static study, data/cdsl_high_beta.json) and Sell Side (a hand-kept register of broker reports, data/cdsl_sellside.json). Every number shown is a published line (sb_cdsl_model_lines),
 // a published evidence panel (sb_cdsl_evidence), or, for a scenario and for the Method 2 AIC (not published), a result of
 // cdslModelRun in 35-cdsl-model.js, the tested mirror of the engine. Nothing is computed here beyond display arithmetic
 // (a YoY of two shown numbers, a Δ, a unit change). Scenarios live in memory (sessionStorage) and are never saved.
@@ -16,6 +16,7 @@ const CDSL_V_TABS = [
   { id: 'val', label: 'Valuation', icon: 'advanced' },
   { id: 'dcf', label: 'DCF', icon: 'ratio' },
   { id: 'beta', label: 'High Beta Market Proxy', icon: 'versus' },
+  { id: 'ss', label: 'Sell Side', icon: 'book' },
 ];
 const CDSL_V_RATIO_ROWS = new Set([10, 12, 14, 21, 37, 53, 54, 55, 56, 57, 58]);   // checked to 1e-6, the rest to 0.01
 const CDSL_V_FYS = ['FY27', 'FY28', 'FY29', 'FY30'];
@@ -126,11 +127,12 @@ function cdslVParityOff(base, rows) {
 async function cdslVLoad(owns) {
   // The run first: lines, evidence and inputs are then asked for that run, so they always come from one run
   const hbP = fetch('./data/cdsl_high_beta.json').then(r => r.ok ? r.json() : null).catch(() => null);   // static study, not the run
+  const ssP = fetch('./data/cdsl_sellside.json').then(r => r.ok ? r.json() : null).catch(() => null);   // hand-kept sell-side register, not the run
   const [run, val] = await Promise.all([cdslVFetch('run'), cdslVFetch('valuation').catch(() => null)]);
   const [lines, evidence, doc] = await Promise.all(['lines', 'evidence', 'inputs'].map(v => cdslVFetch(v, run && run.run_id)));
   if (owns && !owns()) return;
   const S = cdslVFresh();
-  S.lines = lines; S.doc = doc; S.run = run; S.hb = await hbP;
+  S.lines = lines; S.doc = doc; S.run = run; S.hb = await hbP; S.ss = await ssP;
   S.val = val && Array.isArray(val.daily) && val.daily.some(r => r.pe != null) ? val : null;
   evidence.forEach(e => { S.ev[e.chart_key] = e.payload; });
   S.base = cdslVIndex(lines);
@@ -2003,10 +2005,109 @@ function cdslVWire(el) {
   el.addEventListener('change', e => { if (cdslWOnInput(e.target)) { cdslVRenderTab('val'); cdslVDraw('val'); } else if (cdslDOnInput(e.target)) cdslVRenderTab('dcf'); });
   el.addEventListener('toggle', e => { const d = e.target; if (d.dataset && d.dataset.cdslDet) CDSL_V.open[d.dataset.cdslDet] = d.open; }, true);
 }
+// ── tab 10: Sell Side ────────────────────────────────────────────────────────
+// CDSL sell-side reports on file (AB, 17 Dec 2026), in the wealth dashboard's Sell Side format: ratings and targets with upside,
+// broker estimates beside our published run, revenue lines where the broker prints them, scenarios, and one card per report.
+// A hand-kept static file (data/cdsl_sellside.json), typed as printed with the PDF page. Broker views only, never a source of
+// record: nothing here feeds the model. INR mn → ₹ Cr (÷ 10) and upside are the only arithmetic.
+const CDSL_SS_FY = ['FY27', 'FY28', 'FY29'];
+const CDSL_SS_LINES = [   // our published line for each broker revenue line: rows of 9_PL_Model
+  ['aic', 'Annual issuer charges', [23]], ['txn', 'Transaction charges', [24]], ['ipo_ca', 'IPO / corporate action', [25]], ['online_data', 'Online data (KYC)', [26]],
+];
+function cdslSsWhen(r) { return cdslWDLong(r.date); }
+function cdslSsSrc(r, loc) { return `${r.broker}, ${cdslSsWhen(r)}: ${r.file}, ${loc}. Broker view, not a source of record.`; }
+function cdslSsInr(v, dp = 0) { return `₹${cdslWCr(v, dp)}`; }
+// each broker's latest report that carries a target (the street now)
+function cdslSsLatest(R) {
+  const m = {};
+  R.filter(r => r.tp).forEach(r => { if (!m[r.broker] || m[r.broker].date < r.date) m[r.broker] = r; });
+  return Object.values(m).sort((a, b) => b.date.localeCompare(a.date));
+}
+function cdslSsOurs(fy) {   // our published run, ₹ Cr / ₹ (base, never the scenario)
+  const g = row => cdslVG('b', row, fy);
+  const op = g(31), ex = g(29);
+  return { revenue: op == null || ex == null ? null : op + ex, pat: g(47), eps: g(50), aic: g(23), txn: g(24), ipo_ca: g(25), online_data: g(26) };
+}
+function cdslSsPx() {
+  const V = CDSL_V && CDSL_V.val;
+  if (!V || !Array.isArray(V.daily) || !V.daily.length) return null;
+  const l = V.daily[V.daily.length - 1];
+  return cdslWOk(l.close) ? { close: l.close, date: l.date } : null;
+}
+function cdslSsTargets(R, latest, px) {
+  const body = R.filter(r => r.tp).map(r => {
+    const cur = latest.includes(r), up = (tp, p) => cdslWSgn(tp / p - 1);
+    return `<tr class="${cur ? '' : 'mut'}"><td class="td l">${escHtml(r.broker)}${cur ? '' : ' <span class="sdk">superseded</span>'}</td><td class="td l">${cdslSsWhen(r)}</td><td class="td l">${escHtml(r.rating)}</td>
+      <td class="td num"><b>${cdslWNum(cdslSsInr(r.tp.v), cdslSsSrc(r, r.tp.loc))}</b></td>
+      <td class="td num">${r.prevTp ? cdslWNum(cdslSsInr(r.prevTp.v), cdslSsSrc(r, r.prevTp.loc)) : '—'}</td>
+      <td class="td num">${cdslWNum(cdslSsInr(r.price.v, r.price.v % 1 ? 2 : 0), `${cdslSsSrc(r, r.price.loc)} (${r.price.asOf})`)}</td>
+      <td class="td num">${cdslWNum(up(r.tp.v, r.price.v), `${cdslSsInr(r.tp.v)} ÷ ${cdslSsInr(r.price.v, 2)} − 1`)}</td>
+      <td class="td num">${px ? cdslWNum(up(r.tp.v, px.close), `${cdslSsInr(r.tp.v)} ÷ ${cdslSsInr(px.close, 2)} (close ${cdslWDLong(px.date)}) − 1`) : '—'}</td>
+      <td class="td l">${cdslWNum(escHtml(r.multiple), cdslSsSrc(r, r.methodLoc))}</td></tr>`;
+  }).join('');
+  return `<div class="cdsl-scroll pad"><table class="cdsl-wt"><thead><tr><th class="th l">Broker</th><th class="th l">Date</th><th class="th l">Rating</th><th class="th">Target</th><th class="th">Previous</th><th class="th">Price used</th><th class="th">Upside then</th><th class="th">Upside today</th><th class="th l">Basis</th></tr></thead><tbody>${body}</tbody></table></div>`;
+}
+// FY27-29 estimates, ₹ Cr (EPS ₹): each current broker, then ours and the street mean
+function cdslSsEstimates(latest) {
+  const fields = [['revenue', 'Revenue, ₹ Cr', true], ['pat', 'PAT, ₹ Cr', true], ['eps', 'EPS, ₹', false]];
+  const head = `<tr><th class="th l stick">Broker</th>${fields.map(([, l]) => CDSL_SS_FY.map(fy => `<th class="th">${l.split(',')[0]} ${fy}E</th>`).join('')).join('')}</tr>`;
+  const cell = (r, k, fy, mn) => { const c = r[k] && r[k][fy]; return c ? cdslWNum(mn ? cdslWCr(c.v / 10, 0) : cdslWCr(c.v, 1), cdslSsSrc(r, c.loc) + (mn ? ` As printed: INR ${cdslWCr(c.v, 0)} mn.` : '')) : '—'; };
+  const rows = latest.map(r => `<tr><td class="td l stick">${escHtml(r.broker)}</td>${fields.map(([k, , mn]) => CDSL_SS_FY.map(fy => `<td class="td num">${cell(r, k, fy, mn)}</td>`).join('')).join('')}</tr>`).join('');
+  const mean = (k, fy, mn) => { const v = latest.map(r => r[k] && r[k][fy] ? r[k][fy].v / (mn ? 10 : 1) : null).filter(cdslWOk); return v.length ? { v: v.reduce((a, b) => a + b, 0) / v.length, n: v.length } : null; };
+  const street = `<tr class="strong"><td class="td l stick">Street mean</td>${fields.map(([k, , mn]) => CDSL_SS_FY.map(fy => { const m = mean(k, fy, mn); return `<td class="td num">${m ? cdslWNum(cdslWCr(m.v, mn ? 0 : 1), `mean of ${m.n} brokers' latest reports`) : '—'}</td>`; }).join('')).join('')}</tr>`;
+  const ours = `<tr class="strong tot"><td class="td l stick">Ours (published run)</td>${fields.map(([k, , mn]) => CDSL_SS_FY.map(fy => { const v = cdslSsOurs(fy)[k]; return `<td class="td num">${cdslWOk(v) ? cdslWNum(cdslWCr(v, mn ? 0 : 1), k === 'revenue' ? `9_PL_Model ${fy}: operating revenue (r31) + other income ex-investment (r29), the brokers' net revenue` : `9_PL_Model ${fy}, r${k === 'pat' ? 47 : 50}`) : '—'}</td>`; }).join('')).join('')}</tr>`;
+  return `<div class="cdsl-scroll pad"><table class="cdsl-wt"><thead>${head}</thead><tbody>${rows}${street}${ours}</tbody></table></div>`;
+}
+function cdslSsLines(R) {
+  const seg = R.filter(r => r.segments && r.segments.aic);
+  const latestSeg = Object.values(seg.reduce((m, r) => (!m[r.broker] || m[r.broker].date < r.date ? Object.assign(m, { [r.broker]: r }) : m), {}));
+  if (!latestSeg.length) return '';
+  const head = `<tr><th class="th l stick">Line</th><th class="th l">Who</th>${CDSL_SS_FY.map(fy => `<th class="th">${fy}E</th>`).join('')}</tr>`;
+  const body = CDSL_SS_LINES.map(([k, label, rows]) => {
+    const br = latestSeg.filter(r => r.segments[k]).map(r => `<tr><td class="td l stick">${label}</td><td class="td l">${escHtml(r.broker)}</td>${CDSL_SS_FY.map(fy => { const v = r.segments[k][fy]; return `<td class="td num">${cdslWOk(v) ? cdslWNum(cdslWCr(v / 10, 0), `${cdslSsSrc(r, r.segments.loc)} As printed: INR ${cdslWCr(v, 0)} mn.`) : '—'}</td>`; }).join('')}</tr>`).join('');
+    const ours = `<tr class="strong"><td class="td l stick">${label}</td><td class="td l">Ours</td>${CDSL_SS_FY.map(fy => { const v = cdslVG('b', rows[0], fy); return `<td class="td num">${cdslWOk(v) ? cdslWNum(cdslWCr(v, 0), `9_PL_Model ${fy}, r${rows[0]}`) : '—'}</td>`; }).join('')}</tr>`;
+    return br + ours;
+  }).join('');
+  return cdslWSection('Revenue lines against ours', '₹ Cr · only brokers that print the split', `<div class="cdsl-scroll pad"><table class="cdsl-wt"><thead>${head}</thead><tbody>${body}</tbody></table></div>`
+    + cdslWFoot('JM Financial prints online data inside "Others", so it has no online data row. Lines as each broker labels them; JM\'s AIC includes nothing beyond the issuer charges line it prints.'));
+}
+function cdslSsCard(r) {
+  const li = a => (a || []).map(x => `<li>${escHtml(x)}</li>`).join('');
+  const sc = (r.scenarios || []).length ? `<div class="rx-table-cap">Scenarios</div><ul class="cdsl-ul">${r.scenarios.map(s => `<li><b>${escHtml(s.name)}</b> ${cdslWNum(cdslSsInr(s.tp.v), cdslSsSrc(r, s.tp.loc))}: ${escHtml(s.basis)}</li>`).join('')}</ul>` : '';
+  const tp = r.tp ? ` · target ${cdslWNum(cdslSsInr(r.tp.v), cdslSsSrc(r, r.tp.loc))}` : '';
+  return cdslWSection(`${escHtml(r.broker)} · ${escHtml(r.kind)} · ${cdslSsWhen(r)}`, `${escHtml(r.rating)}${tp}`,
+    `<div class="cdsl-ss-card"><p class="cdsl-intro"><b>${escHtml(r.title)}</b></p>
+      <p class="cdsl-intro">Valuation: ${cdslWNum(escHtml(r.method), cdslSsSrc(r, r.methodLoc))}</p>
+      <ul class="cdsl-ul">${li(r.summary)}</ul>${sc}
+      ${(r.risks || []).length ? `<div class="rx-table-cap">Risks the broker names</div><ul class="cdsl-ul">${li(r.risks)}</ul>` : ''}
+      ${(r.notes || []).length ? `<div class="rx-table-cap">Notes</div><ul class="cdsl-ul">${li(r.notes)}</ul>` : ''}</div>`
+    + cdslWFoot(`File: ${escHtml(r.file)} (not in the repo).`));
+}
+function cdslVBuildSs() {
+  const D = CDSL_V && CDSL_V.ss;
+  if (!D || !Array.isArray(D.reports)) return '<div class="rx cdsl-w"><p class="cdsl-winfo warn">The sell-side register (data/cdsl_sellside.json) did not load.</p></div>';
+  const R = D.reports.slice().sort((a, b) => b.date.localeCompare(a.date)), latest = cdslSsLatest(R), px = cdslSsPx();
+  const tps = latest.map(r => r.tp.v), mean = tps.reduce((a, b) => a + b, 0) / tps.length;
+  const o28 = cdslSsOurs('FY28').eps, e28 = latest.map(r => r.eps && r.eps.FY28 ? r.eps.FY28.v : null).filter(cdslWOk);
+  const intro = `<div class="cdsl-wrow sb"><p class="cdsl-intro"><b>Broker views, not facts.</b> CDSL sell-side reports on file, never a source of record: nothing here feeds the model. Figures as printed (INR mn shown as ₹ Cr); hover a figure for its report and page. Summaries are our paraphrase. ${cdslWTag('Hand-kept')}</p></div>`;
+  const kpis = rxKpis([
+    rxKpi('Street mean target', cdslSsInr(mean), `${latest.length} brokers · ${cdslSsInr(Math.min(...tps))} to ${cdslSsInr(Math.max(...tps))}`, { accent: true }),
+    rxKpi('Upside to the mean', px ? cdslWSgn(mean / px.close - 1) : '—', px ? `close ${cdslSsInr(px.close, 2)}, ${cdslWDLong(px.date)}` : 'no price loaded'),
+    rxKpi('Ratings', latest.map(r => escHtml(r.rating.split(' (')[0])).join(' · '), latest.map(r => escHtml(r.broker)).join(' · ')),
+    rxKpi('FY28E EPS, ours vs street', `₹${cdslWCr(o28, 1)} vs ₹${e28.length ? cdslWCr(e28.reduce((a, b) => a + b, 0) / e28.length, 1) : '—'}`, e28.length ? `street ₹${cdslWCr(Math.min(...e28), 1)} to ₹${cdslWCr(Math.max(...e28), 1)}` : ''),
+  ], 'CDSL sell side');
+  const t = cdslWSection('Ratings and targets', px ? `upside today at ${cdslSsInr(px.close, 2)} (${cdslWDLong(px.date)})` : 'upside today: no price loaded', cdslSsTargets(R, latest, px)
+    + cdslWFoot('Greyed: superseded by the same broker\'s later report. Reports without a target (sector monitors) are listed below only.'));
+  const e = cdslWSection('Estimates against ours', 'FY27-29E · each broker\'s latest report', cdslSsEstimates(latest)
+    + cdslWFoot('Ours is the published run, never a scenario. Our revenue is operating revenue plus other income excluding treasury income, the brokers\' "net revenue".'));
+  const cards = cdslWSection('Reports', `${R.length} on file`, '') + R.map(cdslSsCard).join('');
+  return `<div class="rx cdsl-w">${intro}${kpis}${t}${e}${cdslSsLines(R)}${cards}</div>`;
+}
+
 function cdslVRenderTab(tab) {
   const el = cdslVSection(tab);
   if (!el) return;
-  const build = { aic: cdslVBuildAic, txn: cdslVBuildTxn, ipo: cdslVBuildIpo, cas: cdslVBuildCas, costs: cdslVBuildCosts, pl: cdslVBuildPl, val: cdslVBuildVal, dcf: cdslVBuildDcf, beta: cdslVBuildBeta }[tab];
+  const build = { aic: cdslVBuildAic, txn: cdslVBuildTxn, ipo: cdslVBuildIpo, cas: cdslVBuildCas, costs: cdslVBuildCosts, pl: cdslVBuildPl, val: cdslVBuildVal, dcf: cdslVBuildDcf, beta: cdslVBuildBeta, ss: cdslVBuildSs }[tab];
   el.innerHTML = build();
   cdslVWire(el);
   rxOnSeg(el, 'cdslCost', v => { cdslVSetSwitch('costs_mode', v); cdslVApply(); });
@@ -2037,7 +2138,7 @@ registerBrokerView({
   id: CDSL_V_ID,
   label: 'CDSL model',
   tabs: CDSL_V_TABS,
-  titles: { aic: 'CDSL model: annual issuer charges (AIC)', txn: 'CDSL model: transaction income', ipo: 'CDSL model: IPO and corporate action income', cas: 'CDSL model: CAS and other income', costs: 'CDSL model: cost drivers', pl: 'Consol P&L · CDSL', val: 'Valuation · CDSL', dcf: 'DCF · CDSL', beta: 'High Beta Market Proxy · CDSL' },
+  titles: { aic: 'CDSL model: annual issuer charges (AIC)', txn: 'CDSL model: transaction income', ipo: 'CDSL model: IPO and corporate action income', cas: 'CDSL model: CAS and other income', costs: 'CDSL model: cost drivers', pl: 'Consol P&L · CDSL', val: 'Valuation · CDSL', dcf: 'DCF · CDSL', beta: 'High Beta Market Proxy · CDSL', ss: 'Sell Side · CDSL' },
   load: owns => cdslVLoad(owns),
   build: cdslVRender,
   onShow: tab => cdslVDraw(tab),
