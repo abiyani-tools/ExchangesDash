@@ -13,7 +13,7 @@ from pathlib import Path
 
 from helpers import DASHBOARD, NODE
 
-RUN = Path(os.environ.get("CDSL_RUN_DIR", "/Users/abhishekbiyani/Documents/Brokers Dashboard - Final/brokersdashboard-cdsl/out/cdsl/run_2026-12-04"))
+RUN = Path(os.environ.get("CDSL_RUN_DIR", str(Path(__file__).resolve().parents[2] / "brokersdashboard-cdsl" / "out" / "cdsl" / "run_2026-12-04")))
 RUN_PARITY = Path(os.environ.get("CDSL_RUN_DIR_PARITY", str(RUN.parent / "run_2026-12-04_parity")))   # the pure workbook run
 
 HARNESS = """

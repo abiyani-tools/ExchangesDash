@@ -11,7 +11,7 @@ from pathlib import Path
 
 from helpers import DASHBOARD, NODE
 
-RUN = Path(os.environ.get("CDSL_RUN_DIR", "/Users/abhishekbiyani/Documents/Brokers Dashboard - Final/brokersdashboard-cdsl/out/cdsl/run_2026-12-04"))
+RUN = Path(os.environ.get("CDSL_RUN_DIR", str(Path(__file__).resolve().parents[2] / "brokersdashboard-cdsl" / "out" / "cdsl" / "run_2026-12-04")))
 API = DASHBOARD / "api" / "cdsl.js"
 RUN_ID, OLD_RUN_ID = "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"
 

@@ -18,7 +18,7 @@ import urllib.parse
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_RUN = "/Users/abhishekbiyani/Documents/Brokers Dashboard - Final/brokersdashboard-cdsl/out/cdsl/run_2026-12-04"
+DEFAULT_RUN = str(Path(__file__).resolve().parents[2] / "brokersdashboard-cdsl" / "out" / "cdsl" / "run_2026-12-04")
 RUN_DIR = Path(os.environ.get("CDSL_RUN_DIR", DEFAULT_RUN))
 SITE_DIR = Path(os.environ.get("CDSL_SITE_DIR", ROOT / "dashboard"))   # e.g. deploy/depository-tracking
 VIEW_FILES = {"run": "run.json", "lines": "model_lines.json", "evidence": "evidence.json", "inputs": "inputs.json", "valuation": "valuation.json"}
