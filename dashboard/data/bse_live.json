@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-17T10:15:33Z",
+  "updated_at": "2026-12-17T10:20:27Z",
   "sensex": {
     "last": 83586.55,
     "change": 49.23,
@@ -8,7 +8,7 @@
     "open": 83407.57,
     "high": 83669.79,
     "low": 82946.72,
-    "datetime": "17 Dec 26 | 15:44",
+    "datetime": "17 Dec 26 | 15:49",
     "status": "Open"
   },
   "market_stat": {
@@ -22,17 +22,17 @@
   },
   "revenue": {
     "trade_date": "17/12/26",
-    "equity_turnover": 11817.04,
-    "derivatives_notional": 87198359.25,
-    "options_premium": 60595.57,
-    "cash_revenue": 0.8863,
-    "options_revenue": 39.3871,
+    "equity_turnover": 11818.74,
+    "derivatives_notional": 87198361.84,
+    "options_premium": 60601.56,
+    "cash_revenue": 0.8864,
+    "options_revenue": 39.391,
     "futures_revenue": 0.0,
-    "total_revenue": 40.2734,
+    "total_revenue": 40.2774,
     "has_data": true,
     "options_pending": false,
-    "fo_contracts": 521965836,
-    "opt_contracts": 521965836,
+    "fo_contracts": 521965833,
+    "opt_contracts": 521965833,
     "fut_contracts": null,
     "source": "live"
   },
