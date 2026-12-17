@@ -121,7 +121,13 @@ The shell lives in `dashboard/js/00-core.js` ("BROKERS MODE"). It handles the re
   `35-cdsl-model.js`, the engine's mirror; at the published inputs it must reproduce the published lines (checked on load,
   flagged on the page if not), and `tests/test_cdsl_model_js.py` runs it on the engine's vectors
   (`tests/fixtures/cdsl_model_vectors.json`). The Valuation and DCF tabs compute targets from the published EPS and the
-  reader's P/E and discount inputs. Two tabs are static files, not the run: High Beta Market Proxy
+  reader's P/E and discount inputs. The Valuation tab's target-price settings (method weights, SD levels, P/E discount
+  rate, band period) open at a shared saved default, and its "Save as default" button replaces it (AB, 17 Dec 2026: anyone
+  on the page may save). This is the one Brokers endpoint that writes: `dashboard/api/cdsl-defaults.js` GETs
+  `sb_cdsl_val_defaults` and POSTs to the brokers project's function `sb_save_cdsl_val_defaults` with the same publishable
+  key, same-origin JSON only, never cached; the database function range-checks every value, allows 20 Saves in 10 minutes
+  and logs each Save with the row it replaced (brokersdashboard migration `20261217_sb_cdsl_val_defaults.sql`). It is one
+  row, shared with the public `depository-tracking` site: a Save on either changes both. Two tabs are static files, not the run: High Beta Market Proxy
   (`data/cdsl_high_beta.json`, built by `scripts/cdsl_high_beta.py` from `data/cdsl_high_beta_weekly.csv`) and Sell Side
   (`data/cdsl_sellside.json`, broker reports typed as printed, with the PDF page; broker views, never a source of record).
   The `sb_cdsl_*` tables are not in the mirror's lake copy (below).
