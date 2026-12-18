@@ -527,6 +527,8 @@ function cdslVAicHist(fy) {
 function cdslVAicChain() {
   const P = cdslVPrevFy, M = cdslVAicMode, cr = (v, d) => cdslWCr(v, d), pct = v => cdslWPct(v, 1);
   const val = (fy, v, what) => ({ v, src: cdslVAicSrc(fy, what) });
+  const aicOf = fy => cdslVM1(M(fy), fy).aic ?? cdslVAicHist(fy).aic;
+  const foliosOf = fy => cdslVM1(M(fy), fy).folios ?? cdslVAicHist(fy).folios;
   return [
     { group: 'Market: the holder year (the FY before the bill)' },
     { label: 'Nifty 500 return over the holder year', fmt: pct, noGrowth: true, get: fy => val(fy, cdslVAicN500Fy(P(fy), M(fy)), `${P(fy)}: four quarterly Nifty 500 returns compounded (9_PL_Model row 10; 8a col O before FY25)`) },
@@ -534,10 +536,17 @@ function cdslVAicChain() {
     { group: 'Bill: billed folios × ₹ per folio + residual' },
     { label: '× CDSL share of demat accounts', fmt: pct, noGrowth: true, get: fy => val(fy, cdslVAicShare(P(fy), M(fy)), cdslVSwitch('share_mode') === 'decay' ? `CDSL ÷ (CDSL + NSDL) accounts, ${P(fy)} average (5_CDSL_Share to FY27; then +2.15 pp a year, each year's rise 0.95× the last: share_decay, AB 11 Dec 2026)` : `CDSL ÷ (CDSL + NSDL) accounts, ${P(fy)} average (5_CDSL_Share; lever from FY28)`) },
     { label: '× k (folios per CDSL holder)', fmt: v => cdslWCr(v, 3), noGrowth: true, get: fy => val(fy, cdslVG(M(fy), 21, 'Q4' + fy) ?? cdslVAicHist(fy).k, 'billed folios ÷ (holders × share): calibrated to FY27, then FY26 k × (1 + k growth) a year (9_PL_Model row 21)') },
-    { label: '= Billed folios, Cr', fmt: v => cr(v, 2), strong: true, get: fy => val(fy, cdslVM1(M(fy), fy).folios ?? cdslVAicHist(fy).folios, 'holders × share × k; FY25–FY27 disclosed by CDSL (9_PL_Model row 17)') },
+    { label: '= Billed folios, Cr', fmt: v => cr(v, 2), strong: true, get: fy => val(fy, foliosOf(fy), 'holders × share × k; FY25–FY27 disclosed by CDSL (9_PL_Model row 17)') },
     { label: '× ₹ per folio', fmt: v => cr(v, 0), noGrowth: true, get: fy => val(fy, cdslVLev(M(fy), 'tariff'), 'SEBI tariff, unchanged since FY16') },
     { label: '+ Residual, ₹ Cr', fmt: v => cr(v, 0), noGrowth: true, get: fy => val(fy, cdslVG(M(fy), 19, 'Q4' + fy) ?? cdslVAicHist(fy).res, cdslVSwitch('residual_mode') === 'grow' ? 'reported AIC − folios × ₹ 11: slab minimums, unlisted issuers (9_PL_Model row 19; FY27 value, then +10% a year from FY28: residual_growth, AB 11 Dec 2026)' : 'reported AIC − folios × ₹ 11: slab minimums, unlisted issuers (9_PL_Model row 19; held at FY27)') },
-    { label: '= AIC for the bill year, ₹ Cr', fmt: v => cr(v, 0), strong: true, tot: true, get: fy => val(fy, cdslVM1(M(fy), fy).aic ?? cdslVAicHist(fy).aic, fy === 'FY23' ? 'AIC booked in FY23 (CDSL Annual Report FY23): folios not disclosed, so the bill is not split' : 'folios × ₹ per folio + residual; FY27 = H1 × 2 (9_PL_Model row 20)') },
+    { label: '= AIC for the bill year, ₹ Cr', fmt: v => cr(v, 0), strong: true, tot: true, get: fy => val(fy, aicOf(fy), fy === 'FY23' ? 'AIC booked in FY23 (CDSL Annual Report FY23): folios not disclosed, so the bill is not split' : 'folios × ₹ per folio + residual; FY27 = H1 × 2 (9_PL_Model row 20)') },
+    // AIC growth year on year: each bill ÷ the bill before − 1, on the bills shown above (AB, 18 Dec 2026)
+    { label: 'YoY', fmt: v => cdslWSgn(v), memo: true, noGrowth: true, noNd: true, cls: 'yoy', get: fy => {
+      const pf = P(fy), a = aicOf(fy), b = aicOf(pf), v = cdslWOk(a) && cdslWOk(b) && b > 0 ? a / b - 1 : null;
+      const booked = [pf, fy].filter(y => !cdslWOk(foliosOf(y)));   // a year without billed folios shows AIC booked, not a bill
+      return { v, src: v === null ? `AIC YoY ${fy}: blank — no ${pf} bill to compare` : `AIC YoY ${fy}: ₹ ${cr(a, 0)} Cr ÷ ₹ ${cr(b, 0)} Cr (${pf}) − 1`
+        + (booked.length ? ` (${booked.join(' and ')}: AIC booked in the P&L, as CDSL disclosed no bill split)` : '') };
+    } },
     { label: 'AIC booked in the P&L, ₹ Cr', fmt: v => cr(v, 0), memo: true, get: fy => val(fy, cdslVG(M(fy), 23, fy) ?? cdslVAicHist(fy).pl, 'the four quarters of row 23 (a quarter of the bill each quarter)') },
   ];
 }
@@ -552,9 +561,9 @@ function cdslVAicSumTable() {
       const x = at(a).v, y = at(b).v, v = cdslWOk(x) && cdslWOk(y) && x > 0 && y > 0 ? Math.pow(y / x, 1 / n) - 1 : null;
       return `<td class="td num ${v == null || r.memo ? 'mut' : v > 0 ? 'up' : 'dn'}">${cdslWNum(cdslWSgn(v), what)}</td>`;
     };
-    const V = (y, fc) => { const x = at(y), nd = !fc && !cdslWOk(x.v);   // an actual year with no disclosure
+    const V = (y, fc) => { const x = at(y), nd = !fc && !r.noNd && !cdslWOk(x.v);   // an actual year with no disclosure (not for a derived row)
       return `<td class="td num${fc ? ' fc' : ''}${nd ? ' mut' : ''}">${cdslWNum(nd ? 'n/d' : r.fmt(x.v), nd ? 'Not disclosed: CDSL gave no billed folios for the FY23 bill, and there are no NSDL account counts for FY22' : x.src)}</td>`; };
-    return `<tr class="${r.memo ? 'memo' : ''}${r.strong ? ' strong' : ''}${r.tot ? ' tot' : ''}"><td class="td stick">${r.label}</td>${act.map(y => V(y, false)).join('')}${g('FY26', lastA, 1, `${lastA} ÷ FY26 − 1`)}${est.map(y => V(y, true)).join('')}${g(lastA, lastE, est.length, `(${lastE} ÷ ${lastA})^(1/${est.length}) − 1`)}</tr>`;
+    return `<tr class="${r.memo ? 'memo' : ''}${r.strong ? ' strong' : ''}${r.tot ? ' tot' : ''}${r.cls ? ` ${r.cls}` : ''}"><td class="td stick">${r.label}</td>${act.map(y => V(y, false)).join('')}${g('FY26', lastA, 1, `${lastA} ÷ FY26 − 1`)}${est.map(y => V(y, true)).join('')}${g(lastA, lastE, est.length, `(${lastE} ÷ ${lastA})^(1/${est.length}) − 1`)}</tr>`;
   }).join('');
   return `<div class="cdsl-scroll"><table class="cdsl-wt"><thead>${thead}</thead><tbody>${body}</tbody></table></div>`;
 }
@@ -571,7 +580,7 @@ function cdslVAicCrossCheck() {
 }
 function cdslVAicSummary() {
   return cdslVAicHeadline() + cdslWSection('AIC by bill year', '₹ Cr unless stated · a bill is raised in April on the previous FY\'s holders · estimates shaded',
-    cdslVAicSumTable() + cdslWFoot(`${cdslWTag('Actual')} FY23–FY27: bills CDSL disclosed (FY27 AIC = H1 × 2). n/d: not disclosed (CDSL gave no folios for the FY23 bill; no FY22 NSDL accounts for the share). ${cdslWTag('Estimate', 'info')} FY28E–FY30E: the published run of ${escHtml(rxDate(CDSL_V.run.as_of))}${CDSL_V.sc ? ', replaced by the open scenario' : ''}. Hover any number for its source.`))
+    cdslVAicSumTable() + cdslWFoot(`${cdslWTag('Actual')} FY23–FY27: bills CDSL disclosed (FY27 AIC = H1 × 2). n/d: not disclosed (CDSL gave no folios for the FY23 bill; no FY22 NSDL accounts for the share). ${cdslWTag('Estimate', 'info')} FY28E–FY30E: the published run of ${escHtml(rxDate(CDSL_V.run.as_of))}${CDSL_V.sc ? ', replaced by the open scenario' : ''}. AIC YoY: each bill ÷ the bill before − 1. Hover any number for its source.`))
     + cdslVAicCrossCheck();
 }
 // Drivers: the inputs, the quarterly chain, and a sensitivity grid on the published inputs
