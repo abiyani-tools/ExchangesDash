@@ -441,6 +441,45 @@ process.stdout.write(JSON.stringify(o));
         self.assertIn("Saved: everyone now opens with these settings", out["hSaved"])
         self.assertEqual(out["bad"], [None, None, None, None])
 
+    def test_aic_yoy_row(self):
+        # AB, 18 Dec 2026: a YoY row under "= AIC for the bill year": each bill ÷ the bill before − 1
+        out = node("""
+await T.cdslVLoad();
+const o = { ok: T.S.ok, aic: {} };
+['FY22', 'FY23', 'FY24', 'FY25', 'FY26', 'FY27', 'FY28', 'FY29', 'FY30'].forEach(f => { o.aic[f] = T.cdslVM1(['FY28', 'FY29', 'FY30'].includes(f) ? 's' : 'b', f).aic ?? cdslVAicHist(f).aic; });   // the bills the table shows
+o.html = T.cdslVBuildAic();
+process.stdout.write(JSON.stringify(o));
+""")
+        self.assertTrue(out["ok"])
+        import re
+        rows = re.findall(r'<tr class="([^"]*)"><td class="td stick">([^<]*)</td>(.*?)</tr>', out["html"])
+        labels = [r[1] for r in rows]
+        i = labels.index("YoY")
+        self.assertEqual(labels[i - 1], "= AIC for the bill year, ₹ Cr")
+        self.assertEqual(labels[i + 1], "AIC booked in the P&L, ₹ Cr")
+        self.assertIn("yoy", rows[i][0].split())
+        cells = re.findall(r'<span class="cdsl-n" tabindex="0" title="([^"]*)">([^<]*)</span>', rows[i][2])
+        # FY23–FY27 and FY28E–FY30E; the YoY (FY27) and CAGR columns are plain "—" (no growth of a growth)
+        self.assertEqual(len(cells), 8)
+        self.assertEqual(rows[i][2].count('<td class="td num mut">—</td>'), 2)
+        years = ["FY23", "FY24", "FY25", "FY26", "FY27", "FY28", "FY29", "FY30"]
+        sgn = lambda v: ("+" if v > 0 else "−" if v < 0 else "") + f"{abs(v) * 100:.1f}%"
+        a = out["aic"]
+        for (title, text), fy in zip(cells, years):
+            prev = "FY" + str(int(fy[2:]) - 1)
+            if a.get(fy) and a.get(prev):
+                self.assertEqual(text, sgn(a[fy] / a[prev] - 1), fy)
+                self.assertIn(f"AIC YoY {fy}:", title)
+            else:
+                self.assertEqual(text, "—", fy)   # never "n/d": the row is derived
+        self.assertNotIn("n/d", rows[i][2])
+        # FY22 and FY23 have no billed folios: their figures are AIC booked, and the cells that use them say so
+        self.assertIn("FY22 and FY23: AIC booked in the P&L", cells[0][0])
+        self.assertIn("(FY23: AIC booked in the P&L", cells[1][0])
+        for title, _ in cells[2:]:
+            self.assertNotIn("AIC booked", title)                       # FY25 onward, estimates included: bills
+        self.assertIn("AIC YoY: each bill ÷ the bill before − 1.", out["html"])
+
     def test_dcf_tab(self):
         # DCF tab (AB, 11 Dec 2026): Bear / Base / Bull growth for years 1-5 and 6-10, shared terminal growth and cost of capital, implied P/Es
         out = node("""
