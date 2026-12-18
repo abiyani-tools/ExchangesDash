@@ -2120,19 +2120,54 @@ function cdslSsTargets(latest, px) {
   }).join('');
   return `<div class="cdsl-scroll pad"><table class="cdsl-wt"><thead><tr><th class="th l">Broker</th><th class="th l">Date</th><th class="th l">Rating</th><th class="th">Target</th><th class="th">Previous</th><th class="th">Price used</th><th class="th">Upside then</th><th class="th">Upside today</th><th class="th l">Basis</th></tr></thead><tbody>${body}</tbody></table></div>`;
 }
-// FY27-29 estimates, ₹ Cr (EPS ₹): each current broker, then ours and the street mean
+// FY27-29 estimates, ₹ Cr (EPS ₹): each current broker, then the street mean and ours, each with a YoY row; and each
+// line's FY26–29 CAGR (AB, 18 Dec 2026). FY26 is our reported actual, the common base for every row.
+const CDSL_SS_FY0 = 'FY26';
+// FY26 net revenue: r29 has no Q1 FY26 split, so total income (r30) less CDSL's filed consolidated other income (the
+// treasury line, Annual Report FY26). ₹1,238 − 93.6 = 1,144.4 Cr, the brokers' FY26A 11,449 mn.
+function cdslSsRevFY0() {
+  const t = cdslSsOursCell(30, CDSL_SS_FY0).v, ar = CDSL_V.ev && CDSL_V.ev.costs_ar_evidence;
+  const L = ar && Array.isArray(ar.lines) ? ar.lines.find(l => l.line === 'other_income') : null, oi = L && L.by_fy && L.by_fy[CDSL_SS_FY0];
+  if (!cdslWOk(t) || !oi || !cdslWOk(oi.value)) return null;
+  const ref = oi.parts && oi.parts[0] && oi.parts[0].source_ref;
+  return { v: t - oi.value, src: `total income (r30) ${cdslWCr(t, 1)} − filed other income ${cdslWCr(oi.value, 1)}${ref ? ` (${ref})` : ''}` };
+}
+function cdslSsCagr(a, b, n) { return cdslWOk(a) && cdslWOk(b) && a > 0 && b > 0 ? Math.pow(a / b, 1 / n) - 1 : null; }
 function cdslSsEstimates(latest) {
   const fields = [['revenue', 'Revenue, ₹ Cr', true], ['pat', 'PAT, ₹ Cr', true], ['eps', 'EPS, ₹', false]];
-  const head = `<tr><th class="th l stick">Broker</th>${fields.map(([, l]) => CDSL_SS_FY.map(fy => `<th class="th">${l.split(',')[0]} ${fy}E</th>`).join('')).join('')}</tr>`;
+  const FY0 = CDSL_SS_FY0, last = CDSL_SS_FY[CDSL_SS_FY.length - 1], n = +last.slice(2) - +FY0.slice(2);
+  const prev = fy => CDSL_SS_FY[CDSL_SS_FY.indexOf(fy) - 1] || FY0;
+  const fmtV = (v, mn) => cdslWCr(v, mn ? 0 : 1);
+  const rev0 = cdslSsRevFY0();
+  const base = k => k === 'revenue' ? (rev0 ? rev0.v : null) : cdslSsOurs(FY0)[k];   // FY26 actual
+  const baseSrc = (k, mn) => `${FY0} actual ${fmtV(base(k), mn)} (${k === 'revenue' && rev0 ? rev0.src : 'CDSL filed results'})`;
+  const ourV = (k, fy) => fy === FY0 ? base(k) : cdslSsOurs(fy)[k];
+  const bv = (r, k, fy, mn) => r[k] && r[k][fy] && cdslWOk(r[k][fy].v) ? r[k][fy].v / (mn ? 10 : 1) : null;   // broker value, ₹ Cr / ₹
+  const gCell = (v, src) => `<td class="td num ${v === null ? 'mut' : v > 0 ? 'up' : 'dn'}">${v === null ? '—' : cdslWNum(cdslWSgn(v), src)}</td>`;
+  const cagrCell = (v29, k, mn, who) => { const g = cdslSsCagr(v29, base(k), n); return gCell(g, g === null ? '' : `${who} ${last}E ${fmtV(v29, mn)} ÷ ${baseSrc(k, mn)}, ^(1/${n}) − 1`); };
+  const head = `<tr><th class="th l stick">Broker</th>${fields.map(([, l]) => { const w = l.split(',')[0]; return CDSL_SS_FY.map(fy => `<th class="th">${w} ${fy}E</th>`).join('') + `<th class="th">${w} CAGR<br>${FY0}–${last.slice(2)}E</th>`; }).join('')}</tr>`;
   const cell = (r, k, fy, mn) => { const c = r[k] && r[k][fy]; return c ? cdslWNum(mn ? cdslWCr(c.v / 10, 0) : cdslWCr(c.v, 1), cdslSsSrc(r, c.loc) + (mn ? ` As printed: INR ${cdslWCr(c.v, 0)} mn.` : '')) : '—'; };
-  const rows = latest.map(r => `<tr><td class="td l stick">${escHtml(r.broker)}</td>${fields.map(([k, , mn]) => CDSL_SS_FY.map(fy => `<td class="td num">${cell(r, k, fy, mn)}</td>`).join('')).join('')}</tr>`).join('');
-  const mean = (k, fy, mn) => { const v = latest.map(r => r[k] && r[k][fy] ? r[k][fy].v / (mn ? 10 : 1) : null).filter(cdslWOk); return v.length ? { v: v.reduce((a, b) => a + b, 0) / v.length, n: v.length } : null; };
-  const street = `<tr class="strong"><td class="td l stick">Street mean</td>${fields.map(([k, , mn]) => CDSL_SS_FY.map(fy => { const m = mean(k, fy, mn); return `<td class="td num">${m ? cdslWNum(cdslWCr(m.v, mn ? 0 : 1), `mean of ${m.n} brokers' latest reports`) : '—'}</td>`; }).join('')).join('')}</tr>`;
+  const rows = latest.map(r => `<tr><td class="td l stick">${escHtml(r.broker)}</td>${fields.map(([k, , mn]) => CDSL_SS_FY.map(fy => `<td class="td num">${cell(r, k, fy, mn)}</td>`).join('')
+    + cagrCell(bv(r, k, last, mn), k, mn, r.broker)).join('')}</tr>`).join('');
+  const mean = (k, fy, mn, among = latest) => { const v = among.map(r => bv(r, k, fy, mn)).filter(cdslWOk); return v.length ? { v: v.reduce((a, b) => a + b, 0) / v.length, n: v.length } : null; };
+  const street = `<tr class="strong"><td class="td l stick">Street mean</td>${fields.map(([k, , mn]) => CDSL_SS_FY.map(fy => { const m = mean(k, fy, mn); return `<td class="td num">${m ? cdslWNum(fmtV(m.v, mn), `mean of ${m.n} brokers' latest reports`) : '—'}</td>`; }).join('')
+    + (m => cagrCell(m && m.v, k, mn, `Street mean (${m ? m.n : 0} brokers)`))(mean(k, last, mn))).join('')}</tr>`;
+  // street YoY on a like-for-like set: the brokers with both years (the first year grows from our FY26 actual)
+  const streetYoy = (k, fy, mn) => {
+    const p = prev(fy);
+    if (p === FY0) { const m = mean(k, fy, mn), b = base(k); return m && cdslWOk(b) && b > 0 ? { v: m.v / b - 1, src: `street mean ${fy}E ${fmtV(m.v, mn)} ÷ ${baseSrc(k, mn)} − 1` } : null; }
+    const both = latest.filter(r => cdslWOk(bv(r, k, fy, mn)) && cdslWOk(bv(r, k, p, mn)));
+    const c = mean(k, fy, mn, both), q = mean(k, p, mn, both);
+    return c && q && q.v > 0 ? { v: c.v / q.v - 1, src: `mean ${fy}E ${fmtV(c.v, mn)} ÷ mean ${p}E ${fmtV(q.v, mn)} − 1, on the ${both.length} brokers with both years (${both.map(r => r.broker).join(', ')})` } : null;
+  };
+  const yoyRow = get => `<tr class="memo yoy"><td class="td l stick">YoY growth</td>${fields.map(([k, , mn]) => CDSL_SS_FY.map(fy => { const g = get(k, fy, mn); return gCell(g ? g.v : null, g ? g.src : ''); }).join('') + '<td class="td num"></td>').join('')}</tr>`;
   const src = (k, fy) => k === 'revenue'
     ? `${fy}: operating revenue (r31) ${cdslWCr(cdslSsOursCell(31, fy).v, 1)} + other income ex-investment (r29) ${cdslWCr(cdslSsOursCell(29, fy).v, 1)}, the brokers' net revenue. ${cdslSsOursCell(31, fy).src}`
     : cdslSsOursCell(k === 'pat' ? 47 : 50, fy).src;
-  const ours = `<tr class="strong tot"><td class="td l stick">${cdslSsOursLabel()}</td>${fields.map(([k, , mn]) => CDSL_SS_FY.map(fy => { const v = cdslSsOurs(fy)[k]; return `<td class="td num">${cdslWOk(v) ? cdslWNum(cdslWCr(v, mn ? 0 : 1), src(k, fy)) : '—'}</td>`; }).join('')).join('')}</tr>`;
-  return `<div class="cdsl-scroll pad"><table class="cdsl-wt"><thead>${head}</thead><tbody>${rows}${street}${ours}</tbody></table></div>`;
+  const ours = `<tr class="strong tot"><td class="td l stick">${cdslSsOursLabel()}</td>${fields.map(([k, , mn]) => CDSL_SS_FY.map(fy => { const v = cdslSsOurs(fy)[k]; return `<td class="td num">${cdslWOk(v) ? cdslWNum(fmtV(v, mn), src(k, fy)) : '—'}</td>`; }).join('')
+    + cagrCell(cdslSsOurs(last)[k], k, mn, 'Ours')).join('')}</tr>`;
+  const oursYoy = (k, fy, mn) => { const p = prev(fy), a = ourV(k, fy), b = ourV(k, p); return cdslWOk(a) && cdslWOk(b) && b > 0 ? { v: a / b - 1, src: `ours ${fy}E ${fmtV(a, mn)} ÷ ${p}${p === FY0 ? ' actual' : 'E'} ${fmtV(b, mn)} − 1` } : null; };
+  return `<div class="cdsl-scroll pad"><table class="cdsl-wt"><thead>${head}</thead><tbody>${rows}${street}${yoyRow(streetYoy)}${ours}${yoyRow(oursYoy)}</tbody></table></div>`;
 }
 function cdslSsLines(R) {
   const seg = R.filter(r => r.segments && r.segments.aic);
@@ -2175,7 +2210,7 @@ function cdslVBuildSs() {
   const t = cdslWSection('Ratings and targets', px ? `upside today at ${cdslSsInr(px.close, 2)} (${cdslWDLong(px.date)})` : 'upside today: no price loaded', cdslSsTargets(latest, px)
     + cdslWFoot('Each broker\'s latest report with a target; earlier reports and those without a target (sector monitors) are in Reports below.'));
   const e = cdslWSection('Estimates against ours', 'FY27-29E · each broker\'s latest report', cdslSsEstimates(latest)
-    + cdslWFoot(`Ours is exactly what the Consolidated P&L shows: the published run of ${escHtml(rxDate(CDSL_V.run.as_of))}, or your Inputs when you have changed any.${CDSL_V.sc ? cdslWScenarioNote() : ''} Our revenue is operating revenue plus other income excluding treasury income, the brokers' "net revenue".`));
+    + cdslWFoot(`Ours is exactly what the Consolidated P&L shows: the published run of ${escHtml(rxDate(CDSL_V.run.as_of))}, or your Inputs when you have changed any.${CDSL_V.sc ? cdslWScenarioNote() : ''} Our revenue is operating revenue plus other income excluding treasury income, the brokers' "net revenue". YoY growth and the ${CDSL_SS_FY0}–${CDSL_SS_FY[CDSL_SS_FY.length - 1].slice(2)}E CAGR start from our ${CDSL_SS_FY0} actual; the street's YoY compares the same brokers in both years.`));
   const cards = cdslWSection('Reports', `${R.length} on file`, '') + R.map(cdslSsCard).join('');
   return `<div class="rx cdsl-w">${intro}${kpis}${t}${e}${cdslSsLines(R)}${cards}</div>`;
 }
