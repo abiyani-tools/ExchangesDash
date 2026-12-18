@@ -1,5 +1,5 @@
 {
- "updated_at": "2026-12-17T18:01:43Z",
+ "updated_at": "2026-12-18T17:51:04Z",
  "unit": "INR crore",
  "notes": ["Reporting date = the trading day the book is for; each exchange publishes it the next trading day.", "NSE closing_cr = 'Net scripwise outstanding at the end of the day'; revised = NSE republished the date with late member submissions (the revised figures are used).", "BSE amount_financed_cr = sum of 'Amount Financed by Members' over all securities in BSE's file.", "combined total_cr = NSE closing_cr + BSE amount_financed_cr, only on dates both exchanges published.", "A value an exchange did not publish is null, never 0.", "detail_residual_lakh = sum of NSE's security rows − its published closing book; flag 'detail_sum' when it exceeds the rounding bound 0.005 lakh × (rows + 1).", "Security counts overlap between NSE and BSE (never add them), and include ETFs and funds, not only equities.", "Amount financed is the exchanges' disclosed MTF book, not any broker's loan book or interest income.", "flags are advisory: the day is still stored as published.", "A file listing under half an exchange's usual number of securities is a partial file: the day goes under unavailable, not into the series.", "BSE days before 2025-10-01 come from BSE's margin trading archive (bse.file = 'archive'), later days from its margin trading CSV (bse.file = 'csv'), which serves nothing earlier; the archive serves nothing later. On 2025-10-01, the one day both serve, the archive lists 3 more securities and Rs 31.7 Cr (1 %) more, and it already shows the drop from 2025-09-30 (Rs 4,588 to 3,126 Cr).", "flag 'total_mismatch' = BSE's published totals row differs from the sum of its security rows beyond rounding; flag 'spike' = a one-day move of 25 % or more that reverts the next day (left out of combined).", "flag 'arithmetic' = opening + fresh − liquidated misses the closing book: NSE by more than 1 lakh, BSE by more than 0.5 % of it (BSE's archive is off by up to 0.4 % on ordinary days); flag 'amount_vs_closing' = BSE's amount financed and its closing book differ by more than 1 %.", "A file an exchange served for more than one date goes under unavailable for each of them (BSE's files carry no date, so which date it belongs to cannot be told); they are asked for again.", "NSE's book steps up 7 % on 2025-10-01 (Rs 99,446 to 1,06,409 Cr; fresh exposure Rs 10,389 Cr against about Rs 6,000 Cr on ordinary days): from that day brokers report MTF to the exchanges on revised rules, which moved several of them to gross reporting (ICRA, 'Securities Broking', 24 Jun 2026, p.6: 'revised MTF reporting led to the shifting of several brokers to gross reporting, resulting in some optical growth').", "A BSE day re-read from a file listing fewer securities than the stored one keeps the stored copy: BSE serves smaller files for older days (its 23 and 24 Sep 2026 files listed 1,860 and 1,868 securities when published, 1,857 and 1,865 when asked again on 4 Nov). A parser upgrade still replaces the stored day."],
  "sources": {
@@ -8,9 +8,9 @@
   "bse_archive": "https://api.bseindia.com/BseIndiaAPI/api/DownloadMarginArch_ng/w?date=DD%2FMM%2FYYYY&flag=1"
  },
  "latest": {
-  "nse": "2026-12-16",
-  "bse": "2026-12-15",
-  "combined": "2026-12-15"
+  "nse": "2026-12-17",
+  "bse": "2026-12-16",
+  "combined": "2026-12-16"
  },
  "nse": [
   {"date": "2021-11-23", "opening_cr": 22098.019, "fresh_cr": 1005.6274, "liquidated_cr": 1174.6343, "closing_cr": 21929.0122, "securities": 1336, "detail_sum_cr": 21929.0122, "detail_residual_lakh": 0.0, "revised": false, "revised_as_of": null, "flags": [], "file": "mrg_trading_231121.zip", "sha256": "7a2d3d062d3928466668607ab3bf6a150cfa9dc549c62716a074d1b173bea992", "fetched_at": "2026-11-05T04:45:31Z"},
@@ -1249,7 +1249,8 @@
   {"date": "2026-12-11", "opening_cr": 152119.4989, "fresh_cr": 4214.1984, "liquidated_cr": 4204.3269, "closing_cr": 152129.3704, "securities": 2263, "detail_sum_cr": 152129.3691, "detail_residual_lakh": -0.13, "revised": false, "revised_as_of": null, "flags": [], "file": "mrg_trading_111226.zip", "sha256": "d1e5bd0172b58f8a6523cfba1b7e9b380f882e79a8b2ec6deb462041483e4360", "fetched_at": "2026-12-15T10:17:40Z"},
   {"date": "2026-12-14", "opening_cr": 152129.2899, "fresh_cr": 4728.2492, "liquidated_cr": 4001.2192, "closing_cr": 152856.3199, "securities": 2262, "detail_sum_cr": 152856.3216, "detail_residual_lakh": 0.17, "revised": false, "revised_as_of": null, "flags": [], "file": "mrg_trading_141226.zip", "sha256": "c448293327db5e1272a60483bb60d2ce34715043d574f4d0eda3233ae535877e", "fetched_at": "2026-12-15T19:45:29Z"},
   {"date": "2026-12-15", "opening_cr": 152856.3061, "fresh_cr": 4500.7511, "liquidated_cr": 4107.364, "closing_cr": 153249.6932, "securities": 2265, "detail_sum_cr": 153249.6946, "detail_residual_lakh": 0.14, "revised": false, "revised_as_of": null, "flags": [], "file": "mrg_trading_151226.zip", "sha256": "3fbd08d3b850f5dbd360b22af4d4421a7a5989d02e35217e72336a013e7ab1ee", "fetched_at": "2026-12-16T21:21:36Z"},
-  {"date": "2026-12-16", "opening_cr": 153243.3, "fresh_cr": 4331.5713, "liquidated_cr": 3871.184, "closing_cr": 153703.6872, "securities": 2262, "detail_sum_cr": 153703.6871, "detail_residual_lakh": -0.01, "revised": false, "revised_as_of": null, "flags": [], "file": "mrg_trading_161226.zip", "sha256": "6e5d1c09ec5a23c011dd7049237b574bf7289ca8fa13d795982b43fd21576d94", "fetched_at": "2026-12-17T18:01:43Z"}
+  {"date": "2026-12-16", "opening_cr": 153243.3, "fresh_cr": 4331.5713, "liquidated_cr": 3871.184, "closing_cr": 153703.6872, "securities": 2262, "detail_sum_cr": 153703.6871, "detail_residual_lakh": -0.01, "revised": false, "revised_as_of": null, "flags": [], "file": "mrg_trading_161226.zip", "sha256": "6e5d1c09ec5a23c011dd7049237b574bf7289ca8fa13d795982b43fd21576d94", "fetched_at": "2026-12-17T18:01:43Z"},
+  {"date": "2026-12-17", "opening_cr": 153680.9498, "fresh_cr": 3902.0303, "liquidated_cr": 4470.297, "closing_cr": 153112.6831, "securities": 2262, "detail_sum_cr": 153112.684, "detail_residual_lakh": 0.09, "revised": false, "revised_as_of": null, "flags": [], "file": "mrg_trading_171226.zip", "sha256": "8cb82b51d26ee91690fce5e8d725550bbfd0414ab5fa2bc3c281b753c17cd9f6", "fetched_at": "2026-12-18T17:51:04Z"}
  ],
  "bse": [
   {"date": "2021-04-01", "amount_financed_cr": 308.1421, "securities": 997, "opening_cr": 312.6198, "fresh_cr": 15.3483, "liquidated_cr": 19.7113, "closing_cr": 308.1785, "published_total_cr": 308.1421, "flags": [], "file": "archive", "parser": 2, "sha256": "37f9009e5d884c1e0cda4268dfbce286f26f2d63314fba17f35531bb86e32f1b", "fetched_at": "2026-11-05T12:32:01Z"},
@@ -2664,7 +2665,8 @@
   {"date": "2026-12-10", "amount_financed_cr": 9489.4849, "securities": 1966, "opening_cr": null, "fresh_cr": null, "liquidated_cr": null, "closing_cr": null, "published_total_cr": null, "flags": [], "file": "csv", "parser": 2, "sha256": "f6d34b9f74bafb44371348bc0fae995be6f62cae3510e46489a18e3103a24768", "fetched_at": "2026-12-17T06:20:31Z"},
   {"date": "2026-12-11", "amount_financed_cr": 9467.5179, "securities": 1964, "opening_cr": null, "fresh_cr": null, "liquidated_cr": null, "closing_cr": null, "published_total_cr": null, "flags": [], "file": "csv", "parser": 2, "sha256": "77d36e107cb167160f92dbaaa3d634f7f00489b26458e319843b7c9c9b30bf18", "fetched_at": "2026-12-17T06:20:31Z"},
   {"date": "2026-12-14", "amount_financed_cr": 9389.9871, "securities": 1959, "opening_cr": null, "fresh_cr": null, "liquidated_cr": null, "closing_cr": null, "published_total_cr": null, "flags": [], "file": "csv", "parser": 2, "sha256": "48ff3376ef315bddd80c102530b167dc9df0ecd171ed9d14b561d5d282e33340", "fetched_at": "2026-12-17T06:20:31Z"},
-  {"date": "2026-12-15", "amount_financed_cr": 9814.4082, "securities": 1964, "opening_cr": null, "fresh_cr": null, "liquidated_cr": null, "closing_cr": null, "published_total_cr": null, "flags": [], "file": "csv", "parser": 2, "sha256": "8b07498b830fc2a72545dae66833c36e1a01595cc267b2d54320760135386db3", "fetched_at": "2026-12-17T18:01:43Z"}
+  {"date": "2026-12-15", "amount_financed_cr": 9814.4082, "securities": 1964, "opening_cr": null, "fresh_cr": null, "liquidated_cr": null, "closing_cr": null, "published_total_cr": null, "flags": [], "file": "csv", "parser": 2, "sha256": "8b07498b830fc2a72545dae66833c36e1a01595cc267b2d54320760135386db3", "fetched_at": "2026-12-17T18:01:43Z"},
+  {"date": "2026-12-16", "amount_financed_cr": 9966.1802, "securities": 1963, "opening_cr": null, "fresh_cr": null, "liquidated_cr": null, "closing_cr": null, "published_total_cr": null, "flags": [], "file": "csv", "parser": 2, "sha256": "0b4dd7f6503c7fe63c315a2e3bb0f77d4a09a7601529dfd626ad879913f0f03e", "fetched_at": "2026-12-18T17:51:04Z"}
  ],
  "combined": [
   {"date": "2021-11-23", "nse_cr": 21929.0122, "bse_cr": 531.3546, "total_cr": 22460.3668},
@@ -3899,7 +3901,8 @@
   {"date": "2026-12-10", "nse_cr": 152119.5756, "bse_cr": 9489.4849, "total_cr": 161609.0605},
   {"date": "2026-12-11", "nse_cr": 152129.3704, "bse_cr": 9467.5179, "total_cr": 161596.8883},
   {"date": "2026-12-14", "nse_cr": 152856.3199, "bse_cr": 9389.9871, "total_cr": 162246.307},
-  {"date": "2026-12-15", "nse_cr": 153249.6932, "bse_cr": 9814.4082, "total_cr": 163064.1014}
+  {"date": "2026-12-15", "nse_cr": 153249.6932, "bse_cr": 9814.4082, "total_cr": 163064.1014},
+  {"date": "2026-12-16", "nse_cr": 153703.6872, "bse_cr": 9966.1802, "total_cr": 163669.8674}
  ],
  "unavailable": {
   "nse": {
