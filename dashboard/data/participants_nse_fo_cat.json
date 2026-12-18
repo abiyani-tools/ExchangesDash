@@ -1,5 +1,5 @@
 {
- "updated_at": "2026-12-18T12:33:11Z",
+ "updated_at": "2026-12-18T17:50:11Z",
  "source": {
   "key": "nse_fo_cat",
   "name": "NSE F&O - Category-Wise Turnover",
@@ -806,6 +806,11 @@
   {"date": "2026-12-17", "tables": {"Client Category Wise Turnover": {"fields": ["Buy Value in Rs.Crores", "Sell Value in Rs.Crores"], "rows": {"AIF": [300.86, 208.95], "FPI": [20744.72, 21316.71], "Insurance Companies": [0.0, 1.55], "Mutual Funds": [6092.59, 6195.49], "OTHERS": [53918.08, 53353.73], "PMS": [33.38, 34.13], "RETAIL": [37601.22, 37580.27]}}}, "fetched_at": "2026-12-18T12:33:11Z", "parser": 1, "sha256": "da345cdfe9f5075ebec3f7ed79e382478600a3778fef214450ab54713d63934d"}
  ],
  "unavailable": {
-  "2026-01-23": "unreadable file: XLRDError: Excel xlsx file; not supported"
+  "2026-01-23": "unreadable file: XLRDError: Excel xlsx file; not supported",
+  "2026-12-14": "unreadable file: XLRDError: Unsupported format, or corrupt file: Expected BOF record; found b'\\n<!DOCTY'",
+  "2026-12-15": "unreadable file: XLRDError: Unsupported format, or corrupt file: Expected BOF record; found b'\\n<!DOCTY'",
+  "2026-12-16": "unreadable file: XLRDError: Unsupported format, or corrupt file: Expected BOF record; found b'\\n<!DOCTY'",
+  "2026-12-17": "unreadable file: XLRDError: Unsupported format, or corrupt file: Expected BOF record; found b'\\n<!DOCTY'",
+  "2026-12-18": "unreadable file: XLRDError: Unsupported format, or corrupt file: Expected BOF record; found b'\\n<!DOCTY'"
  }
 }
