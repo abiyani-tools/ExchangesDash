@@ -318,12 +318,12 @@
     }
   ],
   "india_vix": {
-    "last": 13.78,
-    "previous_close": 14.16,
+    "last": 13.79,
+    "previous_close": 14.17,
     "change": -0.38,
-    "pct_change": -2.71,
-    "as_of": "2026-12-18T05:45:48Z",
-    "source": "nse",
-    "trade_date": "2026-12-18"
+    "pct_change": -2.7,
+    "as_of": "2026-12-18T05:50:53Z",
+    "source": "yfinance",
+    "trade_date": null
   }
 }
