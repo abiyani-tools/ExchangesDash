@@ -1,5 +1,5 @@
 {
- "updated_at": "2026-12-18T17:51:02Z",
+ "updated_at": "2026-12-18T19:56:26Z",
  "source": {
   "key": "nse_fo_cat",
   "name": "NSE F&O - Category-Wise Turnover",
@@ -806,6 +806,9 @@
  ],
  "unavailable": {
   "2026-01-23": "unreadable file: XLRDError: Excel xlsx file; not supported",
+  "2026-12-14": "unreadable file: XLRDError: Unsupported format, or corrupt file: Expected BOF record; found b'\\n<!DOCTY'",
+  "2026-12-15": "unreadable file: XLRDError: Unsupported format, or corrupt file: Expected BOF record; found b'\\n<!DOCTY'",
+  "2026-12-16": "unreadable file: XLRDError: Unsupported format, or corrupt file: Expected BOF record; found b'\\n<!DOCTY'",
   "2026-12-17": "unreadable file: XLRDError: Unsupported format, or corrupt file: Expected BOF record; found b'\\n<!DOCTY'",
   "2026-12-18": "unreadable file: XLRDError: Unsupported format, or corrupt file: Expected BOF record; found b'\\n<!DOCTY'"
  }
