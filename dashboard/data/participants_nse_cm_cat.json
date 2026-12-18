@@ -1,5 +1,5 @@
 {
- "updated_at": "2026-12-18T05:44:03Z",
+ "updated_at": "2026-12-18T17:51:02Z",
  "source": {
   "key": "nse_cm_cat",
   "name": "NSE CM - Category-wise Turnover",
@@ -805,6 +805,13 @@
   {"date": "2026-12-15", "tables": {"Category-wise turnover": {"fields": ["Buy Value in Rs.Crores", "Sell Value in Rs.Crores"], "rows": {"Bank": [507.51, 247.35], "Insurance Companies": [1623.22, 2313.17], "Mutual Funds": [7646.55, 9541.25], "AIF": [477.4, 707.08], "PMS": [797.06, 880.31], "RETAIL": [38938.8, 38620.01], "OTHERS": [60231.7, 57913.07]}}, "FPI Data as reported by NSDL": {"fields": ["Buy Value in Rs.Crores", "Sell Value in Rs.Crores"], "rows": {"FPI": [18249.31, 16003.11]}}}, "fetched_at": "2026-12-17T06:20:21Z", "parser": 1, "sha256": "8b57cc4644be9e59a12ed8cebf1ca30e193da78646802f9a815348e2cc49bbad"},
   {"date": "2026-12-16", "tables": {"Category-wise turnover": {"fields": ["Buy Value in Rs.Crores", "Sell Value in Rs.Crores"], "rows": {"Bank": [323.98, 460.31], "Insurance Companies": [2559.11, 2477.01], "Mutual Funds": [10372.4, 11275.19], "AIF": [995.54, 644.56], "PMS": [682.53, 688.82], "RETAIL": [38411.41, 39576.79], "OTHERS": [54255.92, 52478.21]}}, "FPI Data as reported by NSDL": {"fields": ["Buy Value in Rs.Crores", "Sell Value in Rs.Crores"], "rows": {"FPI": [16061.91, 13402.52]}}}, "fetched_at": "2026-12-18T05:44:03Z", "parser": 1, "sha256": "47db9e16baa76609f2d8050c0ff3ef06b106067fa7b326fe07031d694b977bef"}
  ],
+ "unavailable": {
+  "2026-12-14": "unreadable file: XLRDError: Unsupported format, or corrupt file: Expected BOF record; found b'\\n<!DOCTY'",
+  "2026-12-15": "unreadable file: XLRDError: Unsupported format, or corrupt file: Expected BOF record; found b'\\n<!DOCTY'",
+  "2026-12-16": "unreadable file: XLRDError: Unsupported format, or corrupt file: Expected BOF record; found b'\\n<!DOCTY'",
+  "2026-12-17": "unreadable file: XLRDError: Unsupported format, or corrupt file: Expected BOF record; found b'\\n<!DOCTY'",
+  "2026-12-18": "unreadable file: XLRDError: Unsupported format, or corrupt file: Expected BOF record; found b'\\n<!DOCTY'"
+ },
  "monthly": {
   "title": "Historical Categorywise Turnover - Domestic Institutional Investors (DII)",
   "columns": ["Bank · Buy Traded Value (Rs. Crores)", "Bank · Sell Traded Value (Rs. Crores)", "Domestic Financial Institutions (Other than Banks & Insurance) · Buy Traded Value (Rs. Crores)", "Domestic Financial Institutions (Other than Banks & Insurance) · Sell Traded Value (Rs. Crores)", "Insurance · Buy Traded Value (Rs. Crores)", "Insurance · Sell Traded Value (Rs. Crores)", "Mutual Fund · Buy Traded Value (Rs. Crores)", "Mutual Fund · Sell Traded Value (Rs. Crores)", "New Pension System (NPS) · Buy Traded Value (Rs. Crores)", "New Pension System (NPS) · Sell Traded Value (Rs. Crores)", "Total - DII · Buy Traded Value (Rs. Crores)", "Total - DII · Sell Traded Value (Rs. Crores)", "Net = Buy - Sell · DII - Net (Rs. Crores"],

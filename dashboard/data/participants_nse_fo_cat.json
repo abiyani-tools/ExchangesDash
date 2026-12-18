@@ -1,5 +1,5 @@
 {
- "updated_at": "2026-12-17T06:20:21Z",
+ "updated_at": "2026-12-18T17:51:02Z",
  "source": {
   "key": "nse_fo_cat",
   "name": "NSE F&O - Category-Wise Turnover",
@@ -805,6 +805,8 @@
   {"date": "2026-12-16", "tables": {"Client Category Wise Turnover": {"fields": ["Buy Value in Rs.Crores", "Sell Value in Rs.Crores"], "rows": {"AIF": [227.81, 333.58], "FPI": [19360.42, 23259.93], "Mutual Funds": [5495.58, 5104.77], "OTHERS": [52077.1, 53364.35], "PMS": [48.03, 36.05], "RETAIL": [43673.84, 38784.11]}}}, "fetched_at": "2026-12-17T06:20:21Z", "parser": 1, "sha256": "4a7e0eec3cca1f18fb390c7873f3177054e06a8a2c094a7613f89edd978b11e5"}
  ],
  "unavailable": {
-  "2026-01-23": "unreadable file: XLRDError: Excel xlsx file; not supported"
+  "2026-01-23": "unreadable file: XLRDError: Excel xlsx file; not supported",
+  "2026-12-17": "unreadable file: XLRDError: Unsupported format, or corrupt file: Expected BOF record; found b'\\n<!DOCTY'",
+  "2026-12-18": "unreadable file: XLRDError: Unsupported format, or corrupt file: Expected BOF record; found b'\\n<!DOCTY'"
  }
 }
