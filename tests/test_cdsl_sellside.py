@@ -14,26 +14,31 @@ HARNESS = r"""
 const fs = require('fs'), g = globalThis, DASH = %s;
 g.registerBrokerView = () => {}; g.brokerSection = () => null; g.escHtml = x => String(x);
 g.fmtNum = (v, d = 1) => Number(v).toLocaleString('en-IN', { minimumFractionDigits: d, maximumFractionDigits: d });
-g.rxKpi = (l, v, s) => `<kpi>${l}|${v}|${s}</kpi>`; g.rxKpis = a => a.join(''); g.RX = new Proxy({}, { get: () => '#000' });
+g.rxDate = x => x; g.rxKpi = (l, v, s) => `<kpi>${l}|${v}|${s}</kpi>`; g.rxKpis = a => a.join(''); g.RX = new Proxy({}, { get: () => '#000' });
 const src = ['35-cdsl-model.js', '35-cdsl.js'].map(f => fs.readFileSync(DASH + '/js/' + f, 'utf8')).join('\n');
 (0, eval)(src + '\n;globalThis.T = { cdslVBuildSs, set: v => { CDSL_V = v; } };');
 const base = {}, put = (r, fy, v) => { (base[r] = base[r] || {})[fy] = { value: v }; };
 const ours = %s;
 Object.entries(ours).forEach(([r, v]) => ['FY27', 'FY28', 'FY29'].forEach((f, i) => put(+r, f, v[i])));
 const ss = JSON.parse(fs.readFileSync(DASH + '/data/cdsl_sellside.json', 'utf8'));
-const o = {};
-T.set({ base, ss, val: { daily: [{ date: '2026-12-16', close: 1400 }] } }); o.h = T.cdslVBuildSs();
-T.set({ base, ss, val: null }); o.nopx = T.cdslVBuildSs();
-T.set({ base, ss: null }); o.none = T.cdslVBuildSs();
+const o = {}, run = { as_of: '2026-12-04' };
+T.set({ base, ss, run, val: { daily: [{ date: '2026-12-16', close: 1400 }] } }); o.h = T.cdslVBuildSs();
+T.set({ base, ss, run, val: null }); o.nopx = T.cdslVBuildSs();
+T.set({ base, ss: null, run }); o.none = T.cdslVBuildSs();
+// an open scenario (Inputs changed): the scenario rows replace the estimates, as on the Consolidated P&L
+const rows = {}; Object.entries(%s).forEach(([r, v]) => { rows[r] = { FY27: v[0], FY28: v[1], FY29: v[2] }; });
+T.set({ base, ss, run, val: null, sc: { rows }, scen: { levers: { tax_rate: 0.25 }, switches: {} }, defLevers: { tax_rate: 0.252 } }); o.sc = T.cdslVBuildSs();
 process.stdout.write(JSON.stringify(o));
 """
 
+SCEN = {23: [520, 560, 640], 24: [280, 320, 360], 25: [250, 300, 370], 26: [210, 250, 290],
+        31: [1242.1, 1406.2, 1639.4], 29: [128.9, 134.8, 141.6], 47: [553.0, 595.4, 691.2], 50: [26.48, 28.47, 33.08]}
 OURS = {23: [515, 547.6, 605], 24: [273.7, 310.4, 352], 25: [274.9, 361.1, 492.4], 26: [209.3, 246.2, 284.9],
         31: [1272.9, 1465.3, 1734.3], 29: [129.2, 135, 142.3], 47: [560.4, 605.3, 701.6], 50: [26.8, 29.0, 33.6]}
 
 
 def run():
-    res = subprocess.run([NODE, "-"], input=HARNESS % (json.dumps(str(DASHBOARD)), json.dumps(OURS)), capture_output=True, text=True)
+    res = subprocess.run([NODE, "-"], input=HARNESS % (json.dumps(str(DASHBOARD)), json.dumps(OURS), json.dumps(SCEN)), capture_output=True, text=True)
     if res.returncode:
         raise RuntimeError(res.stderr)
     return json.loads(res.stdout)
@@ -90,6 +95,23 @@ class CdslSellSideTab(unittest.TestCase):
         self.assertIn(">1,402<", h)   # FY27 revenue = r31 + r29 = 1,272.9 + 129.2
         self.assertIn(">29.0<", h)    # FY28 EPS, r50
         self.assertIn("upside today: no price loaded", self.out["nopx"])
+        self.assertNotIn("your inputs", h)
+
+    def test_ours_follows_the_open_scenario(self):
+        # AB, 18 Dec 2026: the sell side shows ours exactly as the Consolidated P&L does, Inputs included
+        h = self.out["sc"]
+        self.assertIn("Ours (your inputs)", h)
+        self.assertNotIn("Ours (published run)", h)
+        est = h.split("Estimates against ours", 1)[1].split("</tbody>", 1)[0]
+        for v in (">553<", ">595<", ">691<", ">1,371<", ">1,541<", ">1,781<", ">26.5<", ">28.5<", ">33.1<"):
+            self.assertIn(v, est)
+        for v in (">560<", ">605<", ">702<"):   # the published PAT is gone
+            self.assertNotIn(v, est)
+        self.assertIn("Reset to base", h)
+        self.assertIn("<kpi>FY28E EPS, ours vs street|₹28.5 vs", h)
+        lines = h.split("Revenue lines against ours", 1)[1]
+        self.assertIn("Ours (your inputs)", lines)
+        self.assertIn(">250<", lines)   # IPO / CA FY27 from the scenario, not 275
 
     def test_one_card_per_report(self):
         self.assertEqual(self.out["h"].count("cdsl-ss-card"), len(self.d["reports"]))
