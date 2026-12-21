@@ -1,5 +1,5 @@
 {
- "updated_at": "2026-12-18T19:56:26Z",
+ "updated_at": "2026-12-21T06:01:21Z",
  "source": {
   "key": "nse_fo_cat",
   "name": "NSE F&O - Category-Wise Turnover",
@@ -802,14 +802,11 @@
   {"date": "2026-12-11", "tables": {"Client Category Wise Turnover": {"fields": ["Buy Value in Rs.Crores", "Sell Value in Rs.Crores"], "rows": {"AIF": [332.59, 201.2], "FPI": [23575.47, 25432.61], "Insurance Companies": [6.11, 0.02], "Mutual Funds": [5022.48, 5573.88], "OTHERS": [68909.87, 65986.81], "PMS": [21.08, 8.25], "RETAIL": [58024.78, 58689.62]}}}, "fetched_at": "2026-12-14T14:43:48Z", "parser": 1, "sha256": "2a8d42080cc9b1bd1d72d6dd891d126baf533a3cc6736a551f6223da276eb758"},
   {"date": "2026-12-14", "tables": {"Client Category Wise Turnover": {"fields": ["Buy Value in Rs.Crores", "Sell Value in Rs.Crores"], "rows": {"AIF": [224.58, 259.8], "FPI": [19915.54, 23193.18], "Mutual Funds": [4791.31, 3976.79], "OTHERS": [59847.94, 61015.76], "PMS": [26.23, 12.08], "RETAIL": [50921.35, 47269.35]}}}, "fetched_at": "2026-12-15T10:17:47Z", "parser": 1, "sha256": "4a717fe723439392846addf7b1d401e1d18e30e105acf97195eaedfbdc512824"},
   {"date": "2026-12-15", "tables": {"Client Category Wise Turnover": {"fields": ["Buy Value in Rs.Crores", "Sell Value in Rs.Crores"], "rows": {"AIF": [472.25, 186.29], "FPI": [21567.84, 22680.23], "Mutual Funds": [4837.07, 4311.4], "OTHERS": [72276.76, 72058.32], "PMS": [17.5, 5.09], "RETAIL": [55926.73, 55856.83]}}}, "fetched_at": "2026-12-16T06:06:08Z", "parser": 1, "sha256": "1020c1412895dad58e69d84c234029cc779363b77ce9ff4601549dd6e01c4b33"},
-  {"date": "2026-12-16", "tables": {"Client Category Wise Turnover": {"fields": ["Buy Value in Rs.Crores", "Sell Value in Rs.Crores"], "rows": {"AIF": [227.81, 333.58], "FPI": [19360.42, 23259.93], "Mutual Funds": [5495.58, 5104.77], "OTHERS": [52077.1, 53364.35], "PMS": [48.03, 36.05], "RETAIL": [43673.84, 38784.11]}}}, "fetched_at": "2026-12-17T06:20:21Z", "parser": 1, "sha256": "4a7e0eec3cca1f18fb390c7873f3177054e06a8a2c094a7613f89edd978b11e5"}
+  {"date": "2026-12-16", "tables": {"Client Category Wise Turnover": {"fields": ["Buy Value in Rs.Crores", "Sell Value in Rs.Crores"], "rows": {"AIF": [227.81, 333.58], "FPI": [19360.42, 23259.93], "Mutual Funds": [5495.58, 5104.77], "OTHERS": [52077.1, 53364.35], "PMS": [48.03, 36.05], "RETAIL": [43673.84, 38784.11]}}}, "fetched_at": "2026-12-17T06:20:21Z", "parser": 1, "sha256": "4a7e0eec3cca1f18fb390c7873f3177054e06a8a2c094a7613f89edd978b11e5"},
+  {"date": "2026-12-17", "tables": {"Client Category Wise Turnover": {"fields": ["Buy Value in Rs.Crores", "Sell Value in Rs.Crores"], "rows": {"AIF": [300.86, 208.95], "FPI": [20744.72, 21316.71], "Insurance Companies": [0.0, 1.55], "Mutual Funds": [6092.59, 6195.49], "OTHERS": [53918.08, 53353.73], "PMS": [33.38, 34.13], "RETAIL": [37601.22, 37580.27]}}}, "fetched_at": "2026-12-21T06:01:21Z", "parser": 1, "sha256": "da345cdfe9f5075ebec3f7ed79e382478600a3778fef214450ab54713d63934d"},
+  {"date": "2026-12-18", "tables": {"Client Category Wise Turnover": {"fields": ["Buy Value in Rs.Crores", "Sell Value in Rs.Crores"], "rows": {"AIF": [204.05, 296.39], "FPI": [27675.51, 25309.28], "Insurance Companies": [3.78, 3.91], "Mutual Funds": [8362.67, 7511.42], "OTHERS": [65406.1, 65964.59], "PMS": [23.59, 24.41], "RETAIL": [49638.03, 52203.74]}}}, "fetched_at": "2026-12-21T06:01:21Z", "parser": 1, "sha256": "fb4bd0fbcff3b4fdc726be7c92421b7df1404af4e68cc257f82ac9c9985778cb"}
  ],
  "unavailable": {
-  "2026-01-23": "unreadable file: XLRDError: Excel xlsx file; not supported",
-  "2026-12-14": "unreadable file: XLRDError: Unsupported format, or corrupt file: Expected BOF record; found b'\\n<!DOCTY'",
-  "2026-12-15": "unreadable file: XLRDError: Unsupported format, or corrupt file: Expected BOF record; found b'\\n<!DOCTY'",
-  "2026-12-16": "unreadable file: XLRDError: Unsupported format, or corrupt file: Expected BOF record; found b'\\n<!DOCTY'",
-  "2026-12-17": "unreadable file: XLRDError: Unsupported format, or corrupt file: Expected BOF record; found b'\\n<!DOCTY'",
-  "2026-12-18": "unreadable file: XLRDError: Unsupported format, or corrupt file: Expected BOF record; found b'\\n<!DOCTY'"
+  "2026-01-23": "unreadable file: XLRDError: Excel xlsx file; not supported"
  }
 }
