@@ -1,5 +1,5 @@
 {
- "updated_at": "2026-12-18T17:50:11Z",
+ "updated_at": "2026-12-21T00:32:51Z",
  "source": {
   "key": "nse_cm_cat",
   "name": "NSE CM - Category-wise Turnover",
@@ -806,9 +806,6 @@
   {"date": "2026-12-16", "tables": {"Category-wise turnover": {"fields": ["Buy Value in Rs.Crores", "Sell Value in Rs.Crores"], "rows": {"Bank": [323.98, 460.31], "Insurance Companies": [2559.11, 2477.01], "Mutual Funds": [10372.4, 11275.19], "AIF": [995.54, 644.56], "PMS": [682.53, 688.82], "RETAIL": [38411.41, 39576.79], "OTHERS": [54255.92, 52478.21]}}, "FPI Data as reported by NSDL": {"fields": ["Buy Value in Rs.Crores", "Sell Value in Rs.Crores"], "rows": {"FPI": [16061.91, 13402.52]}}}, "fetched_at": "2026-12-18T05:43:35Z", "parser": 1, "sha256": "47db9e16baa76609f2d8050c0ff3ef06b106067fa7b326fe07031d694b977bef"}
  ],
  "unavailable": {
-  "2026-12-14": "unreadable file: XLRDError: Unsupported format, or corrupt file: Expected BOF record; found b'\\n<!DOCTY'",
-  "2026-12-15": "unreadable file: XLRDError: Unsupported format, or corrupt file: Expected BOF record; found b'\\n<!DOCTY'",
-  "2026-12-16": "unreadable file: XLRDError: Unsupported format, or corrupt file: Expected BOF record; found b'\\n<!DOCTY'",
   "2026-12-17": "unreadable file: XLRDError: Unsupported format, or corrupt file: Expected BOF record; found b'\\n<!DOCTY'",
   "2026-12-18": "unreadable file: XLRDError: Unsupported format, or corrupt file: Expected BOF record; found b'\\n<!DOCTY'"
  },
