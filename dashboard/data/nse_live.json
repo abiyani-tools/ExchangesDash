@@ -1,15 +1,15 @@
 {
-  "updated_at": "2026-12-22T08:30:37Z",
+  "updated_at": "2026-12-22T08:35:52Z",
   "market_status": {
     "marketState": [
       {
         "market": "Capital Market",
         "marketStatus": "Open",
-        "tradeDate": "22-Dec-2026 13:59",
+        "tradeDate": "22-Dec-2026 14:05",
         "index": "NIFTY 50",
-        "last": 25377.75,
-        "variation": -184.79999999999927,
-        "percentChange": -0.72,
+        "last": 25365.3,
+        "variation": -197.25,
+        "percentChange": -0.77,
         "marketStatusMessage": "Normal Market is Open"
       },
       {
@@ -44,24 +44,24 @@
       },
       {
         "index": "NIFTY50 USD",
-        "last": 9491.6,
-        "change": -96.35999999999876,
-        "percentChange": -1,
-        "timestamp": "22-Dec-2026 13:59"
+        "last": 9484.95,
+        "change": -103.0099999999984,
+        "percentChange": -1.07,
+        "timestamp": "22-Dec-2026 14:05"
       },
       {
         "market": "currencyfuture",
         "marketStatus": "Open",
         "tradeDate": "22-Dec-2026",
         "index": "",
-        "last": "92.7500",
+        "last": "92.7575",
         "variation": "",
         "percentChange": "",
         "marketStatusMessage": "Market is Open",
         "expiryDate": "29-Dec-2026",
         "underlying": "USDINR",
-        "updated_time": "22-Dec-2026 13:59",
-        "tradeDateFormatted": "22-Dec-2026 13:59",
+        "updated_time": "22-Dec-2026 14:05",
+        "tradeDateFormatted": "22-Dec-2026 14:05",
         "slickclass": "slick-item"
       }
     ],
@@ -75,51 +75,51 @@
       "underlying": "Market Cap"
     },
     "giftnifty": {
-      "CONTRACTSTRADED": 54866,
-      "DAYCHANGE": -213,
+      "CONTRACTSTRADED": 55891,
+      "DAYCHANGE": -232,
       "EXPIRYDATE": "29-Dec-2026",
       "INSTRUMENTTYPE": "FUTIDX",
-      "LASTPRICE": 25436,
+      "LASTPRICE": 25417,
       "OPTIONTYPE": "-",
-      "PERCHANGE": -0.83,
+      "PERCHANGE": -0.9,
       "STRIKEPRICE": 0,
       "SYMBOL": "NIFTY",
-      "TIMESTMP": "22-Dec-2026 13:58",
+      "TIMESTMP": "22-Dec-2026 14:04",
       "id": "1/NIFTYFUTIDX29-Dec-2026--"
     },
     "niftyusd": {
       "index": "NIFTY50 USD",
-      "last": 9491.6,
-      "change": -96.35999999999876,
-      "percentChange": -1,
-      "timestamp": "22-Dec-2026 13:59"
+      "last": 9484.95,
+      "change": -103.0099999999984,
+      "percentChange": -1.07,
+      "timestamp": "22-Dec-2026 14:05"
     }
   },
   "revenue": {
     "trade_date": "2026-12-22",
-    "index_futures_turnover": 13355.7,
-    "stock_futures_turnover": 79547.21,
-    "futures_turnover": 92902.91,
-    "index_options_premium": 68269.62,
-    "stock_options_premium": 5371.64,
-    "options_premium": 73641.26,
-    "cash_traded_value": 75622.98,
+    "index_futures_turnover": 13482.74,
+    "stock_futures_turnover": 80849.66,
+    "futures_turnover": 94332.4,
+    "index_options_premium": 69247.03,
+    "stock_options_premium": 5424.83,
+    "options_premium": 74671.86,
+    "cash_traded_value": 76517.55,
     "take_rate_futures": 3.66e-05,
     "take_rate_options": 0.0007106,
     "take_rate_cash": 6.14e-05,
-    "futures_revenue": 3.4002,
-    "options_revenue": 52.3295,
-    "cash_revenue": 4.6433,
-    "total_revenue": 60.373,
+    "futures_revenue": 3.4526,
+    "options_revenue": 53.0618,
+    "cash_revenue": 4.6982,
+    "total_revenue": 61.2126,
     "has_data": true,
     "source": "live",
-    "if_contracts": 77457,
-    "sf_contracts": 1186488,
-    "io_contracts": 340821117,
-    "so_contracts": 7367915,
-    "opt_contracts": 348189032,
-    "fut_contracts": 1263945,
-    "fo_contracts": 349452977
+    "if_contracts": 78191,
+    "sf_contracts": 1205905,
+    "io_contracts": 347758437,
+    "so_contracts": 7443015,
+    "opt_contracts": 355201452,
+    "fut_contracts": 1284096,
+    "fo_contracts": 356485548
   },
   "history": [
     {
@@ -392,29 +392,29 @@
       "timestamp": "2026-12-22",
       "revenue": {
         "trade_date": "2026-12-22",
-        "index_futures_turnover": 13355.7,
-        "stock_futures_turnover": 79547.21,
-        "futures_turnover": 92902.91,
-        "index_options_premium": 68269.62,
-        "stock_options_premium": 5371.64,
-        "options_premium": 73641.26,
-        "cash_traded_value": 75622.98,
+        "index_futures_turnover": 13482.74,
+        "stock_futures_turnover": 80849.66,
+        "futures_turnover": 94332.4,
+        "index_options_premium": 69247.03,
+        "stock_options_premium": 5424.83,
+        "options_premium": 74671.86,
+        "cash_traded_value": 76517.55,
         "take_rate_futures": 3.66e-05,
         "take_rate_options": 0.0007106,
         "take_rate_cash": 6.14e-05,
-        "futures_revenue": 3.4002,
-        "options_revenue": 52.3295,
-        "cash_revenue": 4.6433,
-        "total_revenue": 60.373,
+        "futures_revenue": 3.4526,
+        "options_revenue": 53.0618,
+        "cash_revenue": 4.6982,
+        "total_revenue": 61.2126,
         "has_data": true,
         "source": "live",
-        "if_contracts": 77457,
-        "sf_contracts": 1186488,
-        "io_contracts": 340821117,
-        "so_contracts": 7367915,
-        "opt_contracts": 348189032,
-        "fut_contracts": 1263945,
-        "fo_contracts": 349452977
+        "if_contracts": 78191,
+        "sf_contracts": 1205905,
+        "io_contracts": 347758437,
+        "so_contracts": 7443015,
+        "opt_contracts": 355201452,
+        "fut_contracts": 1284096,
+        "fo_contracts": 356485548
       }
     },
     {
@@ -438,7 +438,7 @@
     }
   ],
   "stock_price": {
-    "last_price": 2629.95,
+    "last_price": 2629.9,
     "previous_close": 2632.9,
     "open": 2645.0,
     "day_high": 2689.0,
@@ -446,11 +446,11 @@
     "pct_change": -0.11
   },
   "india_vix": {
-    "last": 13.39,
+    "last": 13.45,
     "previous_close": 13.62,
-    "change": -0.23,
-    "pct_change": -1.68,
-    "as_of": "2026-12-22T08:30:37Z",
+    "change": -0.17,
+    "pct_change": -1.19,
+    "as_of": "2026-12-22T08:35:52Z",
     "source": "nse",
     "trade_date": "2026-12-22"
   }
