@@ -1,18 +1,18 @@
 {
-  "date": "2026-12-21",
-  "weekday": 0,
-  "weekday_name": "Monday",
+  "date": "2026-12-22",
+  "weekday": 1,
+  "weekday_name": "Tuesday",
   "day_type": "normal",
   "samples": [
     {
-      "captured_ist": "2026-12-21T15:51:00",
-      "elapsed_minutes": 396,
-      "total_revenue": 6.77,
-      "cash_revenue": 0.95,
-      "options_revenue": 5.82,
+      "captured_ist": "2026-12-22T15:29:20",
+      "elapsed_minutes": 374,
+      "total_revenue": 8.67,
+      "cash_revenue": 0.69,
+      "options_revenue": 7.98,
       "futures_revenue": 0.0,
-      "predicted_eod": 6.91,
-      "pred_method": "historical/normal/wd0"
+      "predicted_eod": 9.39,
+      "pred_method": "historical/normal/wd1"
     }
   ]
 }
