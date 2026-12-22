@@ -1,16 +1,16 @@
 {
-  "updated_at": "2026-12-22T03:25:30Z",
+  "updated_at": "2026-12-22T03:30:44Z",
   "market_status": {
     "marketState": [
       {
         "market": "Capital Market",
         "marketStatus": "Open",
-        "tradeDate": "21-Dec-2026 15:40",
+        "tradeDate": "22-Dec-2026 09:00",
         "index": "NIFTY 50",
-        "last": 25562.55,
-        "variation": -166,
-        "percentChange": -0.65,
-        "marketStatusMessage": "Normal Market has Closed"
+        "last": 25493.45,
+        "variation": -69.09999999999854,
+        "percentChange": -0.27,
+        "marketStatusMessage": "Market in Pre-Open session"
       },
       {
         "market": "Currency",
@@ -20,7 +20,7 @@
         "last": "",
         "variation": "",
         "percentChange": "",
-        "marketStatusMessage": "Market is Closed"
+        "marketStatusMessage": "Market is Open"
       },
       {
         "market": "Commodity",
@@ -30,7 +30,7 @@
         "last": "",
         "variation": "",
         "percentChange": "",
-        "marketStatusMessage": "Market is Closed"
+        "marketStatusMessage": "Market is Open"
       },
       {
         "market": "Debt",
@@ -40,28 +40,28 @@
         "last": "",
         "variation": "",
         "percentChange": "",
-        "marketStatusMessage": "Market is Closed"
+        "marketStatusMessage": "Market is Open"
       },
       {
         "index": "NIFTY50 USD",
-        "last": 9584.7,
-        "change": -70.7599999999984,
-        "percentChange": -0.73,
-        "timestamp": "21-Dec-2026 15:50"
+        "last": 9554.45,
+        "change": -33.5099999999984,
+        "percentChange": -0.34,
+        "timestamp": "22-Dec-2026 09:00"
       },
       {
         "market": "currencyfuture",
         "marketStatus": "Open",
         "tradeDate": "22-Dec-2026",
         "index": "",
-        "last": "92.5325",
+        "last": "92.5375",
         "variation": "",
         "percentChange": "",
-        "marketStatusMessage": "Market is Closed",
+        "marketStatusMessage": "Market is Open",
         "expiryDate": "29-Dec-2026",
         "underlying": "USDINR",
-        "updated_time": "21-Dec-2026 17:00",
-        "tradeDateFormatted": "21-Dec-2026 17:00",
+        "updated_time": "22-Dec-2026 09:00",
+        "tradeDateFormatted": "22-Dec-2026 09:00",
         "slickclass": "slick-item"
       }
     ],
@@ -74,43 +74,25 @@
       "marketCapinLACCRRupeesFormatted": "506.63",
       "underlying": "Market Cap"
     },
-    "indicativenifty50": {
-      "casStatus": false,
-      "casValue": 25562.55,
-      "change": -175.65,
-      "closingValue": 25552.9,
-      "dateTime": "21-Dec-2026 15:32",
-      "finalClosingValue": 0,
-      "iicChange": -166,
-      "iicPerChange": -0.65,
-      "iicPerchange": -0.65,
-      "indexLast": null,
-      "indexName": "NIFTY 50",
-      "indexPercChange": null,
-      "indexTimeVal": null,
-      "indicativeTime": null,
-      "perChange": -0.68,
-      "status": "CLOSE"
-    },
     "giftnifty": {
-      "CONTRACTSTRADED": 1089,
-      "DAYCHANGE": -22,
+      "CONTRACTSTRADED": 1130,
+      "DAYCHANGE": -25.5,
       "EXPIRYDATE": "29-Dec-2026",
       "INSTRUMENTTYPE": "FUTIDX",
-      "LASTPRICE": 25627,
+      "LASTPRICE": 25623.5,
       "OPTIONTYPE": "-",
-      "PERCHANGE": -0.09,
+      "PERCHANGE": -0.1,
       "STRIKEPRICE": 0,
       "SYMBOL": "NIFTY",
-      "TIMESTMP": "22-Dec-2026 08:53",
+      "TIMESTMP": "22-Dec-2026 08:59",
       "id": "1/NIFTYFUTIDX29-Dec-2026--"
     },
     "niftyusd": {
       "index": "NIFTY50 USD",
-      "last": 9584.7,
-      "change": -70.7599999999984,
-      "percentChange": -0.73,
-      "timestamp": "21-Dec-2026 15:50"
+      "last": 9554.45,
+      "change": -33.5099999999984,
+      "percentChange": -0.34,
+      "timestamp": "22-Dec-2026 09:00"
     }
   },
   "revenue": {
@@ -468,8 +450,8 @@
     "previous_close": 13.39,
     "change": 0.23,
     "pct_change": 1.66,
-    "as_of": "2026-12-22T03:25:30Z",
+    "as_of": "2026-12-22T03:30:44Z",
     "source": "nse",
-    "trade_date": "2026-12-21"
+    "trade_date": "2026-12-22"
   }
 }
