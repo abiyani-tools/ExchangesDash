@@ -1,18 +1,18 @@
 {
-  "date": "2026-12-23",
-  "weekday": 2,
-  "weekday_name": "Wednesday",
-  "day_type": "pre_expiry",
+  "date": "2026-12-24",
+  "weekday": 3,
+  "weekday_name": "Thursday",
+  "day_type": "expiry",
   "samples": [
     {
-      "captured_ist": "2026-12-23T15:16:23",
-      "elapsed_minutes": 361,
-      "total_revenue": 29.69,
-      "cash_revenue": 0.64,
-      "options_revenue": 29.05,
+      "captured_ist": "2026-12-24T15:32:02",
+      "elapsed_minutes": 377,
+      "total_revenue": 37.61,
+      "cash_revenue": 0.67,
+      "options_revenue": 36.94,
       "futures_revenue": 0.0,
-      "predicted_eod": 32.22,
-      "pred_method": "historical/pre_expiry/wd2"
+      "predicted_eod": 39.71,
+      "pred_method": "historical/expiry/wd3"
     }
   ]
 }
