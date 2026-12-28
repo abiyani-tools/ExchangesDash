@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-28T10:15:32Z",
+  "updated_at": "2026-12-28T10:20:42Z",
   "market_status": {
     "marketState": [
       {
@@ -47,21 +47,21 @@
         "last": 9394.65,
         "change": -30.93000000000029,
         "percentChange": -0.32,
-        "timestamp": "28-Dec-2026 15:44"
+        "timestamp": "28-Dec-2026 15:49"
       },
       {
         "market": "currencyfuture",
         "marketStatus": "Open",
         "tradeDate": "28-Dec-2026",
         "index": "",
-        "last": "93.5125",
+        "last": "93.5175",
         "variation": "",
         "percentChange": "",
         "marketStatusMessage": "Market is Open",
         "expiryDate": "29-Dec-2026",
         "underlying": "USDINR",
-        "updated_time": "28-Dec-2026 15:44",
-        "tradeDateFormatted": "28-Dec-2026 15:44",
+        "updated_time": "28-Dec-2026 15:49",
+        "tradeDateFormatted": "28-Dec-2026 15:49",
         "slickclass": "slick-item"
       }
     ],
@@ -110,7 +110,7 @@
       "last": 9394.65,
       "change": -30.93000000000029,
       "percentChange": -0.32,
-      "timestamp": "28-Dec-2026 15:44"
+      "timestamp": "28-Dec-2026 15:49"
     }
   },
   "revenue": {
@@ -521,11 +521,11 @@
     "pct_change": -1.1
   },
   "india_vix": {
-    "last": 12.97,
+    "last": 12.95,
     "previous_close": 12.66,
-    "change": 0.31,
-    "pct_change": 2.46,
-    "as_of": "2026-12-28T10:15:32Z",
+    "change": 0.29,
+    "pct_change": 2.29,
+    "as_of": "2026-12-28T10:20:42Z",
     "source": "nse",
     "trade_date": "2026-12-28"
   }
