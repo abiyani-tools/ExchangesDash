@@ -1,15 +1,15 @@
 {
-  "updated_at": "2026-12-28T03:30:34Z",
+  "updated_at": "2026-12-28T03:35:29Z",
   "market_status": {
     "marketState": [
       {
         "market": "Capital Market",
         "marketStatus": "Open",
-        "tradeDate": "28-Dec-2026 09:00",
+        "tradeDate": "28-Dec-2026 09:05",
         "index": "NIFTY 50",
-        "last": 25244.9,
-        "variation": -35.5,
-        "percentChange": -0.14,
+        "last": 25290.8,
+        "variation": 10.399999999997817,
+        "percentChange": 0.04,
         "marketStatusMessage": "Market in Pre-Open session"
       },
       {
@@ -44,10 +44,10 @@
       },
       {
         "index": "NIFTY50 USD",
-        "last": 9414.45,
-        "change": -11.1299999999992,
-        "percentChange": -0.11,
-        "timestamp": "28-Dec-2026 09:00"
+        "last": 9434.7,
+        "change": 9.1200000000008,
+        "percentChange": 0.09,
+        "timestamp": "28-Dec-2026 09:05"
       },
       {
         "market": "currencyfuture",
@@ -60,8 +60,8 @@
         "marketStatusMessage": "Market is Open",
         "expiryDate": "29-Dec-2026",
         "underlying": "USDINR",
-        "updated_time": "28-Dec-2026 09:00",
-        "tradeDateFormatted": "28-Dec-2026 09:00",
+        "updated_time": "28-Dec-2026 09:05",
+        "tradeDateFormatted": "28-Dec-2026 09:05",
         "slickclass": "slick-item"
       }
     ],
@@ -75,24 +75,24 @@
       "underlying": "Market Cap"
     },
     "giftnifty": {
-      "CONTRACTSTRADED": 2626,
-      "DAYCHANGE": -1,
+      "CONTRACTSTRADED": 3704,
+      "DAYCHANGE": -17,
       "EXPIRYDATE": "29-Dec-2026",
       "INSTRUMENTTYPE": "FUTIDX",
-      "LASTPRICE": 25399.5,
+      "LASTPRICE": 25383.5,
       "OPTIONTYPE": "-",
-      "PERCHANGE": 0,
+      "PERCHANGE": -0.07,
       "STRIKEPRICE": 0,
       "SYMBOL": "NIFTY",
-      "TIMESTMP": "28-Dec-2026 08:59",
+      "TIMESTMP": "28-Dec-2026 09:04",
       "id": "0/NIFTYFUTIDX29-Dec-2026--"
     },
     "niftyusd": {
       "index": "NIFTY50 USD",
-      "last": 9414.45,
-      "change": -11.1299999999992,
-      "percentChange": -0.11,
-      "timestamp": "28-Dec-2026 09:00"
+      "last": 9434.7,
+      "change": 9.1200000000008,
+      "percentChange": 0.09,
+      "timestamp": "28-Dec-2026 09:05"
     }
   },
   "revenue": {
@@ -476,10 +476,10 @@
   },
   "india_vix": {
     "last": 12.66,
-    "previous_close": 13.07,
-    "change": -0.41,
+    "previous_close": 12.66,
+    "change": 0.0,
     "pct_change": -3.19,
-    "as_of": "2026-12-28T03:30:34Z",
+    "as_of": "2026-12-28T03:35:29Z",
     "source": "nse",
     "trade_date": "2026-12-28"
   }
