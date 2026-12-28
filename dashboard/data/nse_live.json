@@ -1,21 +1,21 @@
 {
-  "updated_at": "2026-12-25T11:00:39Z",
+  "updated_at": "2026-12-28T03:25:47Z",
   "market_status": {
     "marketState": [
       {
         "market": "Capital Market",
-        "marketStatus": "Close",
+        "marketStatus": "Open",
         "tradeDate": "24-Dec-2026 15:40",
         "index": "NIFTY 50",
         "last": 25280.4,
         "variation": -245.59999999999854,
         "percentChange": -0.96,
-        "marketStatusMessage": "Market is Closed"
+        "marketStatusMessage": "Normal Market has Closed"
       },
       {
         "market": "Currency",
-        "marketStatus": "Close",
-        "tradeDate": "24-Dec-2026",
+        "marketStatus": "Open",
+        "tradeDate": "28-Dec-2026",
         "index": "",
         "last": "",
         "variation": "",
@@ -24,8 +24,8 @@
       },
       {
         "market": "Commodity",
-        "marketStatus": "Close",
-        "tradeDate": "24-Dec-2026",
+        "marketStatus": "Open",
+        "tradeDate": "28-Dec-2026",
         "index": "",
         "last": "",
         "variation": "",
@@ -34,8 +34,8 @@
       },
       {
         "market": "Debt",
-        "marketStatus": "Close",
-        "tradeDate": "24-Dec-2026",
+        "marketStatus": "Open",
+        "tradeDate": "28-Dec-2026",
         "index": "",
         "last": "",
         "variation": "",
@@ -51,8 +51,8 @@
       },
       {
         "market": "currencyfuture",
-        "marketStatus": "Close",
-        "tradeDate": "24-Dec-2026",
+        "marketStatus": "Open",
+        "tradeDate": "28-Dec-2026",
         "index": "",
         "last": "92.9900",
         "variation": "",
@@ -93,16 +93,16 @@
       "status": "CLOSE"
     },
     "giftnifty": {
-      "CONTRACTSTRADED": 6106,
-      "DAYCHANGE": -2.5,
+      "CONTRACTSTRADED": 2429,
+      "DAYCHANGE": -6,
       "EXPIRYDATE": "29-Dec-2026",
       "INSTRUMENTTYPE": "FUTIDX",
-      "LASTPRICE": 25444.5,
+      "LASTPRICE": 25394.5,
       "OPTIONTYPE": "-",
-      "PERCHANGE": -0.01,
+      "PERCHANGE": -0.02,
       "STRIKEPRICE": 0,
       "SYMBOL": "NIFTY",
-      "TIMESTMP": "25-Dec-2026 16:17",
+      "TIMESTMP": "28-Dec-2026 08:52",
       "id": "0/NIFTYFUTIDX29-Dec-2026--"
     },
     "niftyusd": {
@@ -137,7 +137,8 @@
     "so_contracts": 8634555,
     "opt_contracts": 77491296,
     "fut_contracts": 4641702,
-    "fo_contracts": 82132998
+    "fo_contracts": 82132998,
+    "stale_since": "2026-12-25T11:00:39Z"
   },
   "history": [
     {
@@ -407,35 +408,6 @@
       }
     },
     {
-      "timestamp": "2026-12-24",
-      "revenue": {
-        "trade_date": "2026-12-24",
-        "index_futures_turnover": 28264.62,
-        "stock_futures_turnover": 293315.17,
-        "futures_turnover": 321579.79,
-        "index_options_premium": 34303.5,
-        "stock_options_premium": 5848.31,
-        "options_premium": 40151.81,
-        "cash_traded_value": 91105.16,
-        "take_rate_futures": 3.66e-05,
-        "take_rate_options": 0.0007106,
-        "take_rate_cash": 6.14e-05,
-        "futures_revenue": 11.7698,
-        "options_revenue": 28.5319,
-        "cash_revenue": 5.5939,
-        "total_revenue": 45.8956,
-        "has_data": true,
-        "source": "live",
-        "if_contracts": 165817,
-        "sf_contracts": 4475885,
-        "io_contracts": 68856741,
-        "so_contracts": 8634555,
-        "opt_contracts": 77491296,
-        "fut_contracts": 4641702,
-        "fo_contracts": 82132998
-      }
-    },
-    {
       "timestamp": "21-Dec-2026",
       "revenue": {
         "has_data": true,
@@ -525,7 +497,7 @@
     "previous_close": 13.07,
     "change": -0.41,
     "pct_change": -3.19,
-    "as_of": "2026-12-25T11:00:39Z",
+    "as_of": "2026-12-28T03:25:47Z",
     "source": "nse",
     "trade_date": "2026-12-24"
   }
