@@ -1,27 +1,27 @@
 {
-  "date": "2026-12-28",
-  "weekday": 0,
-  "weekday_name": "Monday",
-  "day_type": "pre_expiry",
+  "date": "2026-12-29",
+  "weekday": 1,
+  "weekday_name": "Tuesday",
+  "day_type": "expiry",
   "samples": [
     {
-      "captured_ist": "2026-12-28T16:23:29",
-      "elapsed_minutes": 428,
-      "total_revenue": 70.35,
-      "cash_revenue": 5.03,
-      "options_revenue": 54.08,
-      "futures_revenue": 11.24,
-      "predicted_eod": 70.35,
-      "pred_method": "historical/pre_expiry/wd0"
+      "captured_ist": "2026-12-29T15:58:00",
+      "elapsed_minutes": 403,
+      "total_revenue": 75.41,
+      "cash_revenue": 5.4,
+      "options_revenue": 61.96,
+      "futures_revenue": 8.05,
+      "predicted_eod": 75.79,
+      "pred_method": "historical/expiry/wd1"
     }
   ],
   "india_vix": {
-    "last": 12.95,
-    "previous_close": 12.66,
-    "change": 0.29,
-    "pct_change": 2.29,
-    "as_of": "2026-12-28T10:53:29Z",
+    "last": 13.1,
+    "previous_close": 12.95,
+    "change": 0.15,
+    "pct_change": 1.17,
+    "as_of": "2026-12-29T10:28:00Z",
     "source": "nse",
-    "trade_date": "2026-12-28"
+    "trade_date": "2026-12-29"
   }
 }
