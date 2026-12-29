@@ -12,6 +12,8 @@
 #    the "[deploy]" commit.
 # 3. Any other commit is skipped only when the live/intraday JSON alone
 #    changed: the dashboard reads those through /api/live.
+# 4. The commit that is already live always builds again: someone pressed Redeploy,
+#    usually to pick up changed settings.
 # Anything uncertain (no previous deploy, commit not fetchable) builds.
 
 MSG="${VERCEL_GIT_COMMIT_MESSAGE:-$(git log -1 --format=%B HEAD 2>/dev/null)}"
@@ -29,6 +31,10 @@ esac
 
 PREV="$VERCEL_GIT_PREVIOUS_SHA"
 [ -n "$PREV" ] || exit 1
+if [ "$PREV" = "$(git rev-parse HEAD 2>/dev/null)" ]; then
+  echo "Redeploy of the live commit — building"
+  exit 1
+fi
 
 # Vercel clones shallowly; fetch the last deployed commit if it is not present.
 if ! git cat-file -e "$PREV^{commit}" 2>/dev/null; then
