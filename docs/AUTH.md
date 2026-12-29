@@ -61,7 +61,7 @@ preview cannot write):
 - `SUPABASE_URL` and `SUPABASE_SERVICE_KEY`: the project that holds the tables. Without them the dashboard shows the
   file's defaults and says saving is not set up.
 - `VALUATION_SAVE_PIN`: at least 6 characters, marked Sensitive, not a PIN used elsewhere. Without it the saved inputs
-  still show, but nobody can save. To change it or stop saves, edit or remove it and redeploy.
+  still show, but nobody can save (nor can anyone while `AUTH_REQUIRED` is off; readers then see no saver's name). To change it or stop saves, edit or remove it and redeploy.
 
 Five wrong PINs in a row lock that person out for 15 minutes. The count is per running function instance, so it slows
 guessing rather than ruling it out; every wrong PIN is in the Vercel log with the person's e-mail.

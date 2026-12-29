@@ -336,8 +336,9 @@ async function buildLogicTree(ex) {
   if (!el) return;
   const seq = ++LT_BUILD_SEQ;
   if (LT_TIMER) { clearInterval(LT_TIMER); LT_TIMER = null; }
-  const [defaults, set] = await Promise.all([loadValuationDefaults(), loadLogicTreeSettings()]);
+  const [loaded, set] = await Promise.all([loadValuationDefaults(), loadLogicTreeSettings()]);
   if (seq !== LT_BUILD_SEQ || currentExchange !== ex) return;
+  const defaults = VALUATION_DEFAULTS_CACHE || loaded;   // a save may have been read meanwhile
   if (defaults.error || set.error) {
     el.innerHTML = `<div class="rx">${rxAlert(`<strong>No logic tree:</strong> data/valuation_inputs.json did not load (${escHtml(defaults.error || set.error)}).`)}</div>`;
     return;

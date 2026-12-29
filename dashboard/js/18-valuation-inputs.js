@@ -129,7 +129,8 @@ function valuationTargetTiles(list, defaults, overrides, shownEx) {
 // Opens the drawer on one exchange's inputs. ctx: { ex, defaults, data (its
 // valuationExchange result), onChange (re-renders the Valuation Model) }
 function openValuationDrawer(ctx) {
-  const { ex, defaults, data, onChange } = ctx;
+  const { ex, data, onChange } = ctx;
+  let { defaults } = ctx;   // the save panel moves it onto a colleague's save (rebase)
   const name = SHARE_EXCHANGE_NAMES[ex];
   const latest = () => data.c && data.c.lastDate;
   const anyC = data.c;
@@ -162,7 +163,8 @@ function openValuationDrawer(ctx) {
   });
   const q = sel => el.querySelector(sel);
   const panel = valuationSavePanel(q('[data-vd-save]'), {
-    ex, defaults, qLabel: anyC ? anyC.qLabel : null,
+    ex, defaults,
+    rebase: d => { defaults = d; el.querySelectorAll('input[data-vd]').forEach(showInUse); update(); if (onChange) onChange(d); },
     inputs: d => valuationInputsFor(d, overrides, ex, latest()),
     lock: on => el.querySelectorAll('input[data-vd]').forEach(i => { i.disabled = on; }),
     discard: () => {
@@ -208,7 +210,7 @@ function openValuationDrawer(ctx) {
       value = parseFloat(text);
     }
     if (!valuationInputOk(key, value, latest())) return;
-    overrides = setValuationOverride(overrides, defaults, ex, key, value);
+    overrides = setValuationOverride(overrides, defaults, ex, key, value, anyC && anyC.qLabel);
     save();
   });
   // Leaving a field shows the value in use (an unusable entry reverts); an ADR box left

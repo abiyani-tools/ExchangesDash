@@ -178,6 +178,7 @@ function valuationDefaultsFrom(json) {
   return { fy: json.fy, ex: out, comp, bandBad };
 }
 
+let VALUATION_FILE = null;                // valuation_inputs.json, parsed once: a save is applied over it without a new download
 let VALUATION_DEFAULTS_CACHE = null;
 let VALUATION_DEFAULTS_LOADING = null;   // tabs built together share one load, so they cannot differ
 
@@ -194,11 +195,12 @@ async function loadValuationDefaults() {
 async function loadValuationDefaultsNow() {
   try {
     const known = VALUATION_SHARED && !VALUATION_SHARED.error ? VALUATION_SHARED : null;   // a refresh or a save just read it
-    const [file, shared] = await Promise.all([fetchDataFile('./data/valuation_inputs.json'), known || fetchValuationShared()]);
-    const d = valuationDefaultsFrom(file.json);
-    if (!d) return { error: 'a value is missing or not a number' };
+    const [file, shared] = await Promise.all([
+      VALUATION_FILE || fetchDataFile('./data/valuation_inputs.json').then(r => valuationDefaultsFrom(r.json)), known || fetchValuationShared()]);
+    if (!file) return { error: 'a value is missing or not a number' };
+    VALUATION_FILE = file;
     if (!known) { VALUATION_SHARED = shared; VALUATION_SHARED_AT = Date.now(); }
-    const all = { ...valuationWithShared(d, VALUATION_SHARED), error: null };
+    const all = { ...valuationWithShared(file, VALUATION_SHARED), error: null };
     dropSupersededEdits(all);
     if (!all.sharedError || all.sharedOff) VALUATION_DEFAULTS_CACHE = all;
     return all;
@@ -212,7 +214,8 @@ function valuationDefaultsMissing(defaults) {
   return `<div class="rx">${rxAlert(`<strong>Valuation inputs not loaded</strong> (dashboard/data/valuation_inputs.json: ${escHtml(defaults.error)}), so there are no targets. Reload the page to try again.`)}</div>`;
 }
 
-// This browser's edits, { bse: { pe1: 48, adr: null }, … }: only the keys typed over
+// This browser's edits, { bse: { pe1: 48, adr: 24, adrQ: 'Q3 FY 2027' }, … }: only the keys typed
+// over, an ADR estimate with the quarter it was typed in (adrQ)
 function readValuationOverrides() {
   try {
     const o = JSON.parse(localStorage.getItem(VALUATION_STORAGE_KEY) || 'null');
@@ -226,6 +229,11 @@ function writeValuationOverrides(o) {
 }
 
 const valuationSameInput = (a, b) => (a === null || b === null || typeof a === 'string' || typeof b === 'string') ? a === b : Math.abs(a - b) < 1e-9;
+
+// The same ADR estimate: the same number for the same quarter, since 23 for Q3 and 23 for Q4 can be
+// at different fees. An estimate with no quarter matches on the number alone.
+const valuationSameEstimate = (x, xq, y, yq) => valuationSameInput(x, y) && (x === null || !xq || !yq || xq === yq);
+const valuationSameAt = (k, a, b) => (k === 'adr' ? valuationSameEstimate(a.adr, a.adrQ, b.adr, b.adrQ) : valuationSameInput(a[k], b[k]));
 
 // A usable value for an editable input: a blank (null) or positive ADR estimate, a P/E above
 // zero, a weight or discount of zero or more, QoQ growth above −100 %, a blank (null) data-from date or
@@ -249,21 +257,23 @@ function valuationInputsFor(defaults, overrides, ex, latest) {
     if (!(k in o)) return;
     const x = o[k];
     if (!valuationInputOk(k, x, latest)) return;
-    if (valuationSameInput(x, d[k])) return;
+    if (valuationSameAt(k, o, d)) return;
     v[k] = x;
     edited.push(k);
   });
-  // A typed ADR estimate is the on-screen (start) quarter's, at that quarter's fees
-  if (edited.includes('adr')) v.adrQ = null;
+  // A typed ADR estimate is for the quarter it was typed in, at that quarter's fees; one kept from
+  // before the quarter was recorded (null) is read as the on-screen (start) quarter's
+  if (edited.includes('adr')) v.adrQ = v.adr !== null && parseFYQuarter(o.adrQ) ? o.adrQ : null;
   return { v, edited };
 }
 
 // Overrides with one exchange's input set to `value` (null = a blank ADR estimate or
-// data-from date); a value equal to the default removes the edit
-function setValuationOverride(overrides, defaults, ex, key, value) {
-  const out = { ...overrides, [ex]: { ...(overrides[ex] || {}) } };
-  if (valuationSameInput(value, defaults.ex[ex][key])) delete out[ex][key];
-  else out[ex][key] = value;
+// data-from date); a value equal to the default removes the edit. q: for an ADR estimate, the
+// quarter now trading ("Q3 FY 2027"), which it is for
+function setValuationOverride(overrides, defaults, ex, key, value, q) {
+  const o = { ...(overrides[ex] || {}), [key]: value }, out = { ...overrides, [ex]: o };
+  if (key === 'adr') { if (value !== null && q) o.adrQ = q; else delete o.adrQ; }
+  if (valuationSameAt(key, o, defaults.ex[ex])) { delete o[key]; if (key === 'adr') delete o.adrQ; }
   if (!Object.keys(out[ex]).length) delete out[ex];
   return out;
 }
@@ -803,10 +813,11 @@ async function buildValuation(ex) {
   const el = document.getElementById(`${ex}ValuationContent`);
   if (!el) return;
   const seq = ++VALUATION_BUILD_SEQ;
-  const [defaults, data, analysts] = await Promise.all([
+  const [loaded, data, analysts] = await Promise.all([
     loadValuationDefaults(), valuationExchange(ex), loadAnalystTargets(ex),
   ]);
   if (seq !== VALUATION_BUILD_SEQ || currentExchange !== ex) return;  // rebuilt or switched away while loading
+  let defaults = VALUATION_DEFAULTS_CACHE || loaded;   // a save may have been read meanwhile
   if (defaults.error) {
     el.innerHTML = valuationDefaultsMissing(defaults);
     return;
@@ -826,12 +837,15 @@ async function buildValuation(ex) {
   // Inputs are edited in the drawer (js/18-valuation-inputs.js): each edit re-renders this
   const render = () => {
     const open = !!el.querySelector('details.rx-val-how[open]');
+    const onEdit = el.contains(document.activeElement) && document.activeElement.matches('[data-val-edit]');
     el.innerHTML = valuationTabHTML(ex, defaults, data.c, analysts, open);
+    if (onEdit) el.querySelector('[data-val-edit]').focus({ preventScroll: true });   // a redraw keeps the keyboard's place
     fillStrip();
   };
   render();
   RX_TAB_REFRESH.valuation = render;
-  el._valCtx = { ex, defaults, data, onChange: render };
+  // onChange(d): the drawer moved to newer saved inputs (a colleague's, on a conflict)
+  el._valCtx = { ex, defaults, data, onChange: d => { if (d) defaults = d; render(); } };
   if (!el._valEditBound) {
     el._valEditBound = true;
     el.addEventListener('click', e => {

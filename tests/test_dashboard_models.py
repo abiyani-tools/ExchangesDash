@@ -175,7 +175,7 @@ class PredictorMirrorsPipeline(unittest.TestCase):
 
 
 VALUATION_JS = ["valuationNum", "valuationIsoDate", "VALUATION_EXCHANGES", "VALUATION_METHODS", "VALUATION_EDITABLE", "VALUATION_STORAGE_KEY",
-                "valuationDefaultsFrom", "valuationSameInput", "valuationInputOk", "readValuationOverrides",
+                "valuationDefaultsFrom", "valuationSameInput", "valuationSameEstimate", "valuationSameAt", "valuationInputOk", "readValuationOverrides",
                 "valuationInputsFor", "setValuationOverride", "valuationQuarterStart", "FEE_FWD_FIELDS", "feeForward", "valuationAdrPath", "valuationAdrModel",
                 "valuationRegBand", "valuationRegression", "valuationRatio", "valuationTriangulate", "valuationModel",
                 "VALUATION_REG_BANDS", "parseFYQuarter"]
@@ -751,7 +751,7 @@ class ValuationInputs(unittest.TestCase):
         names = VALUATION_JS + ["valuationWithShared", "loadValuationDefaults", "loadValuationDefaultsNow"]
         body = """
           // `let`s in the dashboard; nothing is saved for everyone here (tests/test_valuation_save.py)
-          Object.assign(globalThis, { VALUATION_DEFAULTS_CACHE: null, VALUATION_DEFAULTS_LOADING: null, VALUATION_SHARED: null, VALUATION_SHARED_AT: 0 });
+          Object.assign(globalThis, { VALUATION_DEFAULTS_CACHE: null, VALUATION_DEFAULTS_LOADING: null, VALUATION_FILE: null, VALUATION_SHARED: null, VALUATION_SHARED_AT: 0 });
           Object.assign(globalThis, { fetchValuationShared: async () => ({ saved: {}, can_save: true }), dropSupersededEdits: () => {} });
           const out = {};
           globalThis.fetchDataFile = async () => { throw new Error('./data/valuation_inputs.json: HTTP 404'); };

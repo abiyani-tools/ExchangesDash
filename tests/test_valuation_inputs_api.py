@@ -179,6 +179,11 @@ class WhatIsSaved(unittest.TestCase):
         self.assertEqual(got["body"], {"configured": True, "can_save": True, "saved": {
             "bse": {"inputs": {"pe1": 47}, "updated_at": T0, "updated_by": "ravi@tuskinvest.com"}, "mcx": none, "nse": none}})
 
+    def test_get_names_nobody_when_the_reader_is_not_known(self):
+        got = run([GET, {**GET, "cookie": "none"}], rows=[row()], env={k: v for k, v in ENV.items() if k != "AUTH_REQUIRED"})
+        self.assertEqual([o["body"]["saved"]["bse"]["updated_by"] for o in got["out"]], [None, None])
+        self.assertEqual(got["out"][0]["body"]["saved"]["bse"]["inputs"], {"pe1": 47})
+
     def test_a_save_on_the_current_row_replaces_it(self):
         got = run([post({"pe1": 48, "g": 6}, base=T0)], rows=[row()])
         self.assertEqual(got["out"][0]["body"]["saved"]["inputs"], {"pe1": 48, "g": 6})

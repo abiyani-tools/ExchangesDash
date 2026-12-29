@@ -823,7 +823,7 @@ function buildRevenuePredictor(ex) {
         const vd = await loadValuationDefaults();
         const out = body.querySelector('[data-rp-sent]');
         if (vd.error) { out.textContent = `Valuation inputs not loaded (${vd.error}).`; return; }
-        writeValuationOverrides(setValuationOverride(readValuationOverrides(), vd, ex, 'adr', adr));
+        writeValuationOverrides(setValuationOverride(readValuationOverrides(), vd, ex, 'adr', adr, cqL));   // this quarter's estimate
         out.innerHTML = `Set: ${name}’s ADR estimate is ₹${fmtNum(adr, 2)} Cr, for you only until you save it there. <button type="button" class="rx-link" data-rx-goto="valuation">Open Valuation Model →</button>`;
       }
     });

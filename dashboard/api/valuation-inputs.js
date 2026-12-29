@@ -229,6 +229,8 @@ module.exports = async function handler(req, res) {
   try {
     if (req.method === 'POST') return await save(req, res);
     const saved = await readAll();
+    // Behind sign-in the middleware has checked the reader; with sign-in switched off, no names go out
+    if (!signedInEmail(req)) EXCHANGES.forEach(ex => { saved[ex].updated_by = null; });
     return res.status(200).json({ configured: true, can_save: !!savePin(process.env) && process.env.AUTH_REQUIRED === '1', saved });
   } catch (e) {
     console.error('valuation-inputs:', e.message);
