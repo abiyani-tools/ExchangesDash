@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-29T10:30:35Z",
+  "updated_at": "2026-12-29T10:35:33Z",
   "market_status": {
     "marketState": [
       {
@@ -10,7 +10,7 @@
         "last": 25274.85,
         "variation": -115.80000000000291,
         "percentChange": -0.46,
-        "marketStatusMessage": "Market in Post-Close Session"
+        "marketStatusMessage": "Normal Market has Closed"
       },
       {
         "market": "Currency",
@@ -93,7 +93,7 @@
       "status": "CLOSE"
     },
     "giftnifty": {
-      "CONTRACTSTRADED": 1,
+      "CONTRACTSTRADED": 55144,
       "DAYCHANGE": 0,
       "EXPIRYDATE": "25-Jan-2027",
       "INSTRUMENTTYPE": "FUTIDX",
@@ -103,7 +103,7 @@
       "STRIKEPRICE": 0,
       "SYMBOL": "NIFTY",
       "TIMESTMP": "29-Dec-2026 15:49",
-      "id": "0/NIFTYFUTIDX25-Jan-2027--"
+      "id": "1/NIFTYFUTIDX25-Jan-2027--"
     },
     "niftyusd": {
       "index": "NIFTY50 USD",
@@ -544,7 +544,7 @@
     "previous_close": 12.95,
     "change": 0.15,
     "pct_change": 1.17,
-    "as_of": "2026-12-29T10:30:35Z",
+    "as_of": "2026-12-29T10:35:33Z",
     "source": "nse",
     "trade_date": "2026-12-29"
   }
