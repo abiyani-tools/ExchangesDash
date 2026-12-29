@@ -35,7 +35,7 @@ GitHub Actions run the writers. The daily update, the mirror, the live polls and
 | `cash_delivery.py` | `delivery-update` job each main slot | `cash_delivery.json` (Traded Volume tab: NSE EQ / BSE delivery sums per session) |
 | `signal_tree_backtest.py` | by hand | `data/signal_tree/` |
 
-Deploys: Vercel's project root is `dashboard/`; `vercel-ignore-build.sh` skips builds for live-only and bot data commits, so the day's data goes live with the `[deploy]` commit pushed after the 15:30 UTC run, the 19:15 UTC MTF run, the 01:45 UTC MCX-only run (MCX's previous session, which closes after 15:30 UTC) and every manual run.
+Deploys: Vercel's project root is `dashboard/`; `vercel-ignore-build.sh` skips builds for live-only and bot data commits, so the day's data goes live with the `[deploy]` commit pushed after the 15:30 UTC run, the 19:15 UTC MTF run, the 01:45 UTC MCX-only run (MCX's previous session, which closes after 15:30 UTC) and every manual run; Redeploy of the live commit always builds.
 
 ## Dashboard (summary)
 

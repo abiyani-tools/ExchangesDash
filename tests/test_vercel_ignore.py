@@ -64,6 +64,12 @@ class VercelIgnoreBuild(unittest.TestCase):
                             "data/dashboard_data.json": msg})
         return msg
 
+    def test_redeploy_of_the_live_commit_builds(self):
+        self.assertEqual(self.run_script("Merge pull request #194"), BUILD)
+        self.assertEqual(self.run_script("📊 NSE update: 2026-10-19 — 1 new day(s)"), BUILD)
+        self.commit("empty")   # a new commit that changes nothing is still skipped
+        self.assertEqual(self.run_script("empty"), SKIP)
+
     def test_bot_data_commits_skip(self):
         for msg in ["📊 NSE update: 2026-10-19 — 1 new day(s)",
                     "📊 BSE update: 2026-10-19 — 1 new day(s)",

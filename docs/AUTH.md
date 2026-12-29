@@ -58,7 +58,8 @@ change log in `valuation_sync_schema.sql`). Reading needs sign-in like the rest 
 and the saver's e-mail is stored with each change in `valuation_inputs_log`. Vercel settings, Production only (so a
 preview cannot write):
 
-- `SUPABASE_URL` and `SUPABASE_SERVICE_KEY`: the project that holds the tables. Without them the dashboard shows the
+- `SUPABASE_URL`, with `SUPABASE_SERVICE_KEY` or `SUPABASE_SERVICE_ROLE_KEY` (the name Vercel's Supabase integration
+  uses; the first wins if both are set): the project that holds the tables, NSE-BSE. Without them the dashboard shows the
   file's defaults and says saving is not set up.
 - `VALUATION_SAVE_PIN`: at least 6 characters, marked Sensitive, not a PIN used elsewhere. Without it the saved inputs
   still show, but nobody can save (nor can anyone while `AUTH_REQUIRED` is off; readers then see no saver's name). To change it or stop saves, edit or remove it and redeploy.

@@ -26,7 +26,7 @@ import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 const [mw, api, cfgPath] = process.argv.slice(2), cfg = JSON.parse(readFileSync(cfgPath, 'utf8'));
 const { seal, unseal, isAllowed } = await import(mw);
-for (const k of ['AUTH_REQUIRED', 'AUTH_SESSION_SECRET', 'AUTH_ALLOWED_DOMAIN', 'SUPABASE_URL', 'SUPABASE_SERVICE_KEY', 'VALUATION_SAVE_PIN']) delete process.env[k];
+for (const k of ['AUTH_REQUIRED', 'AUTH_SESSION_SECRET', 'AUTH_ALLOWED_DOMAIN', 'SUPABASE_URL', 'SUPABASE_SERVICE_KEY', 'SUPABASE_SERVICE_ROLE_KEY', 'VALUATION_SAVE_PIN']) delete process.env[k];
 Object.assign(process.env, cfg.env);
 const require = createRequire(import.meta.url);
 const handler = require(api + '/valuation-inputs.js'), session = require(api + '/_session.js');
@@ -155,6 +155,14 @@ class WhoMaySave(unittest.TestCase):
                    post({"pe1": 48}, throwBody=True), {"body": "text"}, {"method": "PUT"}, {"method": "DELETE"}])
         self.assertEqual([o["status"] for o in got["out"]], [403, 403, 403, 415, 400, 400, 405, 405])
         self.assertNothingWritten(got)
+
+    def test_the_supabase_integrations_key_name_works_too(self):
+        env = {k: v for k, v in ENV.items() if k != "SUPABASE_SERVICE_KEY"}
+        got = run([post({"pe1": 48}), GET], env={**env, "SUPABASE_SERVICE_ROLE_KEY": " role-key\n"}, rows=[])
+        self.assertEqual([o["status"] for o in got["out"]], [200, 200])
+        self.assertEqual({c["key"] for c in got["calls"]}, {"role-key"})
+        both = run([GET], env={**ENV, "SUPABASE_SERVICE_ROLE_KEY": "role-key"}, rows=[])
+        self.assertEqual({c["key"] for c in both["calls"]}, {"service-key"})
 
     def test_missing_settings_refuse_the_save(self):
         for gone in ("AUTH_REQUIRED", "VALUATION_SAVE_PIN", "SUPABASE_URL", "SUPABASE_SERVICE_KEY"):

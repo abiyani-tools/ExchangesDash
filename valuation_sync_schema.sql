@@ -14,8 +14,8 @@
 --   excel_sync_runs       for an Excel mirror that was not built: unused
 --
 -- Writer: dashboard/api/valuation-inputs.js (Vercel), with the service-role key
--- (SUPABASE_URL, SUPABASE_SERVICE_KEY); a save needs a signed-in person and the PIN
--- (docs/AUTH.md). Its GET serves the inputs to signed-in people, so the tables need no
+-- (settings: docs/AUTH.md); a save needs a signed-in person and the PIN.
+-- Its GET serves the inputs to signed-in people, so the tables need no
 -- public access: RLS is on with no policies and the public roles hold no privileges,
 -- leaving the service role (which bypasses RLS) as the only reader and writer.
 -- updated_by / changed_by are the e-mail of the person who saved.

@@ -27,9 +27,10 @@
  * also add to 100 % and the P/Es run bear ≤ base ≤ bull. A data-from date is checked
  * against today only, since the server does not know the latest data date.
  *
- * Env (Production only, so a preview cannot write): SUPABASE_URL, SUPABASE_SERVICE_KEY
- * (service role: the tables are closed to anon), VALUATION_SAVE_PIN (6+ characters), and
- * the sign-in settings of docs/AUTH.md. Every answer is Cache-Control: no-store.
+ * Env (Production only, so a preview cannot write): SUPABASE_URL with SUPABASE_SERVICE_KEY
+ * or SUPABASE_SERVICE_ROLE_KEY, the name Vercel's Supabase integration gives it (service
+ * role: the tables are closed to anon), VALUATION_SAVE_PIN (6+ characters), and the
+ * sign-in settings of docs/AUTH.md. Every answer is Cache-Control: no-store.
  */
 
 const crypto = require('crypto');
@@ -132,8 +133,10 @@ function countFail(who, now = Date.now()) {
   return FAILS_MAX - n;
 }
 
+const serviceKey = env => String(env.SUPABASE_SERVICE_KEY || env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+
 async function sb(path, opts = {}) {
-  const base = process.env.SUPABASE_URL.trim().replace(/\/+$/, ''), key = process.env.SUPABASE_SERVICE_KEY.trim();
+  const base = process.env.SUPABASE_URL.trim().replace(/\/+$/, ''), key = serviceKey(process.env);
   const r = await fetch(`${base}/rest/v1/${path}`, {
     ...opts,
     signal: AbortSignal.timeout(SUPABASE_TIMEOUT_MS),
@@ -223,7 +226,7 @@ module.exports = async function handler(req, res) {
     res.setHeader('Allow', 'GET, POST');
     return res.status(405).json({ error: 'GET or POST only' });
   }
-  if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_KEY) {
+  if (!process.env.SUPABASE_URL || !serviceKey(process.env)) {
     return res.status(503).json({ error: 'Shared valuation inputs are not set up', configured: false });
   }
   try {
