@@ -164,7 +164,7 @@ def valuation_inputs(ex, path=DATA / "valuation_inputs.json"):
     return {
         "g": e["editable"]["qoq_growth_pct"], "pe": [pe["bear"], pe["base"], pe["bull"]],
         "days": e["fixed"]["sessions"], "oi": e["fixed"]["other_income_cr"],
-        "margin": e["fixed"]["pat_margin_pct"],
+        "margin": e["editable"].get("pat_margin_pct", e["fixed"].get("pat_margin_pct")),
         "d1": d["discount_to_fy_end_pct"], "d2": d["discount_to_today_pct"],
         "from": e["editable"]["regression_from"],
     }

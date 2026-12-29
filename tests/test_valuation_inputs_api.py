@@ -230,7 +230,8 @@ class WhatIsSaved(unittest.TestCase):
 
     def test_unusable_inputs_are_refused(self):
         cases = [("bse", {"pe1": 0}, ["pe1"]), ("bse", {"pe1": "48"}, ["pe1"]), ("bse", {"days": 300}, ["days"]), ("bse", {"g": -100}, ["g"]),
-                 ("bse", {"d2": -1}, ["d2"]), ("bse", {"from": "2026-02-30"}, ["from"]), ("bse", {"from": "2999-01-01"}, ["from"]),
+                 ("bse", {"d2": -1}, ["d2"]), ("bse", {"margin": 0}, ["margin"]), ("bse", {"margin": 101}, ["margin"]), ("bse", {"fee": -100}, ["fee"]),
+                 ("nse", {"margin": 60}, ["margin"]), ("mcx", {"fee": 8}, ["fee"]), ("bse", {"from": "2026-02-30"}, ["from"]), ("bse", {"from": "2999-01-01"}, ["from"]),
                  ("bse", {"adr": 25}, ["adrQ"]), ("bse", {"adr": 25, "adrQ": "Q5 FY 2027"}, ["adrQ"]), ("bse", {"adr": None, "adrQ": "Q3 FY 2027"}, ["adrQ"]),
                  ("bse", {"adrQ": "Q3 FY 2027"}, ["adrQ"]), ("bse", {"adr": 0, "adrQ": "Q3 FY 2027"}, ["adr"]),
                  ("bse", {"w0": 30}, ["w0", "w1", "w2"]), ("bse", {"pe0": 60}, ["pe0", "pe1", "pe2"]),
@@ -243,7 +244,7 @@ class WhatIsSaved(unittest.TestCase):
         self.assertEqual((got["rows"], got["log"]), ([], []))
 
     def test_usable_inputs_are_accepted(self):
-        good = [{"adr": None}, {"adr": 25.5, "adrQ": "Q4 FY 2027"}, {"w0": 0, "w1": 0, "w2": 100}, {"from": None}, {"d2": 0}, {"pe0": 45, "pe1": 45, "pe2": 45}, {}]
+        good = [{"adr": None}, {"adr": 25.5, "adrQ": "Q4 FY 2027"}, {"w0": 0, "w1": 0, "w2": 100}, {"from": None}, {"d2": 0}, {"margin": 53.5, "fee": 0}, {"pe0": 45, "pe1": 45, "pe2": 45}, {}]
         for i in good:
             with self.subTest(inputs=i):
                 self.assertEqual(run([post(i)])["out"][0]["status"], 200)
@@ -267,6 +268,7 @@ class SameRulesAsTheDashboard(unittest.TestCase):
 
     def test_the_same_inputs_and_values(self):
         self.assertEqual(js_api("m.EDITABLE"), js_eval(self.PAGE, "VALUATION_EDITABLE"))
+        self.assertEqual(js_api("m.ONLY"), js_eval(["VALUATION_ONLY"], "VALUATION_ONLY"))
         expr = "%s.flatMap(k => DATA.map(x => %s(k, x)))"
         self.assertEqual(js_api(expr % ("m.EDITABLE", "m.inputOk"), self.VALUES), js_eval(self.PAGE, expr % ("VALUATION_EDITABLE", "valuationInputOk"), self.VALUES))
 

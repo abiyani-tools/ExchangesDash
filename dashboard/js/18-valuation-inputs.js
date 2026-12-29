@@ -5,7 +5,8 @@
 // VALUATION INPUTS — a side drawer on the Valuation Model tab (js/14-valuation.js)
 // ========================
 // The editable inputs of the exchange on show (ADR estimate, QoQ ADR growth, P/E,
-// method weights, the discount to today, the regression's data-from date). An edit is a
+// method weights, the discount to today, the regression's data-from date; for BSE also the
+// PAT margin and the fee step-up). An edit is a
 // what-if in this browser, over the inputs everyone sees, until Save for everyone and its
 // PIN (js/18-valuation-save.js); under them, folded, what
 // they feed (the ADR reference, the fixed inputs, the fit from that date). Each
@@ -15,8 +16,9 @@
 // Table rows: sec = section heading; key = editable input (a number, or a date with
 // type 'date'); out = read-only figure (valuationInputsCell); note = the line under the label.
 // band: the exchange's Regression band (v.band from valuation_inputs.json), which the SE and A/B notes name.
-function valuationInputsRows(qLabel, fy, band) {
-  const pct = band === 'pct';
+// ex: the exchange, for the inputs only some have (VALUATION_ONLY).
+function valuationInputsRows(qLabel, fy, band, ex) {
+  const pct = band === 'pct', has = valuationEditable(ex);
   const y1 = valuationFYShort(fy), y0 = valuationFYShort(fy - 1);
   return [
     { sec: 'Inputs' },
@@ -31,8 +33,12 @@ function valuationInputsRows(qLabel, fy, band) {
     { key: 'w2', label: 'Weight · ADR model, %', step: 5 },
     { out: 'wSum', label: 'Weight check', note: 'must be 100 %' },
     { key: 'd2', label: `Discount ${y0} → today, %`, step: 0.25, note: `ADR model: the ${y1}-end target ÷ (1 + discount to ${y0} end) ÷ (1 + this)` },
+    { key: 'margin', label: 'PAT margin, %', step: 0.5, note: `on ${y1}’s total income, ADR model` },
+    { key: 'fee', label: 'Fee step-up, %', step: 0.5, note: 'what the 1 Jan 2027 fees add to ADR, in all three methods. Only revenue at the old fees is stepped up, so on the 45 DMA it fades to nothing as new sessions replace old ones; 0 = none' },
+    { out: 'feeTo', label: 'Fee change from turnover', note: 'the last 45 sessions re-priced at the new fees, to check the step-up against' },
     { sec: 'ADR reference · ₹ Cr / session at today’s rates' },
     { out: 'adr45', label: 'Current 45 DMA ADR', note: `last 45 sessions: ${qLabel}’s ADR in the 45 DMA table, and the ADR model’s start` },
+    { out: 'adr45up', label: '45 DMA with the fee step-up', note: 'what Regression and Ratio are priced at in the 45 DMA table' },
     { out: 'qAdr', label: `${qLabel} ADR to date`, note: 'for reference' },
     { out: 'adrFY', label: `${y1} average ADR, from the 45 DMA`, note: 'ADR model, 45 DMA table' },
     { out: 'adrFYEst', label: `${y1} average ADR, from the estimate`, note: 'ADR model, estimate table' },
@@ -56,7 +62,7 @@ function valuationInputsRows(qLabel, fy, band) {
     { out: 'rSd', label: 'Price ÷ MA, σ ×', note: 'Ratio Bear / Bull = mean ∓ σ' },
     { out: 'pub', label: 'Published fit', note: 'the Regression tab’s: MA over all revenue' },
     { out: 'cmp', label: 'CMP, ₹' },
-  ];
+  ].filter(r => (r.key ? has.includes(r.key) : r.out === 'margin' ? !has.includes('margin') : !['feeTo', 'adr45up'].includes(r.out) || has.includes('fee')));
 }
 
 // Text of a read-only cell for one exchange (d: valuationExchange's result with its context
@@ -79,6 +85,8 @@ function valuationInputsCell(key, d, v, m) {
   if (!c) return dash;
   switch (key) {
     case 'adr45': return fmtNum(c.adr45, 2);
+    case 'adr45up': return `${fmtNum(m.dma.adr, 2)} <span class="rx-vi-sub">${rxSignedPct(m.dma.lift - 1, 1)}</span>`;
+    case 'feeTo': return c.fwd && c.fwd.changeFrom ? rxSignedPct(c.fwd.estFactor - 1, 2) : dash;
     case 'qAdr': return `${fmtNum(c.qAdr, 2)} <span class="rx-vi-sub">${c.qN} sessions</span>`;
     case 'adrFY': return fmtNum(m.path.adr, 2);
     case 'adrFYEst': return v.adr == null ? '<span class="rx-vi-sub">no estimate</span>' : fmtNum(m.pathEst.adr, 2);
@@ -121,7 +129,7 @@ function valuationTargetTiles(list, defaults, overrides, shownEx) {
     const m = c ? valuationModel(c, v, SHARES_OUTSTANDING_CR[d.ex].value) : null;
     const t = m && m.est, avg = t && t.avg;
     return rxKpi(`${name} · base case target`, avg ? rxRupee(avg[1]) : '—',
-      avg ? `${d.c.cmp ? `Upside ${valuationUpHTML(avg[1], d.c.cmp)} · CMP ${rxRupee(d.c.cmp)}` : 'no CMP yet'}<br>Bear ${rxRupee(avg[0])} · Bull ${rxRupee(avg[2])} · ADR ${fmtNum(t.adr, 2)}${m.estIsDma ? ' (45 DMA)' : ''}`
+      avg ? `${d.c.cmp ? `Upside ${valuationUpHTML(avg[1], d.c.cmp)} · CMP ${rxRupee(d.c.cmp)}` : 'no CMP yet'}<br>Bear ${rxRupee(avg[0])} · Bull ${rxRupee(avg[2])} · ADR ${fmtNum(t.adr0, 2)}${m.estIsDma ? ' (45 DMA)' : ''}${valuationStepped(t) ? ` ${rxSignedPct(t.lift - 1, 1)} fees` : ''}`
         : 'no method has a value', { accent: d.ex === shownEx });
   }).join('');
 }
@@ -135,7 +143,7 @@ function openValuationDrawer(ctx) {
   const latest = () => data.c && data.c.lastDate;
   const anyC = data.c;
   const qLabel = anyC ? `Q${anyC.start.q} ${valuationFYShort(anyC.start.fy)}` : 'This quarter';
-  const rows = valuationInputsRows(qLabel, anyC ? anyC.start.fy + 1 : defaults.fy, defaults.ex[ex].band);
+  const rows = valuationInputsRows(qLabel, anyC ? anyC.start.fy + 1 : defaults.fy, defaults.ex[ex].band, ex);
   let overrides = readValuationOverrides();
 
   // Sections: inputs and the data-from date in view; reference figures folded
@@ -185,7 +193,7 @@ function openValuationDrawer(ctx) {
       const n = q(`[data-vd-out="${r.out}"]`);
       if (n) n.innerHTML = valuationInputsCell(r.out, { ...data, c }, v, m);
     });
-    VALUATION_EDITABLE.forEach(k => {
+    valuationEditable(ex).forEach(k => {
       const i = q(`input[data-vd="${k}"]`);
       if (!i) return;
       i.classList.toggle('is-edited', edited.includes(k));

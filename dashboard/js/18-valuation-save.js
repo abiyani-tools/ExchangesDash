@@ -63,7 +63,7 @@ function valuationWithShared(file, shared) {
   out.can_save = shared.can_save;
   VALUATION_EXCHANGES.forEach(ex => {
     const s = shared.saved[ex] || {}, inputs = s.inputs || {}, v = { ...file.ex[ex] }, bad = [];
-    VALUATION_EDITABLE.forEach(k => {
+    valuationEditable(ex).forEach(k => {
       if (!(k in inputs)) return;
       if (valuationInputOk(k, inputs[k])) v[k] = inputs[k]; else bad.push(k);
     });

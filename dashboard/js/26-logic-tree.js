@@ -195,7 +195,7 @@ async function ltExchange(ex, defaults, s) {
   const c = valuationFitted(c0, v.from);
   const m = valuationModel(c, v, SHARES_OUTSTANDING_CR[ex].value);
   const sx = ltWithWeights(s, v);
-  const st = { ex, c, rows, vals: m.dma.vals, adr45: m.dma.adr, price: c.cmp, live: c.cmpLive ? { hhmm: null } : null, error: null, s: sx,
+  const st = { ex, c, rows, vals: m.dma.vals, adr45: m.dma.adr0, step: valuationStepped(m.dma) ? ` × ${fmtNum(m.dma.lift, 3)} for the ${valuationStepText(m.dma, v)}` : '', price: c.cmp, live: c.cmpLive ? { hhmm: null } : null, error: null, s: sx,
     band: valuationRegBand(c.fit, v.band) };
   return ltRead(st, sx);
 }
@@ -263,7 +263,7 @@ function ltScoreTable(st, s) {
   const rows = val.methods.map(m => `<tr><td>${m.label}</td><td>${valuationPct(m.w)}</td>${m.vals ? m.vals.map(x => `<td>${rxRupee(x)}</td>`).join('') : '<td colspan="3" class="rx-l rx-foot">no value (see the Valuation Model tab)</td>'}<td>${ltSd(m.z)}</td><td>${ltScoreTxt(m.score)}</td></tr>`).join('');
   const dropped = val.methods.filter(m => m.w > 0 && m.score == null).map(m => m.label);
   return rxPanel({
-    title: 'Valuation score', meta: `at ${rxRupee(st.price, 1)} · Valuation Model’s 45 DMA table (ADR ${fmtNum(st.adr45, 2)})`,
+    title: 'Valuation score', meta: `at ${rxRupee(st.price, 1)} · Valuation Model’s 45 DMA table (ADR ${fmtNum(st.adr45, 2)}${st.step || ''})`,
     body: `<div class="rx-pb rx-scroll"><table class="rx-table"><thead><tr><th scope="col">Method</th><th scope="col">Weight</th><th scope="col">Bear</th><th scope="col">Base</th><th scope="col">Bull</th><th scope="col">Price vs base</th><th scope="col">Score</th></tr></thead>
       <tbody>${rows}<tr class="rx-sub"><td>Weighted score</td><td>${val.wUsed ? valuationPct(val.wUsed) : '—'}</td><td colspan="4"></td><td><strong>${ltScoreTxt(val.score)}</strong></td></tr></tbody></table></div>`,
     foot: `Price vs base: in that method’s own SDs, above the base in (Bull − Base), below it in (Base − Bear). Score: ${s.anchors.map(([z, x]) => `${ltSd(z)} → ${fmtNum(x, 1)}`).join(', ')}, linear between.${dropped.length ? ` ${dropped.join(' and ')} ${dropped.length > 1 ? 'have' : 'has'} no value, so the weights of the others are rescaled.` : ''}`,

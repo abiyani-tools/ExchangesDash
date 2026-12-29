@@ -518,7 +518,8 @@ function shareMethodsHTML(ex, val) {
     return rxKpi(`${label} · weight ${valuationPct(w[i])}`, x ? rxRupee(x[1]) : '—', x ? sub(x) : escHtml(why[k]));
   });
   tiles.push(rxKpi('Weighted average', t.avg ? rxRupee(t.avg[1]) : '—', t.avg ? sub(t.avg) : 'no method with a weight has a value', { accent: true }));
-  const at = m.estIsDma ? `the 45 DMA, ADR ₹${fmtNum(t.adr, 2)} Cr (no estimate set)` : `the ADR estimate, ₹${fmtNum(t.adr, 2)} Cr`;
+  const at = (m.estIsDma ? `the 45 DMA, ADR ₹${fmtNum(t.adr0, 2)} Cr (no estimate set)` : `the ADR estimate, ₹${fmtNum(t.adr0, 2)} Cr`)
+    + (valuationStepped(t) ? `, × ${fmtNum(t.lift, 3)} for the ${valuationStepText(t, v)}` : '');
   return rxPanel({ title, meta: `Valuation Model · ₹ per share · at ${at} · CMP ${rxRupee(cmp, 2)} (${valuationCmpWhen(c)})`, right,
     body: valuationSharedNotes(val.defaults, ex) + rxKpis(tiles, `${SHARE_EXCHANGE_NAMES[ex]} fair value by method`),
     foot: `The Valuation Model tab’s figures with its inputs (P/E ${fmtNum(v.pe0, 0)} / ${fmtNum(v.pe1, 0)} / ${fmtNum(v.pe2, 0)}, ADR growth ${fmtNum(v.g, 1)} % a quarter). `
