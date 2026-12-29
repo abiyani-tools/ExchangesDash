@@ -39,7 +39,7 @@ Deploys: Vercel's project root is `dashboard/`; `vercel-ignore-build.sh` skips b
 
 ## Dashboard (summary)
 
-`dashboard/index.html` + one vanilla-JS file per tab in `dashboard/js/` (Chart.js) + `style.css`. Classic scripts sharing one global scope, loaded in name order: a new file needs its `<script>` tag, load-time code may only use what earlier files declare, and no top-level name may be declared twice (`tests/test_dashboard_js.py`). An **Exchanges | Brokers | MTF** switch; views register with `registerModeView`. Shared helpers and the `rx*` components live in `00-core.js`; domain pieces stay with their tab. The whole dashboard is at standard rates (no fee toggle). `/api/live` and `/api/revenue` are cached at Vercel's edge, so never add cache-busting query parameters to `/api/*` URLs. `dashboard/middleware.js` puts everything behind Microsoft sign-in once `AUTH_REQUIRED` is `1` (`docs/AUTH.md`). Tab-by-tab detail: `docs/areas/dashboard.md`.
+`dashboard/index.html` + one vanilla-JS file per tab in `dashboard/js/` (Chart.js) + `style.css`. Classic scripts sharing one global scope, loaded in name order: a new file needs its `<script>` tag, load-time code may only use what earlier files declare, and no top-level name may be declared twice (`tests/test_dashboard_js.py`). An **Exchanges | Brokers | MTF** switch; views register with `registerModeView`. Shared helpers and the `rx*` components live in `00-core.js`; domain pieces stay with their tab. The whole dashboard is at standard rates (no fee toggle). `/api/live` and `/api/revenue` are cached at Vercel's edge, so never add cache-busting query parameters to `/api/*` URLs. `dashboard/middleware.js` puts everything behind Microsoft sign-in once `AUTH_REQUIRED` is `1` (`docs/AUTH.md`). `/api/pulse` feeds OctoTusk's Tusk Pulse page (own token, `PULSE_READ_TOKEN`). Tab-by-tab detail: `docs/areas/dashboard.md`.
 
 ## Business rules
 
@@ -53,7 +53,7 @@ One line each; the full rule, with dates and sources, is in `docs/areas/business
 - NSE commodity shares are per underlying, never per contract; NSE's commodity charges are never added to NSE's `total_rev`.
 - Muhurat and DR-test sessions and each exchange's holidays live in `scripts/trading_calendar.py`; special sessions stay out of every average and count. Add next year's lists each December and move `HOLIDAYS_KNOWN_TO`.
 - Live samples are keyed on the exchange's trade date, never the wall clock; EOD is 16:00 IST.
-- Expiry rules live only in `scripts/expiry_calendar.py` (JS copy `EXPIRY_RULES`, checked by `check_expiry_calendar.py`); a holiday moves expiry to the previous trading day.
+- Expiry rules live only in `scripts/expiry_calendar.py` (JS copies `EXPIRY_RULES`, checked by `check_expiry_calendar.py` and `tests/test_pulse_api.py`); a holiday moves expiry to the previous trading day.
 - Activity counts (contracts, trades) ride along for downstream users; a count not published is `null`, never 0.
 - Delivery % is Σ delivered ÷ Σ traded over a period (NSE: EQ series only), never a mean of daily %; a missing day is `null`.
 - A known-wrong stored NSE cash turnover is fixed through `NSE_CASH_CORRECTIONS`, never by hand.
