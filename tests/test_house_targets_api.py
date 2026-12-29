@@ -33,6 +33,8 @@ const { CORE, ROOT, FILES, saved, edit } = CFG;
 const core = require(CORE), files = {}, reads = [];
 for (const ex of core.EXCHANGES) for (const k of ['dashboard_data', 'share_analysis']) files[`data/${ex}_${k}.json`] = JSON.parse(fs.readFileSync(`${ROOT}/data/${ex}_${k}.json`, 'utf8'));
 files['data/valuation_inputs.json'] = JSON.parse(fs.readFileSync(`${ROOT}/data/valuation_inputs.json`, 'utf8'));
+// The fixed inputs' year as the data stand, so these tests outlive the April roll (its own test sets it back)
+files['data/valuation_inputs.json'].fy = +files['data/bse_dashboard_data.json'].daily_all.at(-1).fy_quarter.slice(-4) + 1;
 new Function('files', edit || '')(files);
 const read = f => { reads.push(f); return files[f] ? JSON.stringify(files[f]) : fs.readFileSync(`${ROOT}/${f}`, 'utf8'); };
 const got = core.makeTargets(read)(saved);
@@ -63,8 +65,9 @@ def compare(saved=None, edit=""):
 
 
 def table_average(html):
-    """The Weighted average row of the tab's 'ADR estimate' table: [bear, base, bull] as printed."""
-    table = re.search(r'aria-label="ADR estimate triangulation".*?</table>', html, re.S).group(0)
+    """The Weighted average row of the tab's 'ADR estimate' table (its 45 DMA one while the estimate is blank): as printed."""
+    table = (re.search(r'aria-label="ADR estimate triangulation".*?</table>', html, re.S)
+             or re.search(r'aria-label="45 DMA triangulation".*?</table>', html, re.S)).group(0)
     row = next(r for r in re.findall(r"<tr.*?</tr>", table, re.S) if "eighted average" in r)
     cells = [re.sub(r"<[^>]+>", "", c).strip() for c in re.findall(r"<td[^>]*>(.*?)</td>", row, re.S)]
     return [int(c.replace(",", "").replace("₹", "")) for c in cells[1:4]]
@@ -108,6 +111,18 @@ class SameAsThePage(unittest.TestCase):
         self.assertEqual((t["discount_to_today_pct"], t["discount_to_fy_end_pct"], t["next_year_growth_pct"]), (5, 18, 18))
         self.assertEqual(t["y2_fy"], t["y1_fy"] + 1)
 
+    def test_an_estimate_without_a_quarter_is_not_called_current(self):
+        blank = "for (const e of ['bse', 'mcx', 'nse']) delete files['data/valuation_inputs.json'].exchanges[e].editable.adr_estimate_quarter;"
+        ex = compare({"nse": {"adr": 70, "adrQ": "Q3 FY 2027"}}, blank)["got"]["exchanges"]
+        self.assertEqual((ex["mcx"]["estimate"]["quarter"], ex["mcx"]["estimate"]["stale"]), (None, None))
+        self.assertEqual(ex["nse"]["estimate"]["quarter"], "Q3 FY 2027")
+        self.assertIsInstance(ex["nse"]["estimate"]["stale"], bool)
+
+    def test_a_blank_estimate_uses_the_45_day_average_as_the_page_does(self):
+        out = compare({"mcx": {"adr": None}})
+        self.assertSameAsTab(out)
+        self.assertEqual(out["got"]["exchanges"]["mcx"]["estimate"], {"adr": None, "quarter": None, "stale": False, "is_45dma": True})
+
     def test_no_name_goes_out(self):
         self.assertNotIn("asha", json.dumps(compare({"bse": BSE_SAVE})["got"]))
 
@@ -125,13 +140,18 @@ class NeverAPartialAnswer(unittest.TestCase):
         self.assertIsNone(out["exchanges"]["bse"])
         self.assertIn("pe1", out["unavailable"]["bse"])
 
+    def test_fixed_inputs_for_another_year_make_every_exchange_unavailable(self):
+        out = compare(edit="files['data/valuation_inputs.json'].fy -= 1;")["got"]
+        self.assertEqual(set(out["exchanges"].values()), {None})
+        self.assertTrue(all("fixed inputs are for FY" in w for w in out["unavailable"].values()), out["unavailable"])
+
     def test_no_daily_rows(self):
         cfg = {"CORE": str(CORE), "ROOT": str(DASHBOARD)}
         out = node(f"""const {{ CORE, ROOT }} = {json.dumps(cfg)}, fs = require('fs');
           const read = f => f === 'data/nse_dashboard_data.json' ? '{{"daily_all":[]}}' : fs.readFileSync(ROOT + '/' + f, 'utf8');
           const none = {{ inputs: {{}}, updated_at: null }};
           process.stdout.write(JSON.stringify(require(CORE).makeTargets(read)({{ bse: none, mcx: none, nse: none }})));""")
-        self.assertEqual((out["exchanges"]["nse"], out["unavailable"]), (None, {"nse": "no daily rows"}))
+        self.assertEqual((out["exchanges"]["nse"], out["unavailable"]["nse"]), (None, "no daily rows"))
 
 
 def call(headers=None, env=None, method="GET", rows=(), fail=False):
@@ -161,7 +181,8 @@ class Handler(unittest.TestCase):
         out = call(self.AUTH, rows=[{"exchange": "bse", "inputs": BSE_SAVE, "updated_at": SAVED_AT, "updated_by": "asha@tuskinvest.com"}])
         self.assertEqual((out["status"], out["headers"]["cache-control"]), (200, "private, no-store"))
         self.assertEqual(sorted(out["body"]["exchanges"]), ["bse", "mcx", "nse"])
-        self.assertEqual(out["body"]["exchanges"]["bse"]["saved_at"], SAVED_AT)
+        bse = out["body"]["exchanges"]["bse"]   # null once the file's year is past, from April until it is updated
+        self.assertTrue(bse["saved_at"] == SAVED_AT if bse else "fixed inputs" in out["body"]["unavailable"]["bse"])
         self.assertNotIn("asha", json.dumps(out["body"]))
 
     def test_unreadable_saved_inputs_never_become_the_files_defaults(self):

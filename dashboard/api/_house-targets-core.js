@@ -58,6 +58,8 @@ function exchangeTargets(M, defaults, c0, ex) {
   const m = M.valuationModel(c, v, M.SHARES_OUTSTANDING_CR[ex].value);
   const today = m.est.avg && Array.from(m.est.avg);
   if (!allNum(today)) return { reason: 'no weighted average' };
+  // The page still prints a figure here, under a warning: other income, margin and sessions are another year's
+  if (m.path.fy !== defaults.fy) return { reason: `fixed inputs are for FY ${defaults.fy}, the model now runs to FY ${m.path.fy}` };
   if (m.est.dropped.length) return { reason: `no value for: ${m.est.dropped.join(', ')}` };
   const y1 = today.map(x => x * (1 + v.d2 / 100) * (1 + v.d1 / 100));
   const y2 = y1.map(x => x * (1 + NEXT_YEAR_GROWTH_PCT / 100));
@@ -69,8 +71,8 @@ function exchangeTargets(M, defaults, c0, ex) {
     discount_to_fy_end_pct: v.d1, discount_to_today_pct: v.d2, next_year_growth_pct: NEXT_YEAR_GROWTH_PCT,
     data_date: c0.lastDate, quarter: c0.qLabel,
     saved_at: saved.updated_at,
-    estimate: { adr: v.adr, quarter: m.estIsDma ? null : m.estQ, stale: m.estStale, is_45dma: m.estIsDma },
-    fixed_inputs_fy: defaults.fy,
+    // quarter / stale are null when the inputs do not say which quarter the estimate is for: unknown, not current
+    estimate: { adr: v.adr, quarter: m.estIsDma ? null : v.adrQ || null, stale: m.estIsDma || v.adrQ ? m.estStale : null, is_45dma: m.estIsDma },
   };
 }
 

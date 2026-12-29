@@ -11,8 +11,9 @@
  *         inputs could not be read or the files could not be used.
  *
  * y1 = today × (1 + discount to today) × (1 + discount to FY end); y2 = y1 × 1.18: the
- * steps of the vF files' Summary sheet. An exchange whose table lacks a method, or whose
- * saved inputs cannot be used, is null with the reason, never a partial average.
+ * steps of the vF files' Summary sheet. An exchange whose table lacks a method, whose saved
+ * inputs cannot be used or whose fixed inputs are for another year is null with the reason,
+ * never a partial average.
  *
  * The saved inputs are the point: if they cannot be read this answers 502 and never the
  * file's defaults, which would look like a real change of target. No names go out.
