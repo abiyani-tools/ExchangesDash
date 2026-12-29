@@ -564,6 +564,7 @@ async function buildMcxCompetition() {
     ${rxPanel({ title: 'MCX revenue at risk from NSE', meta: '<span data-cc="riskmeta"></span>',
       body: `<div class="rx-pb">
           <p class="cc-risk-read" data-cc="riskread"></p>
+          <div data-cc="riskinputs"></div>
           <div data-cc="riskkpis"></div>
           <div class="cc-risk-in" data-cc="riskin">
             <span class="cc-risk-in-h">Assumed share of NSE's volume that would otherwise trade on MCX</span>
@@ -864,13 +865,14 @@ async function buildMcxCompetition() {
   }));
   q('riskreset').addEventListener('click', () => { sub = { ...subDefaults }; ccSubsSave(sub, subDefaults); showSubs(); drawRisk(); });
   showSubs();
-  // MCX's valuation inputs (sessions, PAT margin, base P/E, with this browser's edits) and the
-  // shared substitution defaults; the year's figures appear once they load
+  // MCX's valuation inputs (sessions, PAT margin, base P/E: as saved for everyone, with this
+  // browser's edits) and the file's substitution defaults; the year's figures appear once they load
   loadValuationDefaults().then(defaults => {
     if (!defaults || defaults.error || seq !== ccBuildSeq) return;
     for (const k of ['ord', 'exp']) if (defaults.comp && defaults.comp[k] != null) subDefaults[k] = defaults.comp[k];
     sub = ccSubs(subDefaults);
     val = valuationInputsFor(defaults, readValuationOverrides(), 'mcx').v;
+    q('riskinputs').innerHTML = valuationSharedNotes(defaults, 'mcx');
     showSubs();
     drawRisk();
   }).catch(() => { /* no year figures */ });

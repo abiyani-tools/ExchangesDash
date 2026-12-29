@@ -5,8 +5,9 @@
 // VALUATION INPUTS — a side drawer on the Valuation Model tab (js/14-valuation.js)
 // ========================
 // The editable inputs of the exchange on show (ADR estimate, QoQ ADR growth, P/E,
-// method weights, the discount to today, the regression's data-from date), saved in this browser over the
-// shared defaults in dashboard/data/valuation_inputs.json; under them, folded, what
+// method weights, the discount to today, the regression's data-from date). An edit is a
+// what-if in this browser, over the inputs everyone sees, until Save for everyone and its
+// PIN (js/18-valuation-save.js); under them, folded, what
 // they feed (the ADR reference, the fixed inputs, the fit from that date). Each
 // edit re-renders the Valuation Model behind the drawer. The model is
 // valuationModel in js/14-valuation.js.
@@ -18,7 +19,7 @@ function valuationInputsRows(qLabel, fy, band) {
   const pct = band === 'pct';
   const y1 = valuationFYShort(fy), y0 = valuationFYShort(fy - 1);
   return [
-    { sec: 'Inputs · saved in this browser' },
+    { sec: 'Inputs' },
     { key: 'adr', label: 'ADR estimate, ₹ Cr / session', step: 0.1, note: `${qLabel}’s ADR in the estimate table: Regression, Ratio and the ADR model’s start; blank = no estimate (the 45 DMA table only)` },
     { key: 'g', label: 'QoQ ADR growth, %', step: 0.5, note: `each quarter from ${qLabel} to Q4 ${y1}, ADR model` },
     { out: 'gA', label: 'Implied annual growth', note: '(1 + QoQ)⁴ − 1' },
@@ -42,7 +43,7 @@ function valuationInputsRows(qLabel, fy, band) {
     { out: 'days', label: `Sessions in ${y1}` },
     { out: 'shares', label: 'Shares outstanding, Cr' },
     { out: 'd1', label: `Discount ${y1} → ${y0}` },
-    { sec: 'Regression and ratio · 45-session fit · saved in this browser' },
+    { sec: 'Regression and ratio · 45-session fit' },
     { key: 'from', type: 'date', label: 'Regression data from', note: 'revenue and prices from this date, the 45 DMA built from it; blank = the published fit (its own start, MA over all revenue)' },
     { out: 'first', label: 'First point in the fit', note: 'the close after the 45th session from the date' },
     { out: 'n', label: 'Sessions in the fit' },
@@ -128,7 +129,8 @@ function valuationTargetTiles(list, defaults, overrides, shownEx) {
 // Opens the drawer on one exchange's inputs. ctx: { ex, defaults, data (its
 // valuationExchange result), onChange (re-renders the Valuation Model) }
 function openValuationDrawer(ctx) {
-  const { ex, defaults, data, onChange } = ctx;
+  const { ex, data, onChange } = ctx;
+  let { defaults } = ctx;   // the save panel moves it onto a colleague's save (rebase)
   const name = SHARE_EXCHANGE_NAMES[ex];
   const latest = () => data.c && data.c.lastDate;
   const anyC = data.c;
@@ -148,17 +150,32 @@ function openValuationDrawer(ctx) {
     const shown = g.rows.filter(r => gi === 0 || r.key);
     const folded = g.rows.filter(r => gi !== 0 && !r.key);
     const title = gi === 3 ? 'Regression and ratio fit' : g.sec;
-    return (shown.length ? `<div class="rx-drawer-sec">${gi === 3 ? 'Regression data from · saved in this browser' : g.sec}</div>${shown.map(row).join('')}` : '')
+    return (shown.length ? `<div class="rx-drawer-sec">${gi === 3 ? 'Regression data from' : g.sec}</div>${shown.map(row).join('')}` : '')
       + (folded.length ? `<details class="rx-how"><summary>${title}</summary>${folded.map(row).join('')}</details>` : '');
   }).join('');
 
   const el = openRxDrawer({
     title: `${name} valuation inputs`,
-    body: `<p class="rx-drawer-note">Saved in this browser over the shared defaults; the tables behind update as you type. Light-blue boxes are inputs; an amber edge marks one edited from the default.</p>
+    body: `<p class="rx-drawer-note">Only you see your edits until you save them for everyone, at the foot of this panel. The tables behind update as you type. Light-blue boxes are inputs; an amber edge marks one you have changed.</p>
       ${body}
-      <div class="rx-drawer-acts"><span data-vd-edited></span></div>`,
+      <div class="rx-save" data-vd-save></div>`,
+    onClose: () => { VALUATION_DRAWER = null; applyValuationLater(); },
   });
   const q = sel => el.querySelector(sel);
+  const panel = valuationSavePanel(q('[data-vd-save]'), {
+    ex, defaults,
+    rebase: d => { defaults = d; el.querySelectorAll('input[data-vd]').forEach(showInUse); update(); if (onChange) onChange(d); },
+    inputs: d => valuationInputsFor(d, overrides, ex, latest()),
+    lock: on => el.querySelectorAll('input[data-vd]').forEach(i => { i.disabled = on; }),
+    discard: () => {
+      overrides = { ...overrides };
+      delete overrides[ex];
+      save();
+      el.querySelectorAll('input[data-vd]').forEach(showInUse);
+    },
+  });
+  VALUATION_DRAWER = { ex, onNewer: panel.onNewer };
+  delete VALUATION_NOTES[ex];   // read, or about to be out of date
 
   function update() {
     const { v, edited } = valuationInputsFor(defaults, overrides, ex, latest());
@@ -175,9 +192,7 @@ function openValuationDrawer(ctx) {
       if (document.activeElement !== i) i.value = valuationInputShown(v, k);
       if (k === 'adr') i.placeholder = data.c ? fmtNum(data.c.adr45, 2) : '45 DMA';
     });
-    q('[data-vd-edited]').innerHTML = edited.length
-      ? `${rxChip(`Edited: ${edited.map(k => VALUATION_INPUT_LABELS[k]).join(', ')}`, 'edit')} <button type="button" class="rx-btn" data-vd-reset>Reset ${name} to the defaults</button>`
-      : '<span class="rx-foot">All inputs at the shared defaults.</span>';
+    panel.draw();
   }
   const save = () => { writeValuationOverrides(overrides); update(); if (onChange) onChange(); };
   const showInUse = i => { i.value = valuationInputShown(valuationInputsFor(defaults, overrides, ex, latest()).v, i.dataset.vd); };
@@ -195,7 +210,7 @@ function openValuationDrawer(ctx) {
       value = parseFloat(text);
     }
     if (!valuationInputOk(key, value, latest())) return;
-    overrides = setValuationOverride(overrides, defaults, ex, key, value);
+    overrides = setValuationOverride(overrides, defaults, ex, key, value, anyC && anyC.qLabel);
     save();
   });
   // Leaving a field shows the value in use (an unusable entry reverts); an ADR box left
@@ -213,13 +228,6 @@ function openValuationDrawer(ctx) {
   el.addEventListener('focusout', e => {
     const i = e.target.closest && e.target.closest('input[data-vd]');
     if (i && i.type === 'date') showInUse(i);
-  });
-  el.addEventListener('click', e => {
-    if (!(e.target.closest && e.target.closest('[data-vd-reset]'))) return;
-    overrides = { ...overrides };
-    delete overrides[ex];
-    save();
-    el.querySelectorAll('input[data-vd]').forEach(showInUse);
   });
   update();
 }

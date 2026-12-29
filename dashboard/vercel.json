@@ -6,6 +6,9 @@
     },
     "api/pulse.js": {
       "regions": ["bom1"]
+    },
+    "api/valuation-inputs.js": {
+      "regions": ["bom1"]
     }
   },
   "crons": [
@@ -98,6 +101,15 @@
         {
           "key": "Cache-Control",
           "value": "private, no-store"
+        }
+      ]
+    },
+    {
+      "source": "/api/valuation-inputs",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store"
         }
       ]
     },

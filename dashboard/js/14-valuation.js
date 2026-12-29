@@ -117,9 +117,10 @@ function safeHttpUrl(u) {
 // as the start quarter's ADR (the workbook's "Tusk Input" block). Blank = no estimate:
 // both tables are the 45 DMA one. Every ADR is at standard rates, the basis the fits are
 // built on (the whole dashboard is).
-// Inputs: the shared defaults in dashboard/data/valuation_inputs.json (hand-edited;
-// without it the tabs say so and show no targets), with this browser's edits from
-// the inputs drawer (js/18-valuation-inputs.js) on top.
+// Inputs: the defaults in dashboard/data/valuation_inputs.json (hand-edited; without it the
+// tabs say so and show no targets), the inputs saved for everyone over them
+// (js/18-valuation-save.js), and this browser's unsaved edits from the inputs drawer
+// (js/18-valuation-inputs.js) on top.
 
 
 // The workbook's column order
@@ -177,27 +178,44 @@ function valuationDefaultsFrom(json) {
   return { fy: json.fy, ex: out, comp, bandBad };
 }
 
+let VALUATION_FILE = null;                // valuation_inputs.json, parsed once: a save is applied over it without a new download
 let VALUATION_DEFAULTS_CACHE = null;
+let VALUATION_DEFAULTS_LOADING = null;   // tabs built together share one load, so they cannot differ
 
-// The shared defaults: { fy, ex, error: null }, or { error } saying why
-// valuation_inputs.json did not load (a failed load is retried on the next call)
+// The inputs everyone sees: valuation_inputs.json with the saved inputs over it
+// (valuationWithShared), { fy, ex, saved, sharedError, error: null }; or { error } saying why
+// the file did not load. A failed load of either is retried on the next call; a sharedError
+// is shown on every tab that uses the inputs (valuationSharedNotes).
 async function loadValuationDefaults() {
   if (VALUATION_DEFAULTS_CACHE) return VALUATION_DEFAULTS_CACHE;
+  if (!VALUATION_DEFAULTS_LOADING) VALUATION_DEFAULTS_LOADING = loadValuationDefaultsNow().finally(() => { VALUATION_DEFAULTS_LOADING = null; });
+  return VALUATION_DEFAULTS_LOADING;
+}
+
+async function loadValuationDefaultsNow() {
   try {
-    const d = valuationDefaultsFrom((await fetchDataFile('./data/valuation_inputs.json')).json);
-    if (d) return (VALUATION_DEFAULTS_CACHE = { ...d, error: null });
-    return { error: 'a value is missing or not a number' };
+    const known = VALUATION_SHARED && !VALUATION_SHARED.error ? VALUATION_SHARED : null;   // a refresh or a save just read it
+    const [file, shared] = await Promise.all([
+      VALUATION_FILE || fetchDataFile('./data/valuation_inputs.json').then(r => valuationDefaultsFrom(r.json)), known || fetchValuationShared()]);
+    if (!file) return { error: 'a value is missing or not a number' };
+    VALUATION_FILE = file;
+    if (!known) { VALUATION_SHARED = shared; VALUATION_SHARED_AT = Date.now(); }
+    const all = { ...valuationWithShared(file, VALUATION_SHARED), error: null };
+    dropSupersededEdits(all);
+    if (!all.sharedError || all.sharedOff) VALUATION_DEFAULTS_CACHE = all;
+    return all;
   } catch (e) {
     return { error: (e && e.message) || 'not loaded' };
   }
 }
 
-// The alert both tabs show without the shared defaults
+// The alert the tabs show without the file's defaults
 function valuationDefaultsMissing(defaults) {
   return `<div class="rx">${rxAlert(`<strong>Valuation inputs not loaded</strong> (dashboard/data/valuation_inputs.json: ${escHtml(defaults.error)}), so there are no targets. Reload the page to try again.`)}</div>`;
 }
 
-// This browser's edits, { bse: { pe1: 48, adr: null }, … }: only the keys typed over
+// This browser's edits, { bse: { pe1: 48, adr: 24, adrQ: 'Q3 FY 2027' }, … }: only the keys typed
+// over, an ADR estimate with the quarter it was typed in (adrQ)
 function readValuationOverrides() {
   try {
     const o = JSON.parse(localStorage.getItem(VALUATION_STORAGE_KEY) || 'null');
@@ -206,10 +224,16 @@ function readValuationOverrides() {
 }
 
 function writeValuationOverrides(o) {
+  writeValuationBase(readValuationOverrides(), o);   // which save each exchange's edits sit on
   try { localStorage.setItem(VALUATION_STORAGE_KEY, JSON.stringify(o)); } catch (e) { /* storage blocked: not remembered */ }
 }
 
 const valuationSameInput = (a, b) => (a === null || b === null || typeof a === 'string' || typeof b === 'string') ? a === b : Math.abs(a - b) < 1e-9;
+
+// The same ADR estimate: the same number for the same quarter, since 23 for Q3 and 23 for Q4 can be
+// at different fees. An estimate with no quarter matches on the number alone.
+const valuationSameEstimate = (x, xq, y, yq) => valuationSameInput(x, y) && (x === null || !xq || !yq || xq === yq);
+const valuationSameAt = (k, a, b) => (k === 'adr' ? valuationSameEstimate(a.adr, a.adrQ, b.adr, b.adrQ) : valuationSameInput(a[k], b[k]));
 
 // A usable value for an editable input: a blank (null) or positive ADR estimate, a P/E above
 // zero, a weight or discount of zero or more, QoQ growth above −100 %, a blank (null) data-from date or
@@ -223,8 +247,8 @@ function valuationInputOk(k, x, latest) {
   return x > -100;
 }
 
-// The inputs in use for one exchange: { v: defaults with this browser's edits on top,
-// edited: the keys that differ from the defaults }. Unusable saved values are ignored
+// The inputs in use for one exchange: { v: the inputs everyone sees with this browser's edits
+// on top, edited: the keys that differ from them }. Unusable saved values are ignored
 // (latest: the latest data date, which a data-from date may not pass).
 function valuationInputsFor(defaults, overrides, ex, latest) {
   const d = defaults.ex[ex], o = (overrides && overrides[ex]) || {};
@@ -233,21 +257,23 @@ function valuationInputsFor(defaults, overrides, ex, latest) {
     if (!(k in o)) return;
     const x = o[k];
     if (!valuationInputOk(k, x, latest)) return;
-    if (valuationSameInput(x, d[k])) return;
+    if (valuationSameAt(k, o, d)) return;
     v[k] = x;
     edited.push(k);
   });
-  // A typed ADR estimate is the on-screen (start) quarter's, at that quarter's fees
-  if (edited.includes('adr')) v.adrQ = null;
+  // A typed ADR estimate is for the quarter it was typed in, at that quarter's fees; one kept from
+  // before the quarter was recorded (null) is read as the on-screen (start) quarter's
+  if (edited.includes('adr')) v.adrQ = v.adr !== null && parseFYQuarter(o.adrQ) ? o.adrQ : null;
   return { v, edited };
 }
 
 // Overrides with one exchange's input set to `value` (null = a blank ADR estimate or
-// data-from date); a value equal to the default removes the edit
-function setValuationOverride(overrides, defaults, ex, key, value) {
-  const out = { ...overrides, [ex]: { ...(overrides[ex] || {}) } };
-  if (valuationSameInput(value, defaults.ex[ex][key])) delete out[ex][key];
-  else out[ex][key] = value;
+// data-from date); a value equal to the default removes the edit. q: for an ADR estimate, the
+// quarter now trading ("Q3 FY 2027"), which it is for
+function setValuationOverride(overrides, defaults, ex, key, value, q) {
+  const o = { ...(overrides[ex] || {}), [key]: value }, out = { ...overrides, [ex]: o };
+  if (key === 'adr') { if (value !== null && q) o.adrQ = q; else delete o.adrQ; }
+  if (valuationSameAt(key, o, defaults.ex[ex])) { delete o[key]; if (key === 'adr') delete o.adrQ; }
   if (!Object.keys(out[ex]).length) delete out[ex];
   return out;
 }
@@ -672,7 +698,7 @@ function valuationTabHTML(ex, defaults, c0, analysts, open) {
   // The shared estimate was set for an earlier quarter: priced at that quarter's fees until updated
   const estShort = valuationFYQuarterShort(m.estQ);
   const staleChip = m.estStale ? ` ${rxChip(`Estimate set for ${estShort}${m.estFee ? `, at its fees: × ${fmtNum(c.fwd.estFactor, 3)} to the new ones` : ''}; update it for ${qShort}`, 'warn')}` : '';
-  const editedChip = edited.length ? rxChip(`Edited: ${edited.map(k => VALUATION_INPUT_LABELS[k]).join(', ')}`, 'edit') : '';
+  const editedChip = edited.length ? rxChip(`Not saved, only you see this: ${edited.map(k => VALUATION_INPUT_LABELS[k]).join(', ')}`, 'edit') : '';
   const triPanel = (t, title, meta, aria, cls = 'rx-col-half') => rxPanel({
     cls, title, meta,
     body: `<div class="rx-pb rx-scroll">${valuationTriTable(t, v, cmp, aria)}</div>`,
@@ -687,7 +713,7 @@ function valuationTabHTML(ex, defaults, c0, analysts, open) {
   </div>`
     : `<div class="rx-row">
     ${triPanel(m.dma, `Triangulated · 45 DMA (ADR ${adrTxt(c.adr45)})`, `last ${c.n45} sessions${flagTags(c.flags)}`, '45 DMA triangulation')}
-    ${triPanel(m.est, `Triangulated · ADR estimate (ADR ${adrTxt(m.est.adr)})`, `your estimate${vs45} · ADR model grown from it${staleChip}`, 'ADR estimate triangulation')}
+    ${triPanel(m.est, `Triangulated · ADR estimate (ADR ${adrTxt(m.est.adr)})`, `the estimate${vs45} · ADR model grown from it${staleChip}`, 'ADR estimate triangulation')}
   </div>`;
 
   // Workings: the ADR model block, the ADR path, the regression and ratio figures
@@ -699,7 +725,7 @@ function valuationTabHTML(ex, defaults, c0, analysts, open) {
   const feeFirst = m.path.path.findIndex(p => p.fee);
   const feeTag = fwd.from ? `× ${fmtNum(fwd.factor, 3)} new fee rates${two && !m.estFee ? ' (45 DMA column)' : ''}` : '';
   const pathRows = m.path.path.map((p, i) => {
-    const src = [i === 0 ? (two ? `45 DMA (${c.n45} sessions) / your estimate` : `45 DMA, ${c.n45} sessions`) : `× ${fmtNum(1 + v.g / 100, 2)}`];
+    const src = [i === 0 ? (two ? `45 DMA (${c.n45} sessions) / ADR estimate` : `45 DMA, ${c.n45} sessions`) : `× ${fmtNum(1 + v.g / 100, 2)}`];
     if (i === feeFirst) src.push(feeTag);
     return `<tr><td>${p.label}${i === 0 ? ` · start${flagTags(c.flags)}` : ''}</td><td>${adrTxt(p.adr)}</td>${two ? `<td>${adrTxt(m.pathEst.path[i].adr)}</td>` : ''}<td class="rx-src">${src.join(' · ')}</td></tr>`;
   }).join('');
@@ -708,7 +734,7 @@ function valuationTabHTML(ex, defaults, c0, analysts, open) {
         <div class="rx-scroll">${valuationExcelTable(a, m.path.fy, v, cmp, aria)}</div>`;
   const excelBlocks = two
     ? excel(m.adrModel, `45 DMA table · from the 45 DMA as ${qShort} ADR`, `ADR model ${fy1} from the 45 DMA, Bear / Base / Bull`)
-      + excel(m.adrModelEst, `estimate table · from your ADR estimate`, `ADR model ${fy1} from the ADR estimate, Bear / Base / Bull`)
+      + excel(m.adrModelEst, `estimate table · from the ADR estimate`, `ADR model ${fy1} from the ADR estimate, Bear / Base / Bull`)
     : excel(m.adrModel, 'same in both tables', `ADR model ${fy1}, Bear / Base / Bull`);
   const regAt = (label, adr) => {
     const r = valuationRegression(fit, adr, v.band), k = valuationRatio(ratio, adr);
@@ -728,7 +754,7 @@ function valuationTabHTML(ex, defaults, c0, analysts, open) {
           <tbody>${pathRows}
             <tr class="rx-sub"><td>${fy1} average</td><td>${adrTxt(m.path.adr)}</td>${two ? `<td>${adrTxt(m.pathEst.adr)}</td>` : ''}<td class="rx-src">mean of its four quarters</td></tr>
           </tbody></table></div>
-        <p class="rx-foot rx-val-p">The 45 DMA ${adrTxt(c.adr45)} as ${qShort}’s ADR${two ? ` (45 DMA table) and your ADR estimate ${adrTxt(v.adr)} (estimate table)` : ''}, grown ${fmtNum(v.g, 1)} % a quarter (${fmtPct(Math.pow(1 + v.g / 100, 4) - 1)} a year).${feeNote}</p>
+        <p class="rx-foot rx-val-p">The 45 DMA ${adrTxt(c.adr45)} as ${qShort}’s ADR${two ? ` (45 DMA table) and the ADR estimate ${adrTxt(v.adr)} (estimate table)` : ''}, grown ${fmtNum(v.g, 1)} % a quarter (${fmtPct(Math.pow(1 + v.g / 100, 4) - 1)} a year).${feeNote}</p>
         <h3 class="rx-lbl rx-val-h3">Regression and ratio · ${win.from ? `${win.maWindow}-session fit, data from ${rxDate(win.from)}` : `published ${win.maWindow}-session fit`}</h3>
         <div class="rx-scroll"><table class="rx-table rx-wrap-lab">
           <tbody>
@@ -766,6 +792,7 @@ function valuationTabHTML(ex, defaults, c0, analysts, open) {
   }
 
   return `<div class="rx">
+    ${valuationSharedNotes(defaults, ex)}
     ${valuationDefaultsNotes(defaults, c)}
     <div class="rx-val-bar">
       <span><strong>${SHARE_EXCHANGE_NAMES[ex]}</strong> · CMP ${rxRupee(cmp, 2)} <span class="rx-foot">${cmpWhen}</span></span>
@@ -786,10 +813,11 @@ async function buildValuation(ex) {
   const el = document.getElementById(`${ex}ValuationContent`);
   if (!el) return;
   const seq = ++VALUATION_BUILD_SEQ;
-  const [defaults, data, analysts] = await Promise.all([
+  const [loaded, data, analysts] = await Promise.all([
     loadValuationDefaults(), valuationExchange(ex), loadAnalystTargets(ex),
   ]);
   if (seq !== VALUATION_BUILD_SEQ || currentExchange !== ex) return;  // rebuilt or switched away while loading
+  let defaults = VALUATION_DEFAULTS_CACHE || loaded;   // a save may have been read meanwhile
   if (defaults.error) {
     el.innerHTML = valuationDefaultsMissing(defaults);
     return;
@@ -809,12 +837,15 @@ async function buildValuation(ex) {
   // Inputs are edited in the drawer (js/18-valuation-inputs.js): each edit re-renders this
   const render = () => {
     const open = !!el.querySelector('details.rx-val-how[open]');
+    const onEdit = el.contains(document.activeElement) && document.activeElement.matches('[data-val-edit]');
     el.innerHTML = valuationTabHTML(ex, defaults, data.c, analysts, open);
+    if (onEdit) el.querySelector('[data-val-edit]').focus({ preventScroll: true });   // a redraw keeps the keyboard's place
     fillStrip();
   };
   render();
   RX_TAB_REFRESH.valuation = render;
-  el._valCtx = { ex, defaults, data, onChange: render };
+  // onChange(d): the drawer moved to newer saved inputs (a colleague's, on a conflict)
+  el._valCtx = { ex, defaults, data, onChange: d => { if (d) defaults = d; render(); } };
   if (!el._valEditBound) {
     el._valEditBound = true;
     el.addEventListener('click', e => {

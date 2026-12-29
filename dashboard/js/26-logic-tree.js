@@ -12,7 +12,7 @@
 // Revenue checks use finished sessions; the price is the live quote while the market
 // is open (re-read every minute while the tab is on screen), else the last close.
 // Thresholds and score anchors: `logic_tree` in data/valuation_inputs.json. The score's weights are
-// each exchange's own Valuation Model weights (this browser's edits included): `ltWithWeights`.
+// each exchange's own Valuation Model weights (saved ones and this browser's edits included): `ltWithWeights`.
 
 const LT_DEFAULTS = {
   windows: { short: 10, mid: 20, long: 45 },
@@ -302,16 +302,16 @@ function ltMatrixHTML(st, s) {
   });
 }
 
-function ltTabHTML(st, s) {
+function ltTabHTML(st, s, defaults) {
   const name = SHARE_EXCHANGE_NAMES[st.ex] || st.ex.toUpperCase();
   const when = st.live ? `live quote${st.live.hhmm ? ` ${st.live.hhmm} IST` : ''}` : `close ${fmtTradeDate(st.c.cmpDate)}`;
-  const notes = [];
+  const notes = [valuationSharedNotes(defaults, st.ex)];
   if (!s.fromFile) notes.push(rxAlert('No <code>logic_tree</code> block in data/valuation_inputs.json: the brief’s defaults are in use.', 'info'));
   if (s.bad.length) notes.push(rxAlert(`Unusable <code>logic_tree</code> values (${s.bad.map(escHtml).join(', ')}) in data/valuation_inputs.json: their defaults are in use.`));
   const how = rxHow('How this reads the brief, and what is still an assumption', `<ul class="lt-how">
     <li>The ADR checks use finished sessions (to ${rxDate(st.c.lastDate)}), at today’s rates; special sessions are left out as everywhere else. They move once a day, when the day’s revenue lands.</li>
     <li>The price is the live quote while the market is open, read again every minute while this tab is on screen; otherwise the last close.</li>
-    <li>Bear / Base / Bull are the Valuation Model tab’s 45 DMA table, with this browser’s inputs (P/E, growth, data-from date); the score’s weights are that tab’s own for ${name} (Regression / Ratio / ADR model ${valuationPct(s.weights.reg)} / ${valuationPct(s.weights.ratio)} / ${valuationPct(s.weights.adr)}), so an edit in its drawer moves the tree too.</li>
+    <li>Bear / Base / Bull are the Valuation Model tab’s 45 DMA table, with its inputs (P/E, growth, data-from date: those saved for everyone, and your own unsaved edits); the score’s weights are that tab’s own for ${name} (Regression / Ratio / ADR model ${valuationPct(s.weights.reg)} / ${valuationPct(s.weights.ratio)} / ${valuationPct(s.weights.adr)}), so a change there moves the tree too.</li>
     <li>Assumptions not yet confirmed by the desk: the brief’s “A/B” is the Ratio method (price ÷ revenue MA); each method’s SD is its Bull − Base (Regression: ${st.band === 'pct' ? 'base × the A/B σ, its % band' : 'the fit’s standard error, its ₹ band'}; Ratio: σ of price ÷ MA; ADR model: one P/E step); +1 SD scores 4.5.</li>
     <li>Thresholds and score anchors live in the <code>logic_tree</code> block of data/valuation_inputs.json.</li></ul>`);
   return `<div class="rx">
@@ -336,8 +336,9 @@ async function buildLogicTree(ex) {
   if (!el) return;
   const seq = ++LT_BUILD_SEQ;
   if (LT_TIMER) { clearInterval(LT_TIMER); LT_TIMER = null; }
-  const [defaults, set] = await Promise.all([loadValuationDefaults(), loadLogicTreeSettings()]);
+  const [loaded, set] = await Promise.all([loadValuationDefaults(), loadLogicTreeSettings()]);
   if (seq !== LT_BUILD_SEQ || currentExchange !== ex) return;
+  const defaults = VALUATION_DEFAULTS_CACHE || loaded;   // a save may have been read meanwhile
   if (defaults.error || set.error) {
     el.innerHTML = `<div class="rx">${rxAlert(`<strong>No logic tree:</strong> data/valuation_inputs.json did not load (${escHtml(defaults.error || set.error)}).`)}</div>`;
     return;
@@ -356,7 +357,7 @@ async function buildLogicTree(ex) {
     if (!strip) return;
     strip.innerHTML = VALUATION_EXCHANGES.map(e => ltStripTile(e === ex ? st : (others && others.find(o => o.ex === e)) || { ex: e, error: 'loading…' }, s, ex)).join('');
   };
-  const render = () => { el.innerHTML = ltTabHTML(st, s); fillStrip(); };
+  const render = () => { el.innerHTML = ltTabHTML(st, s, defaults); fillStrip(); };
   render();
   // The live quote: read again every minute while this tab is on screen
   const tick = async () => {

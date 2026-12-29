@@ -4048,6 +4048,18 @@ th[aria-sort="ascending"] .mtf-bk-sort::after { content: " ↑"; }
 .rx-drawer .rx-in { background: var(--rx-xl-key); border-color: var(--rx-xl-key-rule); color: var(--rx-xl-fill-ink); }
 .rx-drawer .rx-in.is-edited { border-color: #D9A54A; box-shadow: inset 3px 0 0 #D9A54A; }
 .rx-drawer-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 16px; }
+[data-val-check]:empty { display: none; }
+/* Save for everyone (js/18-valuation-save.js): the drawer's last section */
+.rx-save { display: grid; gap: 10px; padding: 14px 16px; margin-top: 12px; border-top: 1px solid var(--rx-rule-2); font-size: 12.5px; line-height: 1.45; color: var(--rx-ink-2); }
+.rx-save:focus { outline: none; }
+.rx-save p { margin: 0; }
+.rx-save-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.rx-save .rx-btn:disabled { opacity: .5; cursor: not-allowed; }
+.rx-save .rx-chip { white-space: normal; }
+.rx-save-pin { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.rx-save-pin .rx-in { width: 130px; }
+.rx-save-err { color: var(--rx-neg); font-weight: 600; }
+.rx-save .rx-save-table td { white-space: normal; }
 .rx-drawer-note { padding: 10px 16px 0; color: var(--rx-muted); font-size: 12px; line-height: 1.45; margin: 0; }
 .rx-drawer .rx-how { padding: 8px 16px; }
 .rx-drawer .rx-how .rx-table td { padding-left: 0; }
