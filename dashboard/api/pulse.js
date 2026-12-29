@@ -117,3 +117,6 @@ module.exports = async function handler(req, res) {
     unavailable,
   });
 };
+
+// The same bearer check guards /api/house-targets
+module.exports.authorised = authorised;

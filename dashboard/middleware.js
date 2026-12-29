@@ -26,8 +26,8 @@
  * Setup steps: docs/AUTH.md.
  *
  * Not gated: the two cron endpoints (they check their own bearer secrets and
- * Vercel Cron cannot sign in), /api/pulse (OctoTusk's server reads it with
- * PULSE_READ_TOKEN, checked by the endpoint itself) and the icons a browser or
+ * Vercel Cron cannot sign in), /api/pulse and /api/house-targets (OctoTusk's server
+ * reads them with PULSE_READ_TOKEN, checked by the endpoints themselves) and the icons a browser or
  * link preview fetches.
  * A signed-out page view is redirected to sign in; anything else (data files,
  * /api, non-GET) gets 401, so the dashboard's fetches never follow a redirect
@@ -48,6 +48,7 @@ const PUBLIC_PATHS = new Set([
   '/api/trigger-live-polls',
   '/api/trigger-scheduled',
   '/api/pulse',
+  '/api/house-targets',
   '/favicon.ico',
   '/favicon-16.png',
   '/favicon-32.png',

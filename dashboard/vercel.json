@@ -7,6 +7,10 @@
     "api/pulse.js": {
       "regions": ["bom1"]
     },
+    "api/house-targets.js": {
+      "regions": ["bom1"],
+      "includeFiles": "{js/{00-core,01-data,13-regression,14-valuation,18-valuation-save}.js,data/{valuation_inputs,{bse,mcx,nse}_{dashboard_data,share_analysis}}.json}"
+    },
     "api/valuation-inputs.js": {
       "regions": ["bom1"]
     }
@@ -97,6 +101,15 @@
     },
     {
       "source": "/api/pulse",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "private, no-store"
+        }
+      ]
+    },
+    {
+      "source": "/api/house-targets",
       "headers": [
         {
           "key": "Cache-Control",

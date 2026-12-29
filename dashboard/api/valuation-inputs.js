@@ -146,6 +146,8 @@ async function sb(path, opts = {}) {
   return r.json();
 }
 
+const configured = () => !!process.env.SUPABASE_URL && !!serviceKey(process.env);
+
 const COLS = 'exchange,inputs,updated_at,updated_by';
 const rowOut = r => ({ inputs: isObj(r && r.inputs) ? r.inputs : {}, updated_at: (r && r.updated_at) || null, updated_by: (r && r.updated_by) || null });
 
@@ -226,7 +228,7 @@ module.exports = async function handler(req, res) {
     res.setHeader('Allow', 'GET, POST');
     return res.status(405).json({ error: 'GET or POST only' });
   }
-  if (!process.env.SUPABASE_URL || !serviceKey(process.env)) {
+  if (!configured()) {
     return res.status(503).json({ error: 'Shared valuation inputs are not set up', configured: false });
   }
   try {
@@ -241,5 +243,5 @@ module.exports = async function handler(req, res) {
   }
 };
 
-// For tests/test_valuation_inputs_api.py
-Object.assign(module.exports, { EDITABLE, inputOk, fileInputs, problemWith, sparse, nextStamp, limits, SUPABASE_TIMEOUT_MS, NO_STORE });
+// readAll and configured: for house-targets.js. The rest: for tests/test_valuation_inputs_api.py
+Object.assign(module.exports, { readAll, configured, EDITABLE, inputOk, fileInputs, problemWith, sparse, nextStamp, limits, SUPABASE_TIMEOUT_MS, NO_STORE });
