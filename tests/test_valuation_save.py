@@ -170,11 +170,13 @@ class EstimateKeepsItsQuarter(unittest.TestCase):
         self.assertEqual((got["ex"]["bse"]["adr"], got["ex"]["bse"]["adrQ"], got["saved"]["bse"]["bad"]), (23, "Q3 FY 2027", ["adr"]))
 
 
-NOTES_JS = SAVE_JS + ["RX_ICONS", "escHtml", "valuationPct", "fmtNum", "rxAlert", "valuationWho", "valuationWhen", "valuationCheckNote", "valuationSharedNotes"]
+NOTES_JS = SAVE_JS + ["RX_ICONS", "escHtml", "valuationPct", "fmtNum", "rxAlert", "valuationWho", "valuationWhen", "valuationCheckNote", "valuationCheckHTML", "valuationSharedNotes"]
 
 
 @unittest.skipUnless(NODE, "node not installed")
 class WhatTheTabsSay(unittest.TestCase):
+    QUIET = '<div data-val-check="bse"></div>'   # filled in place when a look or a save fails
+
     def notes(self, s, notes=None, check=None):
         return js_eval_async(NOTES_JS, """
           globalThis.SHARE_EXCHANGE_NAMES = { bse: 'BSE' }; globalThis.VALUATION_NOTES = DATA.notes;
@@ -183,7 +185,7 @@ class WhatTheTabsSay(unittest.TestCase):
                              {"file": _valuation_inputs_file(), "s": s, "notes": notes or {}, "check": check or {"fails": 0, "error": None, "okAt": 0}})
 
     def test_quiet_when_all_is_well(self):
-        self.assertEqual(self.notes(shared()), "")
+        self.assertEqual(self.notes(shared()), self.QUIET)
 
     def test_a_failed_read_is_never_silent(self):
         self.assertIn("did not load", self.notes({"error": "HTTP 502"}))
@@ -192,7 +194,7 @@ class WhatTheTabsSay(unittest.TestCase):
 
     def test_failing_looks_for_newer_inputs_are_said(self):
         self.assertIn("signed out", self.notes(shared(), check={"fails": 1, "error": "you are signed out", "okAt": 1798000000000}))
-        self.assertEqual(self.notes(shared(), check={"fails": 1, "error": "no connection", "okAt": 1798000000000}), "")   # one miss, a laptop waking
+        self.assertEqual(self.notes(shared(), check={"fails": 1, "error": "no connection", "okAt": 1798000000000}), self.QUIET)   # one miss, a laptop waking
         self.assertIn("Cannot check", self.notes(shared(), check={"fails": 2, "error": "no connection", "okAt": 1798000000000}))
 
     def test_a_saved_note_gives_way_to_a_later_save(self):

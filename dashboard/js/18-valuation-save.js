@@ -26,7 +26,6 @@ let VALUATION_SHARED_AT = 0;
 let VALUATION_SAVES = 0;           // saves made from this page: a look that began before one is out of date
 let VALUATION_LATER = null;        // an answer that came while a drawer was open: applied when it closes
 let VALUATION_CHECK = { fails: 0, error: null, okAt: 0 };   // how the last looks went; okAt: the last good one
-let VALUATION_CHECK_SHOWN = '';    // what the tabs on screen say about it
 let VALUATION_DRAWER = null;       // the open inputs drawer: { ex, onNewer }
 const VALUATION_NOTES = {};        // { bse: { kind: 'saved' | 'dropped' | 'failed' | 'unknown', by, at, keys, error } }: what just happened, for the tab
 
@@ -158,7 +157,18 @@ function valuationCheckNote() {
   if (!VALUATION_SHARED || VALUATION_SHARED.error || !c.error || (c.fails < 2 && c.error !== 'you are signed out')) return '';
   return `<strong>Cannot check for newer saved inputs</strong> (${escHtml(c.error)}): these are the ones saved as of ${valuationWhen(c.okAt)}. ${c.error === 'you are signed out' ? 'Reload the page to sign in again.' : 'It keeps trying.'}`;
 }
-const valuationCheckSig = () => valuationCheckNote() + Object.keys(VALUATION_NOTES).filter(ex => VALUATION_NOTES[ex].kind === 'unknown');
+
+// What a tab says about the looks and about a save that failed after its drawer was closed. No
+// input changes with these, so they have an element of their own on each tab, rewritten in place
+function valuationCheckHTML(ex) {
+  const n = VALUATION_NOTES[ex], name = SHARE_EXCHANGE_NAMES[ex] || ex, look = valuationCheckNote();
+  return (look ? rxAlert(look) : '')
+    + (n && n.kind === 'failed' ? rxAlert(`<strong>${name}’s inputs were not saved for everyone:</strong> ${escHtml(n.error)}`) : '')
+    + (n && n.kind === 'unknown' ? rxAlert(`<strong>No answer to the save of ${name}’s inputs</strong>, so it may or may not have saved. Checking.`) : '');
+}
+function showValuationChecks() {
+  document.querySelectorAll('[data-val-check]').forEach(el => { el.innerHTML = valuationCheckHTML(el.dataset.valCheck); });
+}
 
 // Looks for a newer save. With a drawer open the numbers under it are left alone: the inputs
 // drawer says a newer save is there, and it is applied once the drawer closes.
@@ -167,11 +177,9 @@ async function refreshValuationShared() {
   VALUATION_SHARED_AT = Date.now();
   const saves = VALUATION_SAVES;
   const shared = await fetchValuationShared();
+  showValuationChecks();
   if (saves !== VALUATION_SAVES) return;
-  if (!rxDrawerOpen()) {
-    if (!await applyValuationShared(shared) && valuationCheckSig() !== VALUATION_CHECK_SHOWN) await rebuildValuationTabs();
-    return;
-  }
+  if (!rxDrawerOpen()) { await applyValuationShared(shared); return; }
   if (shared.error) return;
   VALUATION_LATER = shared;
   const d = VALUATION_DRAWER;
@@ -188,7 +196,6 @@ function applyValuationLater() {
 async function rebuildValuationTabs() {
   const ex = currentExchange;
   if (!VALUATION_EXCHANGES.includes(ex) || shownExchange !== ex) return;   // still loading, or a view without them
-  VALUATION_CHECK_SHOWN = valuationCheckSig();
   buildShareAnalysis(ex);
   await Promise.all([buildValuation(ex), buildLogicTree(ex), ex === 'mcx' ? buildMcxCompetition() : null]);
   if (currentExchange !== ex) return;
@@ -231,14 +238,12 @@ function valuationSharedNotes(defaults, ex) {
   const name = SHARE_EXCHANGE_NAMES[ex] || ex, notes = [];
   if (defaults.sharedOff) notes.push(rxAlert('<strong>Saving for everyone is not set up on this site yet.</strong> These are the file’s default inputs with your own edits; nobody else sees your edits.', 'info'));
   else if (defaults.sharedError) notes.push(rxAlert(`<strong>The saved valuation inputs did not load</strong> (${escHtml(defaults.sharedError)}). These targets use the file’s defaults, <strong>not</strong> the inputs saved for everyone. Reload the page to try again.`));
-  else if (valuationCheckNote()) notes.push(rxAlert(valuationCheckNote()));
+  notes.push(`<div data-val-check="${ex}">${valuationCheckHTML(ex)}</div>`);
   const s = defaults.saved && defaults.saved[ex];
   if (s && s.bad.length) notes.push(rxAlert(`<strong>A saved input cannot be used</strong> (${s.bad.map(k => VALUATION_INPUT_LABELS[k]).join(', ')}), so its file default is showing. Save ${name}’s inputs again.`));
   const n = VALUATION_NOTES[ex];
-  if (n && n.kind === 'failed') notes.push(rxAlert(`<strong>${name}’s inputs were not saved for everyone:</strong> ${escHtml(n.error)}`));
-  else if (n && n.kind === 'unknown') notes.push(rxAlert(`<strong>No answer to the save of ${name}’s inputs</strong>, so it may or may not have saved. Checking.`));
-  else if (n && n.kind === 'saved' && s && Date.parse(s.updated_at) !== Date.parse(n.at)) notes.push(rxAlert(`<strong>${valuationWho(s.updated_by)} saved new ${name} inputs</strong> (${valuationWhen(s.updated_at)}) after yours of ${valuationWhen(n.at)}.`, 'info'));
-  else if (n) notes.push(rxAlert(n.kind === 'saved'
+  if (n && n.kind === 'saved' && s && Date.parse(s.updated_at) !== Date.parse(n.at)) notes.push(rxAlert(`<strong>${valuationWho(s.updated_by)} saved new ${name} inputs</strong> (${valuationWhen(s.updated_at)}) after yours of ${valuationWhen(n.at)}.`, 'info'));
+  else if (n && (n.kind === 'saved' || n.kind === 'dropped')) notes.push(rxAlert(n.kind === 'saved'
     ? `<strong>${name}’s inputs are saved for everyone</strong> (${valuationWhen(n.at)}).`
     : `<strong>${valuationWho(n.by)} saved new ${name} inputs</strong> (${valuationWhen(n.at)}). Your own edits were made before that and have been dropped: ${n.keys.map(k => VALUATION_INPUT_LABELS[k]).join(', ')}.`, 'info'));
   return notes.join('');
@@ -389,7 +394,7 @@ function valuationSavePanel(box, ctx) {
     if (box.isConnected) { error = err.text; draw(); focusPin(); return; }
     // Closed while saving: the tab says what came of it
     VALUATION_NOTES[ex] = err.unknown ? { kind: 'unknown' } : { kind: 'failed', error: err.text };
-    await rebuild();
+    showValuationChecks();
     if (err.unknown) { VALUATION_SHARED_AT = 0; refreshValuationShared(); }
   }
 
