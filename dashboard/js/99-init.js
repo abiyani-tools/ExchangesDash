@@ -19,6 +19,7 @@ async function init() {
   preloadMarketData().then(() => {
     if ((currentExchange === 'all' || currentExchange === 'nsebse') && shownExchange === currentExchange) rebuildAll();
   });
+  initValuationShared();   // open pages follow valuation inputs saved by someone else
   // Loads NSE and opens its first tab; a failure shows the overlay's Retry
   await switchExchange('nse');
   updateLatestRevBanner();

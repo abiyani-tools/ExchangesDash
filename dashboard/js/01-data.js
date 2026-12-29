@@ -109,10 +109,10 @@ const TEXT_INFLIGHT = {};
 const FETCH_TIMEOUT_MS = 45 * 1000;
 
 // fetch() that rejects once `ms` pass without the body arriving
-function fetchWithTimeout(url, ms, read) {
+function fetchWithTimeout(url, ms, read, opts = {}) {
   const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
   const timer = ctrl && setTimeout(() => ctrl.abort(), ms);
-  return fetch(url, ctrl ? { signal: ctrl.signal } : undefined)
+  return fetch(url, ctrl ? { ...opts, signal: ctrl.signal } : opts)
     .then(read)
     .finally(() => clearTimeout(timer));
 }
