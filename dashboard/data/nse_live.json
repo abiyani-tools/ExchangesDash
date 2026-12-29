@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-29T10:10:34Z",
+  "updated_at": "2026-12-29T10:11:29Z",
   "market_status": {
     "marketState": [
       {
@@ -532,19 +532,19 @@
     }
   ],
   "stock_price": {
-    "last_price": 2583.6,
+    "last_price": 2584.0,
     "previous_close": 2538.3,
     "open": 2539.95,
     "day_high": 2584.6,
     "day_low": 2530.0,
-    "pct_change": 1.78
+    "pct_change": 1.8
   },
   "india_vix": {
-    "last": 13.01,
+    "last": 13.02,
     "previous_close": 12.95,
-    "change": 0.06,
-    "pct_change": 0.5,
-    "as_of": "2026-12-29T10:10:34Z",
+    "change": 0.07,
+    "pct_change": 0.56,
+    "as_of": "2026-12-29T10:11:29Z",
     "source": "nse",
     "trade_date": "2026-12-29"
   }
