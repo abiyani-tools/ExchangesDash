@@ -1,15 +1,15 @@
 {
-  "updated_at": "2026-12-30T06:15:39Z",
+  "updated_at": "2026-12-30T06:20:37Z",
   "market_status": {
     "marketState": [
       {
         "market": "Capital Market",
         "marketStatus": "Open",
-        "tradeDate": "30-Dec-2026 11:45",
+        "tradeDate": "30-Dec-2026 11:50",
         "index": "NIFTY 50",
-        "last": 25275.3,
-        "variation": 0.4500000000007276,
-        "percentChange": 0,
+        "last": 25295.1,
+        "variation": 20.25,
+        "percentChange": 0.08,
         "marketStatusMessage": "Normal Market is Open"
       },
       {
@@ -44,24 +44,24 @@
       },
       {
         "index": "NIFTY50 USD",
-        "last": 9358.3,
-        "change": -0.7600000000002183,
-        "percentChange": 0,
-        "timestamp": "30-Dec-2026 11:45"
+        "last": 9362.75,
+        "change": 3.6900000000005093,
+        "percentChange": 0.03,
+        "timestamp": "30-Dec-2026 11:50"
       },
       {
         "market": "currencyfuture",
         "marketStatus": "Open",
         "tradeDate": "30-Dec-2026",
         "index": "",
-        "last": "93.8150",
+        "last": "93.8050",
         "variation": "",
         "percentChange": "",
         "marketStatusMessage": "Market is Open",
         "expiryDate": "27-Jan-2027",
         "underlying": "USDINR",
-        "updated_time": "30-Dec-2026 11:45",
-        "tradeDateFormatted": "30-Dec-2026 11:45",
+        "updated_time": "30-Dec-2026 11:50",
+        "tradeDateFormatted": "30-Dec-2026 11:50",
         "slickclass": "slick-item"
       }
     ],
@@ -75,51 +75,51 @@
       "underlying": "Market Cap"
     },
     "giftnifty": {
-      "CONTRACTSTRADED": 26522,
-      "DAYCHANGE": -61,
+      "CONTRACTSTRADED": 26919,
+      "DAYCHANGE": -37,
       "EXPIRYDATE": "25-Jan-2027",
       "INSTRUMENTTYPE": "FUTIDX",
-      "LASTPRICE": 25410.5,
+      "LASTPRICE": 25434.5,
       "OPTIONTYPE": "-",
-      "PERCHANGE": -0.24,
+      "PERCHANGE": -0.15,
       "STRIKEPRICE": 0,
       "SYMBOL": "NIFTY",
-      "TIMESTMP": "30-Dec-2026 11:44",
+      "TIMESTMP": "30-Dec-2026 11:50",
       "id": "0/NIFTYFUTIDX25-Jan-2027--"
     },
     "niftyusd": {
       "index": "NIFTY50 USD",
-      "last": 9358.3,
-      "change": -0.7600000000002183,
-      "percentChange": 0,
-      "timestamp": "30-Dec-2026 11:45"
+      "last": 9362.75,
+      "change": 3.6900000000005093,
+      "percentChange": 0.03,
+      "timestamp": "30-Dec-2026 11:50"
     }
   },
   "revenue": {
     "trade_date": "2026-12-30",
-    "index_futures_turnover": 10101.85,
-    "stock_futures_turnover": 27594.04,
-    "futures_turnover": 37695.89,
-    "index_options_premium": 24063.15,
-    "stock_options_premium": 3646.33,
-    "options_premium": 27709.48,
-    "cash_traded_value": 47577.04,
+    "index_futures_turnover": 10249.58,
+    "stock_futures_turnover": 28049.28,
+    "futures_turnover": 38298.86,
+    "index_options_premium": 24556.88,
+    "stock_options_premium": 3708.12,
+    "options_premium": 28265.0,
+    "cash_traded_value": 48490.74,
     "take_rate_futures": 3.66e-05,
     "take_rate_options": 0.0007106,
     "take_rate_cash": 6.14e-05,
-    "futures_revenue": 1.3797,
-    "options_revenue": 19.6904,
-    "cash_revenue": 2.9212,
-    "total_revenue": 23.9913,
+    "futures_revenue": 1.4017,
+    "options_revenue": 20.0851,
+    "cash_revenue": 2.9773,
+    "total_revenue": 24.4642,
     "has_data": true,
     "source": "live",
-    "if_contracts": 58859,
-    "sf_contracts": 418855,
-    "io_contracts": 36408667,
-    "so_contracts": 2421726,
-    "opt_contracts": 38830393,
-    "fut_contracts": 477714,
-    "fo_contracts": 39308107
+    "if_contracts": 59715,
+    "sf_contracts": 425864,
+    "io_contracts": 37080101,
+    "so_contracts": 2459665,
+    "opt_contracts": 39539766,
+    "fut_contracts": 485579,
+    "fo_contracts": 40025345
   },
   "history": [
     {
@@ -392,29 +392,29 @@
       "timestamp": "2026-12-30",
       "revenue": {
         "trade_date": "2026-12-30",
-        "index_futures_turnover": 10101.85,
-        "stock_futures_turnover": 27594.04,
-        "futures_turnover": 37695.89,
-        "index_options_premium": 24063.15,
-        "stock_options_premium": 3646.33,
-        "options_premium": 27709.48,
-        "cash_traded_value": 47577.04,
+        "index_futures_turnover": 10249.58,
+        "stock_futures_turnover": 28049.28,
+        "futures_turnover": 38298.86,
+        "index_options_premium": 24556.88,
+        "stock_options_premium": 3708.12,
+        "options_premium": 28265.0,
+        "cash_traded_value": 48490.74,
         "take_rate_futures": 3.66e-05,
         "take_rate_options": 0.0007106,
         "take_rate_cash": 6.14e-05,
-        "futures_revenue": 1.3797,
-        "options_revenue": 19.6904,
-        "cash_revenue": 2.9212,
-        "total_revenue": 23.9913,
+        "futures_revenue": 1.4017,
+        "options_revenue": 20.0851,
+        "cash_revenue": 2.9773,
+        "total_revenue": 24.4642,
         "has_data": true,
         "source": "live",
-        "if_contracts": 58859,
-        "sf_contracts": 418855,
-        "io_contracts": 36408667,
-        "so_contracts": 2421726,
-        "opt_contracts": 38830393,
-        "fut_contracts": 477714,
-        "fo_contracts": 39308107
+        "if_contracts": 59715,
+        "sf_contracts": 425864,
+        "io_contracts": 37080101,
+        "so_contracts": 2459665,
+        "opt_contracts": 39539766,
+        "fut_contracts": 485579,
+        "fo_contracts": 40025345
       }
     },
     {
@@ -533,19 +533,19 @@
     }
   ],
   "stock_price": {
-    "last_price": 2547.9,
+    "last_price": 2550.05,
     "previous_close": 2589.0,
     "open": 2590.0,
     "day_high": 2595.0,
     "day_low": 2547.0,
-    "pct_change": -1.59
+    "pct_change": -1.5
   },
   "india_vix": {
-    "last": 12.91,
+    "last": 12.84,
     "previous_close": 13.1,
-    "change": -0.19,
-    "pct_change": -1.46,
-    "as_of": "2026-12-30T06:15:39Z",
+    "change": -0.26,
+    "pct_change": -1.98,
+    "as_of": "2026-12-30T06:20:37Z",
     "source": "nse",
     "trade_date": "2026-12-30"
   }
