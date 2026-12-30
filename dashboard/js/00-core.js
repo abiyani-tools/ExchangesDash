@@ -487,6 +487,7 @@ function rxFixHeight(chart) {
   if (!chart || !chart.canvas) return;
   chart.canvas.parentElement.dataset.fixed = '1';
   sizeChartWrapper(chart.canvas.parentElement);
+  chart.resize();   // Chart.js took the taller box when it was made, and does not always notice the shrink
 }
 
 function rxCanvas(id, cls = '') {
