@@ -12,13 +12,15 @@ put, at base sell a covered call, between base and bull cut the futures, at bull
 with revenue also below the 45-day, go short. A 30 % override lets a long through when the short
 window beats the 45-day by 30 % even if price is not cheap (up to +0.5σ).
 
-**Caveat.** Not point-in-time: every day uses today's valuation_inputs.json for Gate 3 (P/E, the next FY's other income, PAT margin, sessions and both discount rates) and for the fit's start date (regression_from, an analyst's later choice). The price and revenue fits use only sessions before each day, but these inputs were set later, so results before they were set are not a clean out-of-sample test.
+**Caveat.** Not point-in-time: every day uses today's valuation_inputs.json for Gate 3 (P/E, the next FY's other income, PAT margin, sessions and both discount rates) and for the fit's start date (regression_from, an analyst's later choice). The price and revenue fits use only sessions before each day, but these inputs were set later, so results before they were set are not a clean out-of-sample test. BSE's fee step-up applies only from the session after the change was announced (17 Dec 2026), but its size is today's input too (set 29 Dec 2026).
 
 ## BSE
 
 Fit from 2025-01-01; first signal 2025-03-05, first day with bands and option data 2025-06-05, last 2026-12-29; 516 days of NSE option data.
 
 Elasticity of price to the 45-session ADR: log–log slope 0.681 (ratio model assumes 1; the linear regression implies 0.748 at today's MA).
+
+Fee step-up: 8 % on revenue from before 2027-01-01, in the ratio, regression and ADR model bands from the session after it was announced (2026-12-17).
 
 | Config | Trades | Episodes | Win % | Mean % | Sum % | Worst % | Train n / sum % | Test n / sum % |
 |---|---|---|---|---|---|---|---|---|
@@ -47,9 +49,9 @@ Elasticity of price to the 45-session ADR: log–log slope 0.681 (ratio model as
 | 2w-T20-or-rising | 8 | 7 | 87.5 | 5.51 | 44.06 | -4.13 | 6 / 38.55 | 2 / 5.51 |
 | 2w-T20-and-rising | 7 | 7 | 85.7 | 6.06 | 42.45 | -4.13 | 6 / 38.55 | 1 / 3.9 |
 
-Today (2026-12-29): price 4232.7, 45-day ADR 22.21, 10-session 18.28, 2 whole weeks 19.57; ratio [3861, 4573, 5285], regression [3607, 3930, 4253], ADR model [3620, 4073, 4525] → ladder **bear-base**.
+Today (2026-12-29): price 4232.7, 45-day ADR 22.21 (bands at × 1.08 for the fee step-up), 10-session 18.28, 2 whole weeks 19.57; ratio [4170, 4939, 5708], regression [3841, 4164, 4488], ADR model [3833, 4312, 4791] → ladder **bear-base**.
 
-All three gates pass today in 0 of 24 configs.
+All three gates pass today in 4 of 24 configs: 10d-T20-ratio-not_falling, 10d-T20-or-not_falling, 2w-T20-ratio-not_falling, 2w-T20-or-not_falling.
 
 ## MCX
 

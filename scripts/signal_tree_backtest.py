@@ -18,6 +18,11 @@ valuation_inputs.json (or --from); the MA is built only from revenue on or after
 ends on the last revenue day before t (the share files' lag). Decisions use t's close and are
 filled at t's close. Nothing is fitted on returns: the grid below is fixed in advance, and the
 train / test split (entries to TRAIN_END / after) only shows whether results hold up.
+BSE's fee step-up (fee_step_up_pct) is in all three models as on the Logic Tree and Valuation
+Model tabs (js/14-valuation.js's valuationFeeLift): bands are priced at the 45-session ADR × lift,
+where only the part of the 45 sessions' revenue still at the old fees is stepped up, so it fades as
+sessions at the new fees join. The fits and Gate 1 stay on revenue as charged. It applies only from
+the session after the change was announced (FEE_ANNOUNCED): before that nobody knew of it.
 Not point-in-time (POINT_IN_TIME_NOTE, printed in the report): Gate 3's inputs and the fit's
 start date are today's valuation_inputs.json for every day of the backtest.
 
@@ -50,6 +55,8 @@ from datetime import date, timedelta
 from itertools import product
 from pathlib import Path
 
+import fee_register
+
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "dashboard" / "data"
 OPTIONS_DIR = ROOT / "data" / "options"
@@ -73,7 +80,11 @@ POINT_IN_TIME_NOTE = ("Not point-in-time: every day uses today's valuation_input
                       "(P/E, the next FY's other income, PAT margin, sessions and both discount rates) "
                       "and for the fit's start date (regression_from, an analyst's later choice). "
                       "The price and revenue fits use only sessions before each day, but these inputs "
-                      "were set later, so results before they were set are not a clean out-of-sample test.")
+                      "were set later, so results before they were set are not a clean out-of-sample test. "
+                      "BSE's fee step-up applies only from the session after the change was announced "
+                      "(17 Dec 2026), but its size is today's input too (set 29 Dec 2026).")
+# When each fee change became public: {(exchange, effective from): date announced}. Sources: fee_register.py.
+FEE_ANNOUNCED = {("bse", "2027-01-01"): "2026-12-17"}
 
 
 @dataclass(frozen=True)
@@ -137,12 +148,40 @@ def fy_quarter(iso):
 
 # ─────────────────────────────── models ───────────────────────────────
 
-def adr_path_fy(start, start_adr, qoq_pct):
-    """valuationAdrPath: next FY's average ADR, compounding qoq_pct a quarter from `start`."""
+def quarter_start(q, fy):
+    """valuationQuarterStart: a fiscal quarter's first day, ISO."""
+    return f"{fy if q == 4 else fy - 1}-{('04', '07', '10', '01')[q - 1]}-01"
+
+
+def fee_change(ex, fee_pct):
+    """{"pct", "from", "announced"} for the exchange's latest fee change in fee_register, or None
+    without a change or a step-up. A change whose announcement date is not in FEE_ANNOUNCED is an
+    error: without it the step-up could not be kept out of the days before it was known."""
+    changes = fee_register.pricing_meta(ex)["changes"] if fee_pct else []
+    if not changes:
+        return None
+    start = max(c["effective_from"] for c in changes)
+    if (ex, start) not in FEE_ANNOUNCED:
+        raise ValueError(f"{ex}: add the announcement date of the {start} fee change to FEE_ANNOUNCED")
+    return {"pct": fee_pct, "from": start, "announced": FEE_ANNOUNCED[(ex, start)]}
+
+
+def fee_lift(change, t, window):
+    """valuationFeeLift's `lift` on day t for a window of (date, revenue): 1 + the step-up × the share
+    of the window's revenue from before the change; 1 to the day it was announced."""
+    total = sum(x for _, x in window)
+    if not change or t <= change["announced"] or total <= 0:
+        return 1.0
+    return 1 + change["pct"] / 100 * sum(x for d, x in window if d < change["from"]) / total
+
+
+def adr_path_fy(start, start_adr, qoq_pct, lift=1.0, lift_from=None):
+    """valuationAdrPath: next FY's average ADR, compounding qoq_pct a quarter from `start`;
+    quarters starting on or after lift_from are × lift."""
     q, fy, adr, nxt = start["q"], start["fy"], start_adr, []
     while fy <= start["fy"] + 1:
         if fy == start["fy"] + 1:
-            nxt.append(adr)
+            nxt.append(adr * lift if lift_from and quarter_start(q, fy) >= lift_from else adr)
         adr *= 1 + qoq_pct / 100
         q += 1
         if q > 4:
@@ -165,6 +204,7 @@ def valuation_inputs(ex, path=DATA / "valuation_inputs.json"):
         "g": e["editable"]["qoq_growth_pct"], "pe": [pe["bear"], pe["base"], pe["bull"]],
         "days": e["fixed"]["sessions"], "oi": e["fixed"]["other_income_cr"],
         "margin": e["editable"].get("pat_margin_pct", e["fixed"].get("pat_margin_pct")),
+        "fee": e["editable"].get("fee_step_up_pct"),
         "d1": d["discount_to_fy_end_pct"], "d2": d["discount_to_today_pct"],
         "from": e["editable"]["regression_from"],
     }
@@ -213,9 +253,10 @@ def two_whole_weeks(rev_dates, rev_vals, t):
     return sum(vals) / len(vals) if vals else None
 
 
-def daily_signals(prices, revenue, v, shares, start):
+def daily_signals(prices, revenue, v, shares, start, change=None):
     """One dict per price date ≥ start (with a full MA): everything the tree reads, fitted only
-    on sessions before that date."""
+    on sessions before that date. change: fee_change's result; the bands are priced at
+    adr45 × lift, while adr45 itself, the short windows and the fits stay as charged."""
     revenue = [(d, x) for d, x in revenue if d >= start]
     rd = [d for d, _ in revenue]
     rv = [x for _, x in revenue]
@@ -229,20 +270,23 @@ def daily_signals(prices, revenue, v, shares, start):
         if i is None or i + 1 < MA_WINDOW:
             continue
         adr45 = sum(rv[i - MA_WINDOW + 1:i + 1]) / MA_WINDOW
+        lift = fee_lift(change, t, revenue[i - MA_WINDOW + 1:i + 1])
+        adr = adr45 * lift
         price = prices[t]
         row = {
-            "date": t, "price": price, "adr45": adr45,
+            "date": t, "price": price, "adr45": adr45, "lift": lift,
             "short_10d": sum(rv[i - 9:i + 1]) / 10, "short_2w": two_whole_weeks(rd, rv, t),
             "n_fit": fit.n, "ratio": None, "reg": None,
         }
         if fit.n >= MIN_FIT:
             mean, sd = fit.ratio()
-            row["ratio"] = [(mean - sd) * adr45, mean * adr45, (mean + sd) * adr45]
+            row["ratio"] = [(mean - sd) * adr, mean * adr, (mean + sd) * adr]
             reg = fit.regression()
             if reg and reg[0] > 0:
-                base = reg[1] + reg[0] * adr45
+                base = reg[1] + reg[0] * adr
                 row["reg"] = [base - reg[2], base, base + reg[2]]
-        row["adr_model"] = adr_model_now(adr_path_fy(fy_quarter(t), adr45, v["g"]), v, shares)
+        row["adr_model"] = adr_model_now(
+            adr_path_fy(fy_quarter(t), adr45, v["g"], lift, change and change["from"]), v, shares)
         out.append(row)
         pending = (adr45, price)
     return out
@@ -463,7 +507,7 @@ def elasticity(sig):
 def today_view(sig, cfgs):
     s = sig[-1]
     out = {"date": s["date"], "price": round(s["price"], 1), "adr45": round(s["adr45"], 2),
-           "short_10d": round(s["short_10d"], 2),
+           "fee_lift": round(s["lift"], 4), "short_10d": round(s["short_10d"], 2),
            "short_2w": round(s["short_2w"], 2) if s["short_2w"] else None,
            "ratio": [round(x) for x in s["ratio"]] if s["ratio"] else None,
            "reg": [round(x) for x in s["reg"]] if s["reg"] else None,
@@ -509,7 +553,8 @@ def run(start_override=None, data_dir=DATA, options_dir=OPTIONS_DIR):
         start = start_override or v["from"]
         prices, revenue = load_share(ex, data_dir)
         opts = load_options(sym, options_dir)
-        sig = daily_signals(prices, revenue, v, shares[ex], start)
+        change = fee_change(ex, v["fee"])
+        sig = daily_signals(prices, revenue, v, shares[ex], start, change)
         sigs[ex] = sig
         session_index = {s["date"]: i for i, s in enumerate(sig)}
         traded = [s for s in sig if s["ratio"] and s["date"] in opts]
@@ -523,7 +568,7 @@ def run(start_override=None, data_dir=DATA, options_dir=OPTIONS_DIR):
             "fit_from": start, "first_signal": sig[0]["date"] if sig else None,
             "first_tradable": traded[0]["date"] if traded else None,
             "last": sig[-1]["date"] if sig else None, "option_days": len(opts),
-            "inputs": v, "shares_cr": shares[ex],
+            "inputs": v, "fee_change": change, "shares_cr": shares[ex],
             "elasticity": elasticity(sig), "today": today_view(sig, GRID) if sig else None,
             "configs": per_cfg,
         }
@@ -543,6 +588,10 @@ def markdown(res):
         if e:
             L += [f"Elasticity of price to the 45-session ADR: log–log slope {e['log_log_slope']} "
                   f"(ratio model assumes 1; the linear regression implies {e['linear_implied_at_latest_ma']} at today's MA).", ""]
+        if n["fee_change"]:
+            c = n["fee_change"]
+            L += [f"Fee step-up: {c['pct']} % on revenue from before {c['from']}, in the ratio, regression and ADR model "
+                  f"bands from the session after it was announced ({c['announced']}).", ""]
         L += ["| Config | Trades | Episodes | Win % | Mean % | Sum % | Worst % | Train n / sum % | Test n / sum % |",
               "|---|---|---|---|---|---|---|---|---|"]
         rows = sorted(n["configs"].items(), key=lambda kv: -(kv[1]["all"].get("sum_ret_pct") or -1e9))
@@ -555,7 +604,8 @@ def markdown(res):
                      f"{a['worst_ret_pct']} | {tr['n']} / {tr.get('sum_ret_pct', 0)} | {te['n']} / {te.get('sum_ret_pct', 0)} |")
         t = n["today"]
         if t:
-            L += ["", f"Today ({t['date']}): price {t['price']}, 45-day ADR {t['adr45']}, 10-session {t['short_10d']}, "
+            L += ["", f"Today ({t['date']}): price {t['price']}, 45-day ADR {t['adr45']}"
+                  + (f" (bands at × {t['fee_lift']} for the fee step-up)" if t["fee_lift"] != 1 else "") + f", 10-session {t['short_10d']}, "
                   f"2 whole weeks {t['short_2w']}; ratio {t['ratio']}, regression {t['reg']}, ADR model {t['adr_model']} "
                   f"→ ladder **{t['ladder']}**.", ""]
             passing = [k for k, g in t["configs"].items() if g["gate1"] and g["gate2"] and g["gate3"]]

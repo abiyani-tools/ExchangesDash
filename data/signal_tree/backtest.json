@@ -1,6 +1,6 @@
 {
  "method": "The tree, as drawn on the desk's whiteboard: each day, for each name,\n  Gate 1 \u00b7 revenue turning: a short ADR window against the 45-session ADR;\n  Gate 2 \u00b7 price cheap: on the ratio model (price \u00f7 45-session revenue MA, mean \u2213 \u03c3) and/or\n           below the regression line (price on the lagged MA, \u2213 its standard error);\n  Gate 3 \u00b7 ADR model agrees: price at or below the ADR model's base (the 45-session ADR grown\n           at the QoQ rate to the next FY \u00d7 sessions + other income \u2192 PAT \u2192 EPS \u00d7 P/E,\n           discounted, as js/14-valuation.js's valuationAdrPath / valuationAdrModel);\nand the ladder on the ratio: at or below bear (\u22121\u03c3) buy futures, between bear and base sell a\nput, at base sell a covered call, between base and bull cut the futures, at bull (+1\u03c3) exit or,\nwith revenue also below the 45-day, go short. A 30 % override lets a long through when the short\nwindow beats the 45-day by 30 % even if price is not cheap (up to +0.5\u03c3).",
- "caveat": "Not point-in-time: every day uses today's valuation_inputs.json for Gate 3 (P/E, the next FY's other income, PAT margin, sessions and both discount rates) and for the fit's start date (regression_from, an analyst's later choice). The price and revenue fits use only sessions before each day, but these inputs were set later, so results before they were set are not a clean out-of-sample test.",
+ "caveat": "Not point-in-time: every day uses today's valuation_inputs.json for Gate 3 (P/E, the next FY's other income, PAT margin, sessions and both discount rates) and for the fit's start date (regression_from, an analyst's later choice). The price and revenue fits use only sessions before each day, but these inputs were set later, so results before they were set are not a clean out-of-sample test. BSE's fee step-up applies only from the session after the change was announced (17 Dec 2026), but its size is today's input too (set 29 Dec 2026).",
  "grid": [
   "10d-T10-ratio-rising",
   "10d-T10-ratio-not_falling",
@@ -44,9 +44,15 @@
     "days": 247,
     "oi": 2363.6982,
     "margin": 52,
+    "fee": 8,
     "d1": 18,
     "d2": 6,
     "from": "2025-01-01"
+   },
+   "fee_change": {
+    "pct": 8,
+    "from": "2027-01-01",
+    "announced": "2026-12-17"
    },
    "shares_cr": 40.79,
    "elasticity": {
@@ -58,167 +64,168 @@
     "date": "2026-12-29",
     "price": 4232.7,
     "adr45": 22.21,
+    "fee_lift": 1.08,
     "short_10d": 18.28,
     "short_2w": 19.57,
     "ratio": [
-     3861,
-     4573,
-     5285
+     4170,
+     4939,
+     5708
     ],
     "reg": [
-     3607,
-     3930,
-     4253
+     3841,
+     4164,
+     4488
     ],
     "adr_model": [
-     3620,
-     4073,
-     4525
+     3833,
+     4312,
+     4791
     ],
     "ladder": "bear-base",
     "configs": {
      "10d-T10-ratio-rising": {
       "gate1": false,
       "gate2": true,
-      "gate3": false,
+      "gate3": true,
       "override": false
      },
      "10d-T10-ratio-not_falling": {
       "gate1": false,
       "gate2": true,
-      "gate3": false,
+      "gate3": true,
       "override": false
      },
      "10d-T10-and-rising": {
       "gate1": false,
       "gate2": false,
-      "gate3": false,
+      "gate3": true,
       "override": false
      },
      "10d-T10-and-not_falling": {
       "gate1": false,
       "gate2": false,
-      "gate3": false,
+      "gate3": true,
       "override": false
      },
      "10d-T10-or-rising": {
       "gate1": false,
       "gate2": true,
-      "gate3": false,
+      "gate3": true,
       "override": false
      },
      "10d-T10-or-not_falling": {
       "gate1": false,
       "gate2": true,
-      "gate3": false,
+      "gate3": true,
       "override": false
      },
      "10d-T20-ratio-rising": {
       "gate1": false,
       "gate2": true,
-      "gate3": false,
+      "gate3": true,
       "override": false
      },
      "10d-T20-ratio-not_falling": {
       "gate1": true,
       "gate2": true,
-      "gate3": false,
+      "gate3": true,
       "override": false
      },
      "10d-T20-and-rising": {
       "gate1": false,
       "gate2": false,
-      "gate3": false,
+      "gate3": true,
       "override": false
      },
      "10d-T20-and-not_falling": {
       "gate1": true,
       "gate2": false,
-      "gate3": false,
+      "gate3": true,
       "override": false
      },
      "10d-T20-or-rising": {
       "gate1": false,
       "gate2": true,
-      "gate3": false,
+      "gate3": true,
       "override": false
      },
      "10d-T20-or-not_falling": {
       "gate1": true,
       "gate2": true,
-      "gate3": false,
+      "gate3": true,
       "override": false
      },
      "2w-T10-ratio-rising": {
       "gate1": false,
       "gate2": true,
-      "gate3": false,
+      "gate3": true,
       "override": false
      },
      "2w-T10-ratio-not_falling": {
       "gate1": false,
       "gate2": true,
-      "gate3": false,
+      "gate3": true,
       "override": false
      },
      "2w-T10-and-rising": {
       "gate1": false,
       "gate2": false,
-      "gate3": false,
+      "gate3": true,
       "override": false
      },
      "2w-T10-and-not_falling": {
       "gate1": false,
       "gate2": false,
-      "gate3": false,
+      "gate3": true,
       "override": false
      },
      "2w-T10-or-rising": {
       "gate1": false,
       "gate2": true,
-      "gate3": false,
+      "gate3": true,
       "override": false
      },
      "2w-T10-or-not_falling": {
       "gate1": false,
       "gate2": true,
-      "gate3": false,
+      "gate3": true,
       "override": false
      },
      "2w-T20-ratio-rising": {
       "gate1": false,
       "gate2": true,
-      "gate3": false,
+      "gate3": true,
       "override": false
      },
      "2w-T20-ratio-not_falling": {
       "gate1": true,
       "gate2": true,
-      "gate3": false,
+      "gate3": true,
       "override": false
      },
      "2w-T20-and-rising": {
       "gate1": false,
       "gate2": false,
-      "gate3": false,
+      "gate3": true,
       "override": false
      },
      "2w-T20-and-not_falling": {
       "gate1": true,
       "gate2": false,
-      "gate3": false,
+      "gate3": true,
       "override": false
      },
      "2w-T20-or-rising": {
       "gate1": false,
       "gate2": true,
-      "gate3": false,
+      "gate3": true,
       "override": false
      },
      "2w-T20-or-not_falling": {
       "gate1": true,
       "gate2": true,
-      "gate3": false,
+      "gate3": true,
       "override": false
      }
     }
@@ -1706,10 +1713,12 @@
     "days": 258,
     "oi": 466.5895,
     "margin": 57,
+    "fee": null,
     "d1": 18,
     "d2": 6,
     "from": "2024-11-01"
    },
+   "fee_change": null,
    "shares_cr": 25.4992,
    "elasticity": {
     "log_log_slope": 0.855,
@@ -1720,6 +1729,7 @@
     "date": "2026-12-29",
     "price": 3869.0,
     "adr45": 14.52,
+    "fee_lift": 1.0,
     "short_10d": 11.63,
     "short_2w": 11.52,
     "ratio": [
