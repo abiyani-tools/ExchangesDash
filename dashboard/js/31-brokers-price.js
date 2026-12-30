@@ -24,6 +24,8 @@ const BRK_PRICE_LAGS = [0, 45, 60, 90];
 const BRK_PRICE_PERIODS = [['3m', '3 M', 3], ['6m', '6 M', 6], ['1y', '1 Y', 12], ['2y', '2 Y', 24], ['3y', '3 Y', 36], ['5y', '5 Y', 60]];
 // A period counts as covered when the first paired day is at most this many days after its start
 const BRK_PRICE_SLACK_DAYS = 10;
+// The Range's "Since Mar 25", as on BSE's Regression tab: a fit-from date with a button of its own
+const BRK_PRICE_SINCE = { key: 'mar25', label: 'Since Mar 25', from: '2025-03-01' };
 // A period whose paired data start later still shows when they cover this share of it, labelled "from <date>"
 const BRK_PRICE_MIN_COVER = 0.85;
 
@@ -142,6 +144,14 @@ function brkDefaultPeriod(results) {
   return { key: best[0], skipped: usual ? { key: usual[0], why: brkAbSummary(usual[2]).why } : null };
 }
 
+// The Range button pressed: the period, "Since Mar 25" when that is the fit-from date, none for any other date
+const brkRangeKey = st => (!st.from ? st.period : st.from === BRK_PRICE_SINCE.from ? BRK_PRICE_SINCE.key : '');
+// Pick a Range button: "Since Mar 25" sets the fit-from date and keeps the period to go back to; a period clears it
+function brkPickRange(st, key) {
+  if (key === BRK_PRICE_SINCE.key) { st.from = BRK_PRICE_SINCE.from; return; }
+  st.period = key; st.picked = true; st.from = null;
+}
+
 const brkAbX = v => `${fmtNum(v, 2)}×`;
 const brkSigma = z => (z == null ? '—' : `${z >= 0 ? '+' : '−'}${Math.abs(z).toFixed(1)}σ`);
 
@@ -197,7 +207,7 @@ function brkPriceHeroHTML(d, rows, start, fitLabel, dma, lag, basisLabel) {
   const how = rxHow('How this model works', `<ul>
     <li>Each close is paired with the ${dma}-session average of the broker's daily ADR (${escHtml(basisLabel)}, the engine's published figures) up to the previous session${lag ? `, shifted back a further ${lag} sessions` : ''}.</li>
     <li>The fit is ordinary least squares over ${escHtml(fitLabel)}. R² and r describe that same window (in-sample), as do the price ÷ ADR-DMA mean and σ. Days whose DMA includes a projected ADR day are drawn faint and left out of the fit and the bands.</li>
-    <li>The period buttons re-fit on their span; a "fit from" date re-fits on the sessions from that date (the DMA still runs over every ADR day before it).</li>
+    <li>The period buttons re-fit on their span; "Since Mar 25" or a custom date re-fits on the sessions from that date (the DMA still runs over every ADR day before it).</li>
     <li>Slope significance uses Newey-West standard errors (bandwidth 1.3·√n), which allow for the autocorrelation Durbin-Watson measures.</li>
     <li>Holdout: the model is refitted on the first 80 % of the window and scored on the last 20 % against “price unchanged”.</li>
     <li>A fair value is shown only with ≥ ${SHARE_GATE.minN} sessions, a positive slope with t ≥ ${SHARE_GATE.minT}, and an ADR-DMA that moved ≥ ${Math.round(SHARE_GATE.minSpread * 100)} %.</li>
@@ -256,8 +266,8 @@ async function buildBrokersPrice() {
       <div class="rx-grp"><span class="rx-lbl">DMA window</span>${rxSeg('brkDma', BRK_PRICE_DMAS.map(n => [String(n), n + ' D']).concat([['custom', 'Custom']]), st.custom ? 'custom' : String(dma), 'DMA window, trading days')}
         ${st.custom ? `<input class="rx-in rx-num-in brk-dma-in" type="number" min="2" max="250" step="1" value="${dma}" aria-label="Custom DMA, trading days" data-brk-dma>` : ''}</div>
       <div class="rx-grp"><span class="rx-lbl">Extra lag</span>${rxSeg('brkLag', BRK_PRICE_LAGS.map(l => [String(l), l ? l + ' D' : 'None']), String(lag), 'Extra ADR lag')}</div>
-      <div class="rx-grp"><span class="rx-lbl">Range</span>${rxSeg('brkPeriod', BRK_PRICE_PERIODS.map(p => [p[0], p[1]]), st.from ? '' : st.period, 'Fit and chart period')}
-        <label class="rx-from"><span class="rx-lbl">or fit from</span><input class="rx-in rx-date-in${st.from ? ' is-edited' : ''}" type="date" data-brk-from${paired ? ` min="${paired}"` : ''} max="${prices[prices.length - 1].date}" value="${st.from || ''}" aria-label="Fit and chart from this date"></label></div>
+      <div class="rx-grp"><span class="rx-lbl">Range</span>${rxSeg('brkPeriod', BRK_PRICE_PERIODS.map(p => [p[0], p[1]]).concat([[BRK_PRICE_SINCE.key, BRK_PRICE_SINCE.label]]), brkRangeKey(st), 'Fit and chart period')}
+        <label class="rx-from"><span class="rx-lbl">or custom, from</span><input class="rx-in rx-date-in${st.from && st.from !== BRK_PRICE_SINCE.from ? ' is-edited' : ''}" type="date" data-brk-from${paired ? ` min="${paired}"` : ''} max="${prices[prices.length - 1].date}" value="${st.from || ''}" aria-label="Fit and chart from this date"></label></div>
       <p class="rx-foot">R² by DMA (in-sample, this range): ${r2}</p>
     </div>
     <p class="rx-foot brk-price-foot">ADR: ${escHtml(basisLabel)}, the engine's published daily figures (${adr.segs.map(s => ({ fo: 'F&O', cash: 'cash', comm: 'commodities', mtf_gross: 'MTF gross', mtf_nii: 'MTF NII' })[s]).join(' + ')})${adr.end ? `, ${escHtml(fmtLongDate(adr.start))} to ${escHtml(fmtLongDate(adr.end))}` : ''}.</p>`;
@@ -500,12 +510,12 @@ async function buildBrokersPrice() {
 }
 
 // Controls; listeners sit on this build's wrapper, so a rebuild never stacks them. A "fit from" date takes over
-// from the period buttons (none pressed); a period button clears the date, and clearing the date goes back to
+// from the period buttons (none pressed, but "Since Mar 25" on its own date); a period button clears the date, and clearing the date goes back to
 // the period.
 function brkPriceListeners(root) {
   const st = BRK.priceView;
   rxOnSeg(root, 'brkBasis', v => { st.basis = v; buildBrokersPrice(); });
-  rxOnSeg(root, 'brkPeriod', v => { st.period = v; st.picked = true; st.from = null; buildBrokersPrice(); });
+  rxOnSeg(root, 'brkPeriod', v => { brkPickRange(st, v); buildBrokersPrice(); });
   rxOnSeg(root, 'brkLag', v => { st.lag = +v; buildBrokersPrice(); });
   rxOnSeg(root, 'brkDma', v => {
     st.custom = v === 'custom';

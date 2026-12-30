@@ -239,5 +239,21 @@ class DefaultPeriod(unittest.TestCase):
         self.assertEqual(default_period(), {"key": "1y", "skipped": None})
 
 
+@unittest.skipUnless(NODE, "node not installed")
+class RangeButtons(unittest.TestCase):
+    def pick(self, key, **state):
+        st = {"period": "1y", "picked": False, "from": None, **state}
+        return js_eval(["BRK_PRICE_SINCE", "brkRangeKey", "brkPickRange"], f"(brkPickRange(DATA, '{key}'), [DATA, brkRangeKey(DATA)])", st)
+
+    def test_since_march_2025_is_a_fit_from_date_with_its_own_button(self):
+        self.assertEqual(self.pick("mar25"), [{"period": "1y", "picked": False, "from": "2025-03-01"}, "mar25"])
+
+    def test_a_period_clears_the_date(self):
+        self.assertEqual(self.pick("2y", **{"from": "2025-03-01"}), [{"period": "2y", "picked": True, "from": None}, "2y"])
+
+    def test_no_button_is_pressed_for_a_custom_date(self):
+        self.assertEqual(js_eval(["BRK_PRICE_SINCE", "brkRangeKey"], "brkRangeKey(DATA)", {"period": "1y", "from": "2026-01-05"}), "")
+
+
 if __name__ == "__main__":
     unittest.main()

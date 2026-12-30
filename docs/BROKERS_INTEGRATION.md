@@ -112,7 +112,8 @@ The shell lives in `dashboard/js/00-core.js` ("BROKERS MODE"). It handles the re
   that includes projected ADR is drawn, not counted), today's A/B and z (`brkAbSummary`), as a KPI, a chart and four
   columns of "Relationship by period"; hidden, with the reason, where the period has no fair value. The tab opens on 1Y
   (or the longest shorter period covered), or, when that fit has no fair value, on the longest covered period that has
-  one, with a note saying why (`brkDefaultPeriod`). Use the Indian FY (Apr–Mar),
+  one, with a note saying why (`brkDefaultPeriod`). Its Range also has "Since Mar 25", as BSE's, and a custom start
+  date; a date before the broker's first paired close starts there, with a note. Use the Indian FY (Apr–Mar),
   ₹ Cr, and `quarterSortKey` to sort quarters.
 - **Checks before opening the PR:**
   - `python3 -m unittest discover -s tests`
