@@ -25,6 +25,14 @@ def node(script):
     return json.loads(out.stdout)
 
 
+# A COMPARE edit that puts the data back to 2026, with the fixed inputs' year to match, for the tests about the
+# 1 Jan 2027 fee change. All three exchanges, since the file has one year for them all.
+TO_31_DEC_2026 = """
+for (const e of ['bse', 'mcx', 'nse']) { const d = files[`data/${e}_dashboard_data.json`]; d.daily_all = d.daily_all.filter(r => r.date < '2027-01-01'); }
+files['data/valuation_inputs.json'].fy = 2028;
+"""
+
+
 # Runs the core and, in a context holding EVERY dashboard script, the tab that people read.
 # `edit` (JS) may change the parsed files first: files['data/bse_dashboard_data.json'] …
 COMPARE = r"""
@@ -93,19 +101,17 @@ class SameAsThePage(unittest.TestCase):
         self.assertEqual(after["got"]["exchanges"]["mcx"], before["got"]["exchanges"]["mcx"])
 
     def test_bses_fee_step_up_and_margin_follow_the_page(self):
-        old = "const d = files['data/bse_dashboard_data.json']; d.daily_all = d.daily_all.filter(r => r.date < '2027-01-01');"
-        base = compare({"bse": BSE_SAVE | {"fee": 0, "margin": 50}}, old)
+        base = compare({"bse": BSE_SAVE | {"fee": 0, "margin": 50}}, TO_31_DEC_2026)
         for change in ({"fee": 8, "margin": 50}, {"fee": 0, "margin": 55}):
-            out = compare({"bse": BSE_SAVE | change}, old)
+            out = compare({"bse": BSE_SAVE | change}, TO_31_DEC_2026)
             self.assertSameAsTab(out)
             self.assertGreater(out["got"]["exchanges"]["bse"]["today"][1], base["got"]["exchanges"]["bse"]["today"][1])
             self.assertEqual(out["got"]["exchanges"]["nse"], base["got"]["exchanges"]["nse"])
 
     def test_a_new_quarter_and_its_fees_follow_the_page(self):
         # BSE's first session of Q4, at the new fee rates, with the estimate still the one for Q3
-        out = compare({"bse": BSE_SAVE}, """
+        out = compare({"bse": BSE_SAVE}, TO_31_DEC_2026 + """
           const d = files['data/bse_dashboard_data.json'];
-          d.daily_all = d.daily_all.filter(r => r.date < '2027-01-01');
           d.daily_all.push({ ...d.daily_all[d.daily_all.length - 1], date: '2027-01-01', fy_quarter: 'Q4 FY 2027' });""")
         self.assertSameAsTab(out)
         bse = out["got"]["exchanges"]["bse"]
