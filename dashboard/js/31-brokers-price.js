@@ -27,7 +27,7 @@ const BRK_PRICE_SLACK_DAYS = 10;
 // A period whose paired data start later still shows when they cover this share of it, labelled "from <date>"
 const BRK_PRICE_MIN_COVER = 0.85;
 
-// period: until one is picked, 1 Y or the longest period the data covers; from: a "fit from" date
+// period: until one is picked, the one brkDefaultPeriod chooses; from: a "fit from" date
 // (ISO) that takes over from the period buttons, as the exchanges' Range does
 BRK.priceView = { basis: 'cons', dma: 45, custom: false, lag: 0, period: '1y', picked: false, from: null };
 
@@ -129,6 +129,19 @@ function brkAbSummary(res) {
   return { rows: shareAbSeries(res.view), st: v.st, last: v.last, z: v.st.sd > 0 ? (v.last.ab - v.st.mean) / v.st.sd : null };
 }
 
+// The range the tab opens on until one is picked. results: [[key, months, brkPriceModel result], …], shortest first.
+// 1 Y, or the longest shorter period the data covers; when that fit has no fair value (so no model line and no A/B),
+// the longest covered period that has one. { key, skipped: the 1 Y-or-shorter key passed over and why, or null }.
+function brkDefaultPeriod(results) {
+  const ok = results.filter(r => r[2].status === 'ok');
+  const usual = ok.filter(r => r[1] <= 12).pop();
+  const has = r => !!(r[2].model.meth && r[2].model.meth.fair_value_supported);
+  if (usual && has(usual)) return { key: usual[0], skipped: null };
+  const best = ok.filter(has).pop();
+  if (!best) return { key: usual ? usual[0] : '1y', skipped: null };
+  return { key: best[0], skipped: usual ? { key: usual[0], why: brkAbSummary(usual[2]).why } : null };
+}
+
 const brkAbX = v => `${fmtNum(v, 2)}×`;
 const brkSigma = z => (z == null ? '—' : `${z >= 0 ? '+' : '−'}${Math.abs(z).toFixed(1)}σ`);
 
@@ -217,9 +230,11 @@ async function buildBrokersPrice() {
   const basisLabel = bases.find(b => b[0] === st.basis)[1];
   const adr = brkAdrSeries(BRK.daily.rows, st.basis);
   const dma = st.dma, lag = st.lag;
+  let skipped = null;
   if (!st.picked) {
-    const covered = BRK_PRICE_PERIODS.filter(p => p[2] <= 12 && brkPriceModel(adr, prices, dma, p[2], lag).status === 'ok');
-    st.period = covered.length ? covered[covered.length - 1][0] : '1y';
+    const def = brkDefaultPeriod(BRK_PRICE_PERIODS.map(([k, , mo]) => [k, mo, brkPriceModel(adr, prices, dma, mo, lag)]));
+    st.period = def.key;
+    skipped = st.from ? null : def.skipped;
   }
   const months = BRK_PRICE_PERIODS.find(p => p[0] === st.period)[2];
   const res = brkPriceModel(adr, prices, dma, months, lag, st.from);
@@ -277,7 +292,8 @@ async function buildBrokersPrice() {
   const last = rows[rows.length - 1];
   const abv = brkAbView(rows, start);
   const hasFv = rows.some(r => r.price_pred != null);
-  const notes = (res.partial ? rxAlert(`<strong>${periodName} is partly covered.</strong> ${escHtml(basisLabel)} ADR starts on ${escHtml(fmtLongDate(adr.start))}, so prices paired with its ${dma}-day average start on ${escHtml(fmtLongDate(res.partial.from))}: ${fmtNum(res.partial.months, 1)} of ${months} months. Every figure below is over that span.`, 'info') : '')
+  const notes = (skipped ? rxAlert(`<strong>Opened on ${periodName}.</strong> The last ${BRK_PRICE_PERIODS.find(p => p[0] === skipped.key)[1]} has no fair value: ${escHtml(skipped.why)}.`, 'info') : '')
+    + (res.partial ? rxAlert(`<strong>${periodName} is partly covered.</strong> ${escHtml(basisLabel)} ADR starts on ${escHtml(fmtLongDate(adr.start))}, so prices paired with its ${dma}-day average start on ${escHtml(fmtLongDate(res.partial.from))}: ${fmtNum(res.partial.months, 1)} of ${months} months. Every figure below is over that span.`, 'info') : '')
     + (res.clamped ? rxAlert(`<strong>Fitted from ${escHtml(fmtLongDate(start))}</strong>, the first close paired with a ${dma}-day ADR average${lag ? ` lagged ${1 + lag} sessions` : ''}: the date picked, ${escHtml(fmtLongDate(st.from))}, is before it.`, 'info') : '');
   const span = `${rxDate(rows[0].date)} – ${rxDate(last.date)}`;
   const h = d.meth && d.meth.holdout;
