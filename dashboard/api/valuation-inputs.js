@@ -40,7 +40,9 @@ const FILE = require('../data/valuation_inputs.json');
 const NO_STORE = 'no-store';   // dashboard/vercel.json sets the same
 const SUPABASE_TIMEOUT_MS = 5000;   // two calls at most, inside the page's 15 s
 const EXCHANGES = ['bse', 'mcx', 'nse'];
-const EDITABLE = ['adr', 'g', 'pe0', 'pe1', 'pe2', 'w0', 'w1', 'w2', 'd2', 'from'];
+const EDITABLE = ['adr', 'g', 'pe0', 'pe1', 'pe2', 'w0', 'w1', 'w2', 'd2', 'from', 'margin', 'fee'];
+const ONLY = { margin: ['bse'], fee: ['bse'] };   // inputs only some exchanges have (VALUATION_ONLY)
+const editable = ex => EDITABLE.filter(k => !ONLY[k] || ONLY[k].includes(ex));
 const PIN_MIN = 6;
 const FAILS_MAX = 5;
 const LOCK_MS = 15 * 60 * 1000;
@@ -66,17 +68,20 @@ function inputOk(k, x, today) {
   if (!isNum(x)) return false;
   if (k[0] === 'p') return x > 0;
   if (k[0] === 'w' || k === 'd2') return x >= 0;
+  if (k === 'margin') return x > 0 && x <= 100;
   return x > -100;
 }
 
 // One exchange's defaults in valuation_inputs.json, by the drawer's keys
 function fileInputs(ex, file = FILE) {
   const ed = file.exchanges[ex].editable;
+  const own = { margin: ed.pat_margin_pct, fee: ed.fee_step_up_pct ?? null };
   return {
     adr: ed.adr_estimate_cr ?? null, adrQ: ed.adr_estimate_quarter ?? null, g: ed.qoq_growth_pct,
     pe0: ed.pe.bear, pe1: ed.pe.base, pe2: ed.pe.bull,
     w0: ed.weights_pct.regression, w1: ed.weights_pct.ratio, w2: ed.weights_pct.adr_model,
     d2: file.discount_to_today_pct, from: ed.regression_from ?? null,
+    ...Object.fromEntries(Object.keys(ONLY).filter(k => ONLY[k].includes(ex)).map(k => [k, own[k]])),
   };
 }
 
@@ -85,7 +90,7 @@ function fileInputs(ex, file = FILE) {
 // fees, so without it a fee change would silently re-read the number (valuationModel).
 function problemWith(ex, inputs, today = istToday()) {
   if (!isObj(inputs)) return { bad: ['inputs'], error: 'No inputs sent' };
-  const bad = Object.keys(inputs).filter(k => (k === 'adrQ' ? !isQuarter(inputs.adrQ) : !EDITABLE.includes(k) || !inputOk(k, inputs[k], today)));
+  const bad = Object.keys(inputs).filter(k => (k === 'adrQ' ? !isQuarter(inputs.adrQ) : !editable(ex).includes(k) || !inputOk(k, inputs[k], today)));
   const hasAdr = 'adr' in inputs && inputs.adr !== null;
   if (hasAdr !== ('adrQ' in inputs) && !bad.includes('adrQ')) bad.push('adrQ');
   if (bad.length) return { bad, error: `Not accepted: ${bad.join(', ')}` };
@@ -99,7 +104,7 @@ function problemWith(ex, inputs, today = istToday()) {
 // inputs nobody changed here. The estimate stays when its value or its quarter differs.
 function sparse(ex, inputs) {
   const d = fileInputs(ex), out = {};
-  EDITABLE.forEach(k => {
+  editable(ex).forEach(k => {
     if (!(k in inputs)) return;
     const x = inputs[k];
     const same = isNum(x) && isNum(d[k]) ? Math.abs(x - d[k]) < 1e-9 : x === d[k];
@@ -244,4 +249,4 @@ module.exports = async function handler(req, res) {
 };
 
 // readAll and configured: for house-targets.js. The rest: for tests/test_valuation_inputs_api.py
-Object.assign(module.exports, { readAll, configured, EDITABLE, inputOk, fileInputs, problemWith, sparse, nextStamp, limits, SUPABASE_TIMEOUT_MS, NO_STORE });
+Object.assign(module.exports, { readAll, configured, EDITABLE, ONLY, inputOk, fileInputs, problemWith, sparse, nextStamp, limits, SUPABASE_TIMEOUT_MS, NO_STORE });

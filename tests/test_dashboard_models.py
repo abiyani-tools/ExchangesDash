@@ -174,9 +174,9 @@ class PredictorMirrorsPipeline(unittest.TestCase):
         self.assertAlmostEqual(js["eps"], (txn + 472.16) * 0.5 / 40.73, places=6)
 
 
-VALUATION_JS = ["valuationNum", "valuationIsoDate", "VALUATION_EXCHANGES", "VALUATION_METHODS", "VALUATION_EDITABLE", "VALUATION_STORAGE_KEY",
+VALUATION_JS = ["valuationNum", "valuationIsoDate", "VALUATION_EXCHANGES", "VALUATION_METHODS", "VALUATION_EDITABLE", "VALUATION_ONLY", "valuationEditable", "VALUATION_STORAGE_KEY",
                 "valuationDefaultsFrom", "valuationSameInput", "valuationSameEstimate", "valuationSameAt", "valuationInputOk", "readValuationOverrides",
-                "valuationInputsFor", "setValuationOverride", "valuationQuarterStart", "FEE_FWD_FIELDS", "feeForward", "valuationAdrPath", "valuationAdrModel",
+                "valuationInputsFor", "setValuationOverride", "valuationQuarterStart", "FEE_FWD_FIELDS", "feeForward", "valuationFeeLift", "valuationAdrPath", "valuationAdrModel",
                 "valuationRegBand", "valuationRegression", "valuationRatio", "valuationTriangulate", "valuationModel",
                 "VALUATION_REG_BANDS", "parseFYQuarter"]
 SHARE_FIT_JS = ["computeRollingMA", "SHARE_GATE", "shareOlsStats", "shareHoldout", "shareGateReasons", "shareFitFrom",
@@ -200,13 +200,14 @@ def _valuation_inputs_file():
 
 def _valuation_inputs_16nov():
     """The defaults file as it was on 16 Nov 2026, the date ValuationGoldenNumbers' figures come from: the
-    current file with the inputs the workbook changed by 25 Nov, and BSE's weights changed on 9 Dec, put back
+    current file with the inputs the workbook changed by 25 Nov, and BSE's weights changed on 9 Dec and its PAT margin on 29 Dec, put back
     (every other value is unchanged)."""
     f = _valuation_inputs_file()
     f["discount_to_today_pct"] = 9
     ex = f["exchanges"]
     ex["bse"]["editable"]["adr_estimate_cr"] = 24
     ex["bse"]["editable"]["weights_pct"] = {"regression": 45, "ratio": 10, "adr_model": 45}
+    ex["bse"]["editable"]["pat_margin_pct"] = 51
     ex["mcx"]["editable"]["adr_estimate_cr"] = 14
     ex["nse"]["editable"].update({"adr_estimate_cr": None, "qoq_growth_pct": 5})
     ex["nse"]["fixed"]["pat_margin_pct"] = 58
@@ -400,7 +401,7 @@ class ValuationEstimateFeeBasis(unittest.TestCase):
     start quarter): restated from 1 Jan 2027 when it is an old-fee figure, taken as entered when it is a
     quarter from then on, so the fee change is never counted twice."""
 
-    FWD = {"factor": 1.08, "from": "2027-01-01", "changes": [], "estFactor": 1.08, "changeFrom": "2027-01-01"}
+    FWD = {"factor": 1.08, "from": "2027-01-01", "changes": [], "estFactor": 1.08, "changeFrom": "2027-01-01", "oldShare": 1, "oldN": 45}
 
     def run_model(self, start, q_label, quarter=None, overrides=None, fwd=None):
         f = _valuation_inputs_file()
@@ -454,7 +455,7 @@ class ValuationEstimateFeeBasis(unittest.TestCase):
 
     def test_a_q3_estimate_keeps_its_ratio_once_the_45_are_all_at_new_fees(self):
         # February: the 45 sessions are all at the new fees (factor 1), but a Q3 figure still needs × old-to-new
-        fwd = {"factor": 1, "from": None, "changes": [], "estFactor": 1.08, "changeFrom": "2027-01-01"}
+        fwd = {"factor": 1, "from": None, "changes": [], "estFactor": 1.08, "changeFrom": "2027-01-01", "oldShare": 0, "oldN": 0}
         r = self.run_model({"q": 4, "fy": 2027}, "Q4 FY 2027", "Q3 FY 2027", fwd=fwd)
         self.assertAlmostEqual(r["est"][0][1], 23 * 1.08, places=9)
         self.assertEqual((r["estFee"], r["estStale"]), (True, True))
@@ -473,6 +474,82 @@ class ValuationEstimateFeeBasis(unittest.TestCase):
     def test_committed_file_tags_bse_with_q3(self):
         self.assertEqual(_valuation_inputs_file()["exchanges"]["bse"]["editable"]["adr_estimate_quarter"], "Q3 FY 2027")
         self.assertEqual(_valuation_inputs_file()["exchanges"]["bse"]["editable"]["adr_estimate_cr"], 23)
+
+
+@unittest.skipUnless(NODE, "node not installed")
+class ValuationFeeStepUp(unittest.TestCase):
+    """BSE's fee step-up (fee_step_up_pct): in all three methods at once, only on ADR still at the old fees, so
+    it fades out of the 45 DMA as sessions at the new fees join it and the change is never counted twice."""
+
+    FP = ValuationFeeForward.FP
+    FIT, RATIO = {"intercept": 1000.0, "slope": 130.0, "se": 300.0}, {"mean": 200.0, "sd": 30.0}
+
+    def rows(self, n_new):
+        # 45 sessions of the same turnover, all options, so old revenue × 1.08 = new at an 8 % change
+        old = [{"date": "2026-12-15", "fy_quarter": "Q3 FY 2027", "total_rev": 20.0, "options_premium_turnover": 1.0}] * (45 - n_new)
+        return old + [{"date": "2027-01-15", "fy_quarter": "Q4 FY 2027", "total_rev": 21.6, "options_premium_turnover": 1.0}] * n_new
+
+    def run_model(self, n_new=0, fee=8, **v):
+        start = {"q": 4, "fy": 2027} if n_new else {"q": 3, "fy": 2027}
+        expr = """(() => {
+          const d = valuationDefaultsFrom(DATA.file).ex.bse, r = DATA.rows;
+          const c = { start: DATA.start, qLabel: '', adr45: r.reduce((s, x) => s + x.total_rev, 0) / 45, fit: DATA.fit, ratio: DATA.ratio,
+            fwd: feeForward(DATA.fp, r, 'bse') };
+          return { adr45: c.adr45, fwd: c.fwd, m: valuationModel(c, { ...d, ...DATA.v }, 40.79) };
+        })()"""
+        return js_eval(VALUATION_JS, expr, {"file": _valuation_inputs_file(), "rows": self.rows(n_new), "start": start,
+                                            "fit": self.FIT, "ratio": self.RATIO, "fp": self.FP, "v": {"fee": fee, **v}})
+
+    def test_in_full_before_the_change(self):
+        r = self.run_model()
+        dma, est = r["m"]["dma"], r["m"]["est"]
+        self.assertAlmostEqual(dma["adr"], 21.6, places=9)
+        self.assertAlmostEqual(dma["adr0"], 20.0, places=9)
+        self.assertAlmostEqual(dma["vals"]["ratio"][1], 200 * 21.6, places=6)
+        self.assertAlmostEqual(dma["vals"]["reg"][1], 1000 + 130 * 21.6, places=6)   # the intercept is not stepped up
+        self.assertAlmostEqual(est["adr"], 23 * 1.08, places=9)                       # the file's 23 is Q3's, at the old fees
+        q4 = r["m"]["path"]["path"][1]
+        self.assertAlmostEqual(q4["adr"], 20 * 1.05 * 1.08, places=9)                 # the ADR model takes the same step-up
+        self.assertAlmostEqual(r["m"]["path"]["path"][0]["adr"], 20.0, places=9)
+
+    def test_fades_as_new_fee_sessions_join_and_never_doubles(self):
+        # On flat volumes the stepped-up 45 DMA is the same every day, while the 45 DMA itself climbs to it
+        for n in (0, 1, 15, 30, 44, 45):
+            with self.subTest(new_sessions=n):
+                r = self.run_model(n)
+                self.assertAlmostEqual(r["adr45"], (20 * (45 - n) + 21.6 * n) / 45, places=9)
+                self.assertEqual(r["fwd"]["oldN"], 45 - n)
+                self.assertAlmostEqual(r["m"]["dma"]["adr"], 21.6, places=9)
+        self.assertAlmostEqual(r["m"]["dma"]["lift"], 1, places=12)
+        self.assertIsNone(r["m"]["fee"]["from"])
+        self.assertAlmostEqual(r["m"]["est"]["adr"], 23 * 1.08, places=9)   # a Q3 estimate still needs all of it
+
+    def test_an_estimate_at_the_new_fees_is_left_alone(self):
+        r = self.run_model(15, adr=25, adrQ="Q4 FY 2027")
+        self.assertEqual((r["m"]["est"]["adr"], r["m"]["est"]["lift"]), (25, 1))
+        self.assertAlmostEqual(r["m"]["pathEst"]["path"][0]["adr"], 25, places=9)
+
+    def test_zero_removes_it_and_blank_estimate_repeats_the_45_dma(self):
+        r = self.run_model(fee=0)["m"]
+        self.assertEqual((r["dma"]["adr"], r["est"]["adr"], r["estFee"]), (20, 23, False))
+        self.assertFalse(any(p["fee"] for p in r["path"]["path"]))
+        r = self.run_model(adr=None)["m"]
+        self.assertTrue(r["estIsDma"])
+        self.assertEqual(r["est"], r["dma"])
+
+    def test_absent_is_measured_from_turnover(self):
+        r = self.run_model(fee=None)
+        self.assertAlmostEqual(r["m"]["dma"]["lift"], r["fwd"]["factor"], places=12)
+
+    def test_only_bse_has_the_two_inputs(self):
+        expr = """(() => {
+          const d = valuationDefaultsFrom(DATA), o = {}; ['bse', 'mcx', 'nse'].forEach(e => { o[e] = { margin: 55, fee: 5 }; });
+          return ['bse', 'mcx', 'nse'].map(e => { const x = valuationInputsFor(d, o, e); return [x.edited, x.v.margin, x.v.fee]; });
+        })()"""
+        self.assertEqual(js_eval(VALUATION_JS, expr, _valuation_inputs_file()),
+                         [[["margin", "fee"], 55, 5], [[], 57, None], [[], 58.5, None]])
+        bad = js_eval(VALUATION_JS, "[0, -1, 101, '52', null].map(x => valuationInputOk('margin', x)).concat([-100, '8', null].map(x => valuationInputOk('fee', x)))")
+        self.assertEqual(bad, [False] * 8)
 
 
 @unittest.skipUnless(NODE, "node not installed")
@@ -595,8 +672,8 @@ class ValuationTuskInputGolden(unittest.TestCase):
                 self.close(m["est"]["vals"]["adr"], k["est"])
 
     # Inputs the defaults file has changed since this workbook: BSE's method weights (9 Dec 2026) and every
-    # exchange's discount to today, 6 % (11 Dec 2026)
-    SET_AFTER = {"bse": {"w0": 25, "w1": 25, "w2": 50, "d2": 6}, "mcx": {"d2": 6}, "nse": {"d2": 6}}
+    # exchange's discount to today, 6 % (11 Dec 2026), and BSE's PAT margin (29 Dec 2026)
+    SET_AFTER = {"bse": {"w0": 25, "w1": 25, "w2": 50, "d2": 6, "margin": 52}, "mcx": {"d2": 6}, "nse": {"d2": 6}}
 
     def test_defaults_file_is_this_workbook(self):
         """dashboard/data/valuation_inputs.json holds the same inputs (other income rounded to ₹0.0001 Cr)."""
@@ -692,8 +769,8 @@ class ValuationInputs(unittest.TestCase):
         parsed = js_eval(VALUATION_JS, "valuationDefaultsFrom(DATA)", _valuation_inputs_file())
         self.assertEqual(parsed["fy"], 2028)
         self.assertEqual(parsed["ex"]["bse"], {"adr": 23, "g": 5, "pe0": 40, "pe1": 45, "pe2": 50, "w0": 25, "w1": 25,
-                                               "w2": 50, "from": "2025-01-01", "oi": 2363.6982, "margin": 51, "days": 247,
-                                               "d1": 18, "d2": 6, "adrQ": "Q3 FY 2027", "band": "pct"})
+                                               "w2": 50, "from": "2025-01-01", "oi": 2363.6982, "margin": 52, "days": 247,
+                                               "d1": 18, "d2": 6, "fee": 8, "adrQ": "Q3 FY 2027", "band": "pct"})
         # BSE's estimate is tagged with the quarter it was set for (its fee basis); MCX and NSE are not
         self.assertEqual([parsed["ex"][ex]["adrQ"] for ex in ("mcx", "nse")], [None, None])
         # Every exchange's Regression Bear / Bull is the % (A/B) band (regression_band, 10 Dec 2026)

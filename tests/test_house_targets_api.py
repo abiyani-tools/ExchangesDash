@@ -92,6 +92,15 @@ class SameAsThePage(unittest.TestCase):
         self.assertEqual(after["got"]["exchanges"]["bse"]["saved_at"], SAVED_AT)
         self.assertEqual(after["got"]["exchanges"]["mcx"], before["got"]["exchanges"]["mcx"])
 
+    def test_bses_fee_step_up_and_margin_follow_the_page(self):
+        old = "const d = files['data/bse_dashboard_data.json']; d.daily_all = d.daily_all.filter(r => r.date < '2027-01-01');"
+        base = compare({"bse": BSE_SAVE | {"fee": 0, "margin": 50}}, old)
+        for change in ({"fee": 8, "margin": 50}, {"fee": 0, "margin": 55}):
+            out = compare({"bse": BSE_SAVE | change}, old)
+            self.assertSameAsTab(out)
+            self.assertGreater(out["got"]["exchanges"]["bse"]["today"][1], base["got"]["exchanges"]["bse"]["today"][1])
+            self.assertEqual(out["got"]["exchanges"]["nse"], base["got"]["exchanges"]["nse"])
+
     def test_a_new_quarter_and_its_fees_follow_the_page(self):
         # BSE's first session of Q4, at the new fee rates, with the estimate still the one for Q3
         out = compare({"bse": BSE_SAVE}, """
