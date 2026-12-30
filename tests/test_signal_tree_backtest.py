@@ -4,6 +4,7 @@ settlement and a futures roll on a synthetic name."""
 
 import unittest
 from datetime import date, timedelta
+from unittest import mock
 
 from helpers import NODE, js_eval
 
@@ -24,6 +25,30 @@ class AdrModelMatchesJs(unittest.TestCase):
         self.assertAlmostEqual(adr, js[0], places=9)
         for a, b in zip(bt.adr_model_now(adr, V, 40.79), js[1]):
             self.assertAlmostEqual(a, b, places=6)
+
+
+@unittest.skipUnless(NODE, "node not installed")
+class FeeStepUpMatchesJs(unittest.TestCase):
+    """The step-up against the Valuation Model's own functions, before the change, with the 45 sessions
+    part-way across it, and with all of them at the new fees."""
+
+    FP = {"forward": {"fut": 0, "opt": 3550, "cash": 300}, "before": {"fut": 0, "opt": 3250, "cash": 375},
+          "changes": [{"product": "opt", "effective_from": "2027-01-01", "from_rate": 3250, "to_rate": 3550}]}
+    CHANGE = {"pct": 8, "from": "2027-01-01", "announced": "2026-12-17"}
+
+    def test_lift_and_path(self):
+        for first, t in (("2026-10-20", "2026-12-28"), ("2026-11-20", "2027-02-01"), ("2027-01-04", "2027-03-20")):
+            with self.subTest(t=t):
+                window = [(d, 20.0 + i % 5) for i, d in enumerate(weekdays(first, 45))]
+                start = bt.fy_quarter(t)
+                rows = [{"date": d, "total_rev": x, "options_premium_turnover": 1.0} for d, x in window]
+                js = js_eval(["valuationQuarterStart", "FEE_FWD_FIELDS", "feeForward", "valuationFeeLift", "valuationAdrPath"],
+                             "(() => { const f = valuationFeeLift(feeForward(DATA.fp, DATA.rows, 'bse'), 8);"
+                             " return [f.lift, valuationAdrPath(DATA.start, 21.4, 5, { factor: f.lift, from: f.from }).adr]; })()",
+                             {"fp": self.FP, "rows": rows, "start": start})
+                lift = bt.fee_lift(self.CHANGE, t, window)
+                self.assertAlmostEqual(lift, js[0], places=12)
+                self.assertAlmostEqual(bt.adr_path_fy(start, 21.4, 5, lift, self.CHANGE["from"]), js[1], places=9)
 
 
 def weekdays(start, n):
@@ -65,6 +90,46 @@ class Signals(unittest.TestCase):
         rv = [1.0] * 5 + [2.0] * 5 + [4.0] * 5
         # Thursday 19 Nov: the two whole weeks before its week are 2–6 and 9–13 Nov
         self.assertEqual(bt.two_whole_weeks(rd, rv, "2026-11-19"), 1.5)
+
+
+class FeeStepUp(unittest.TestCase):
+    CHANGE = {"pct": 8, "from": "2027-01-01", "announced": "2026-12-17"}
+
+    def setUp(self):
+        days = weekdays("2026-06-01", 200)
+        prices = {d: 1000.0 + i for i, d in enumerate(days)}
+        revenue = [(d, 10.0 + (i % 7) * 0.5) for i, d in enumerate(days)]
+        run = lambda change: {s["date"]: s for s in bt.daily_signals(prices, revenue, V, 40.0, days[0], change)}
+        self.off, self.on = run(None), run(self.CHANGE)
+
+    def test_nothing_changes_until_the_session_after_the_announcement(self):
+        for t, s in self.off.items():
+            if t <= "2026-12-17":
+                self.assertEqual(self.on[t], s, t)
+        self.assertAlmostEqual(self.on["2026-12-18"]["lift"], 1.08, places=12)
+
+    def test_it_moves_the_bands_and_not_gate_1_or_the_fits(self):
+        a, b = self.off["2026-12-18"], self.on["2026-12-18"]
+        for k in ("adr45", "short_10d", "short_2w", "n_fit"):
+            self.assertEqual(a[k], b[k], k)
+        for x, y in zip(a["ratio"], b["ratio"]):
+            self.assertAlmostEqual(y, x * 1.08, places=9)
+        for k in ("reg", "adr_model"):
+            self.assertGreater(b[k][1], a[k][1])
+
+    def test_it_fades_to_nothing_and_the_fits_were_never_touched(self):
+        lifts = [s["lift"] for t, s in sorted(self.on.items()) if t > "2027-01-01"]
+        self.assertEqual(lifts, sorted(lifts, reverse=True))
+        self.assertEqual(lifts[-1], 1)
+        last = max(self.on)
+        self.assertEqual(self.on[last], self.off[last])
+
+    def test_the_change_comes_from_the_fee_register(self):
+        self.assertEqual(bt.fee_change("bse", 8), self.CHANGE)
+        self.assertIsNone(bt.fee_change("mcx", None))
+        self.assertIsNone(bt.fee_change("bse", 0))
+        with mock.patch.object(bt, "FEE_ANNOUNCED", {}), self.assertRaises(ValueError):
+            bt.fee_change("bse", 8)
 
 
 class Tree(unittest.TestCase):
