@@ -991,14 +991,40 @@
       "fo_contracts": 83189867,
       "opt_contracts": 81849100,
       "fut_contracts": 1340767
+    },
+    {
+      "captured_ist": "2026-12-30T15:50:37",
+      "elapsed_minutes": 395,
+      "total_revenue": 52.49,
+      "cash_revenue": 9.03,
+      "options_revenue": 39.84,
+      "futures_revenue": 3.62,
+      "predicted_eod": 53.23,
+      "pred_method": "historical/normal/wd2",
+      "fo_contracts": 83332337,
+      "opt_contracts": 81986343,
+      "fut_contracts": 1345994
+    },
+    {
+      "captured_ist": "2026-12-30T15:55:35",
+      "elapsed_minutes": 400,
+      "total_revenue": 52.5,
+      "cash_revenue": 9.04,
+      "options_revenue": 39.84,
+      "futures_revenue": 3.62,
+      "predicted_eod": 52.87,
+      "pred_method": "historical/normal/wd2",
+      "fo_contracts": 83332337,
+      "opt_contracts": 81986343,
+      "fut_contracts": 1345994
     }
   ],
   "india_vix": {
-    "last": 13.43,
+    "last": 13.39,
     "previous_close": 13.1,
-    "change": 0.33,
-    "pct_change": 2.53,
-    "as_of": "2026-12-30T10:15:44Z",
+    "change": 0.29,
+    "pct_change": 2.21,
+    "as_of": "2026-12-30T10:25:35Z",
     "source": "nse",
     "trade_date": "2026-12-30"
   }

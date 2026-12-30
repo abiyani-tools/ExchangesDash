@@ -210,5 +210,50 @@ class AbByPeriod(unittest.TestCase):
         self.assertEqual(got, {"why": "insufficient history"})
 
 
+def default_period(**periods):
+    """brkDefaultPeriod for {period: True (fair value) | False (withheld) | None (not covered)}."""
+    months = {"3m": 3, "6m": 6, "1y": 12, "2y": 24, "3y": 36, "5y": 60}
+    data = [[k, m, {"status": "short"} if periods.get("p" + k) is None else
+             {"status": "ok", "model": {"meth": {"fair_value_supported": periods["p" + k],
+                                                 "gate_reasons": [] if periods["p" + k] else ["slope not significant"]}}}]
+            for k, m in months.items()]
+    return js_eval(["brkAbSummary", "brkDefaultPeriod"], "brkDefaultPeriod(DATA)", data)
+
+
+@unittest.skipUnless(NODE, "node not installed")
+class DefaultPeriod(unittest.TestCase):
+    """The tab opens on a range with a model line and an A/B whenever there is one."""
+
+    def test_one_year_when_it_has_a_fair_value(self):
+        self.assertEqual(default_period(p6m=True, p1y=True, p2y=True), {"key": "1y", "skipped": None})
+
+    def test_the_longest_supported_period_when_one_year_is_withheld(self):
+        # Angel One, 29 Dec 2026: 6 M and 2 Y pass the gate, 1 Y does not (t 0.90)
+        why = {"key": "1y", "why": "slope not significant"}
+        self.assertEqual(default_period(p6m=True, p1y=False, p2y=True), {"key": "2y", "skipped": why})
+        self.assertEqual(default_period(p6m=True, p1y=False), {"key": "6m", "skipped": why})
+
+    def test_as_before_when_no_period_has_a_fair_value(self):
+        self.assertEqual(default_period(p6m=False, p1y=False, p2y=False), {"key": "1y", "skipped": None})
+        self.assertEqual(default_period(p3m=False, p6m=False), {"key": "6m", "skipped": None})
+        self.assertEqual(default_period(), {"key": "1y", "skipped": None})
+
+
+@unittest.skipUnless(NODE, "node not installed")
+class RangeButtons(unittest.TestCase):
+    def pick(self, key, **state):
+        st = {"period": "1y", "picked": False, "from": None, **state}
+        return js_eval(["BRK_PRICE_SINCE", "brkRangeKey", "brkPickRange"], f"(brkPickRange(DATA, '{key}'), [DATA, brkRangeKey(DATA)])", st)
+
+    def test_since_march_2025_is_a_fit_from_date_with_its_own_button(self):
+        self.assertEqual(self.pick("mar25"), [{"period": "1y", "picked": False, "from": "2025-03-01"}, "mar25"])
+
+    def test_a_period_clears_the_date(self):
+        self.assertEqual(self.pick("2y", **{"from": "2025-03-01"}), [{"period": "2y", "picked": True, "from": None}, "2y"])
+
+    def test_no_button_is_pressed_for_a_custom_date(self):
+        self.assertEqual(js_eval(["BRK_PRICE_SINCE", "brkRangeKey"], "brkRangeKey(DATA)", {"period": "1y", "from": "2026-01-05"}), "")
+
+
 if __name__ == "__main__":
     unittest.main()
