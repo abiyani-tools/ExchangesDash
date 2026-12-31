@@ -1,27 +1,27 @@
 {
-  "date": "2026-12-30",
-  "weekday": 2,
-  "weekday_name": "Wednesday",
+  "date": "2026-12-31",
+  "weekday": 3,
+  "weekday_name": "Thursday",
   "day_type": "normal",
   "samples": [
     {
-      "captured_ist": "2026-12-30T15:50:36",
-      "elapsed_minutes": 395,
-      "total_revenue": 52.49,
-      "cash_revenue": 9.03,
-      "options_revenue": 39.84,
-      "futures_revenue": 3.62,
-      "predicted_eod": 53.37,
-      "pred_method": "historical/normal/wd2"
+      "captured_ist": "2026-12-31T15:43:46",
+      "elapsed_minutes": 388,
+      "total_revenue": 37.09,
+      "cash_revenue": 5.33,
+      "options_revenue": 29.48,
+      "futures_revenue": 2.27,
+      "predicted_eod": 38.26,
+      "pred_method": "historical/normal/wd3"
     }
   ],
   "india_vix": {
-    "last": 13.39,
-    "previous_close": 13.1,
-    "change": 0.29,
-    "pct_change": 2.21,
-    "as_of": "2026-12-30T10:20:36Z",
+    "last": 13.38,
+    "previous_close": 13.39,
+    "change": -0.01,
+    "pct_change": -0.03,
+    "as_of": "2026-12-31T10:13:46Z",
     "source": "nse",
-    "trade_date": "2026-12-30"
+    "trade_date": "2026-12-31"
   }
 }
